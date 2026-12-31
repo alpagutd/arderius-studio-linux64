@@ -15,6 +15,8 @@ FLAGS=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation)
 "$CC" "${FLAGS[@]}" -Werror "$HERE/input.c" "$HERE/tests/test_input.c" -o "$OUT/test-input"
 "$OUT/test-input"
 if [[ "${1:-}" == --test ]]; then
+    bash "$HERE/tests/shared-ide-fileio.sh"
+    bash "$HERE/ide-build.sh" --test
     bash "$SRC/build-host.sh"
     exit
 fi
@@ -36,7 +38,8 @@ PLATFORM=("$HERE/x11.c" "$HERE/input.c")
 "$CC" "${FLAGS[@]}" -DAR_UNIFIED=1 -DAR_LINUX_FIXED_SIZE "${MEDIA[@]}" media/app/main.c "${PLATFORM[@]}" "${LIBS[@]}" -lm -o "$OUT/arderius-media"
 "$CC" "${FLAGS[@]}" "${MEDIA[@]}" media/app/kit_cli.c -lm -o "$OUT/ardmedia"
 "$CC" "${FLAGS[@]}" -Werror "$HERE/tests/test_x11.c" "${PLATFORM[@]}" "${LIBS[@]}" -o "$OUT/test-x11"
-file "$OUT/arderius-office" "$OUT/arderius-media"
+ARDERIUS_LINUX_BUILD="$OUT" bash "$HERE/ide-build.sh"
+file "$OUT/arderius-office" "$OUT/arderius-media" "$OUT/arderius-ide"
 echo "Linux64 executables: $OUT"
 if [[ "${1:-}" == --smoke ]];then
     bash "$HERE/tests/smoke.sh" "$OUT"

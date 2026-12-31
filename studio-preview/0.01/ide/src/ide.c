@@ -17,6 +17,10 @@
 #include "editor.h"
 #include "components/component.h"
 #include "lua/runtime.h"
+#ifdef ARD_LINUX_IDE
+#include "ide_host.h"
+#include <limits.h>
+#endif
 
 #define BG       0xE8E8E8
 #define MENU     0xD5D5D5
@@ -29,7 +33,11 @@
 #define GUTTER   0xEEEEEE
 #define TOOL     0xE2E2E2
 
+#ifdef ARD_LINUX_IDE
+static const char title[] = "Arderius IDE Linux64 Preview";
+#else
 static const char title[] = "Arderius IDE 0.01 Preview";
+#endif
 static const char initial_source[] =
     "program HelloWorld;\n"
     "var count: Integer;\n"
@@ -82,8 +90,9 @@ enum {
     RAD_INPUT_WIZARD_QUERY,
     RAD_INPUT_PROJECT_OPEN,
     RAD_INPUT_PROJECT_SAVE,
-    RAD_INPUT_PROJECT_ADD
+    RAD_INPUT_PROJECT_ADD, RAD_INPUT_GOTO_LINE, RAD_INPUT_REPLACE_FIND, RAD_INPUT_REPLACE_WITH
 };
+static char *replace_find;
 
 static int rad_input_mode = RAD_INPUT_NONE;
 
@@ -432,10 +441,11 @@ static void draw_source(void)
 
         if (line_no >= editor_top_line + 20)
             break;
-        if (line_no >= editor_top_line)
+        if (line_no >= editor_top_line && ide_config.line_numbers)
             txt(199, y, MUTED, number, (unsigned)digits);
 
-        if (active_language == 0) {
+        if(!ide_config.syntax_highlight) { count=0; }
+        else if (active_language == 0) {
             if (pascal_lib_ready)
                 count = pascal_lex_line(&pascal_lib, p, length,
                                         &state, tokens, PAS_MAX_TOKENS);
@@ -515,6 +525,9 @@ static void draw_selection_background(void)
 
 static unsigned int get_control_key_state(void)
 {
+#ifdef ARD_LINUX_IDE
+    return (unsigned)_ksys1(66,3);
+#else
     unsigned int state;
     __asm__ volatile (
         "int $0x40"
@@ -523,6 +536,7 @@ static unsigned int get_control_key_state(void)
         : "memory"
     );
     return state;
+#endif
 }
 
 static void move_cursor(void (*movement)(EditorBuffer *), int shift)
@@ -599,11 +613,20 @@ typedef struct {
     char data[];
 } IdeClipBuffer;
 
+#ifdef ARD_LINUX_IDE
+static char *linux_clipboard;
+static int compiler_view,compiler_scroll;
+static char compiler_log[8192];
+#endif
 static int clipboard_write(const char *data, size_t length)
 {
     if (!data || length == 0 || length >= EDITOR_CAPACITY)
         return 0;
 
+    #ifdef ARD_LINUX_IDE
+    char *p=malloc(length+1);if(!p)return 0;
+    memcpy(p,data,length);p[length]=0;free(linux_clipboard);linux_clipboard=p;return 1;
+#else
     IdeClipBuffer *clipboard_buffer=malloc(sizeof(*clipboard_buffer)+length);
     if(!clipboard_buffer)return 0;
     clipboard_buffer->size=(uint32_t)(12+length);
@@ -623,6 +646,7 @@ static int clipboard_write(const char *data, size_t length)
 
     free(clipboard_buffer);
     return result==0;
+#endif
 }
 
 static int clipboard_copy_selection(void)
@@ -650,6 +674,10 @@ static void clipboard_cut_selection(void)
 
 static void clipboard_paste(void)
 {
+#ifdef ARD_LINUX_IDE
+    if(!linux_clipboard)set_status("IDE clipboard empty");
+    else set_status(editor_insert_text(&editor,linux_clipboard)?"Pasted":"Paste failed");
+#else
     int count;
 
     __asm__ volatile (
@@ -712,6 +740,7 @@ static void clipboard_paste(void)
         else set_status("Pasted");
         free(paste);
     } else set_status("Clipboard allocation failed");
+#endif
 }
 
 /* TKeyboardInput: Flag byte 0, Code byte 1, ScanCode byte 2. */
@@ -1088,14 +1117,26 @@ static void handle_key(unsigned long key)
 
 static void set_ascii_keyboard_mode(void)
 {
+#ifdef ARD_LINUX_IDE
+    _ksys2(66,1,0);
+#else
     __asm__ volatile (
         "int $0x40"
         :
         : "a"(66), "b"(1), "c"(0)
         : "memory"
     );
+#endif
 }
 
+#ifdef ARD_LINUX_IDE
+static const char *resource_path(const char *leaf){
+    static char p[4096];int n=snprintf(p,sizeof p,"%s/%s",ard_ide_assets(),leaf);
+    return n>=0&&(size_t)n<sizeof p?p:leaf;
+}
+#else
+static const char *resource_path(const char *leaf){return leaf;}
+#endif
 /* Basit, bitmap gerektirmeyen araç ikonları */
 static void icon(int x, int y, int type)
 {
@@ -1651,7 +1692,7 @@ static int project_save_form(const char *path)
 }
 static int project_open_form(const char *path)
 {
-    if(!art_sql_verified()){set_status("Run sql-probe.kex first");return 0;}
+    if(!art_sql_verified()){set_status("SQLite backend unavailable");return 0;}
     if(source_dirty()){set_status("Save current source first");return 0;}
     ArtProjectFiles next_files={0};RadForm next={0};int language=0,present=0;
     char *name=rad_copy(path);
@@ -1690,10 +1731,14 @@ static void project_build_main(void)
         free(code);
         set_status(lua_output[0]?lua_output:rc?"Lua execution failed":"Lua main executed");
     } else {
+        #ifdef ARD_LINUX_IDE
+        ard_ide_run_file(lang,main->path);set_status(ard_ide_build_message());
+#else
         int rc=compiler_compile_file(lang,main->path);
         if(rc==COMPILER_OK)set_status("Main compiler started");
         else if(rc==COMPILER_NOT_FOUND)set_status("Compiler not found - check compiler.ini");
         else set_status("Main build could not be started");
+#endif
     }
 }
 static int project_switch(int action)
@@ -2296,7 +2341,10 @@ static void wizard_open(void)
 {
     if(wizard_visible)return;
     rad_cancel_input();
-    if(!wizard_catalog_open(&wiz_catalog,"library/catalog.db","library/catalog.pack",art_sql_verified())){
+    char db[4096],pack[4096];
+    snprintf(db,sizeof db,"%s",resource_path("library/catalog.db"));
+    snprintf(pack,sizeof pack,"%s",resource_path("library/catalog.pack"));
+    if(!wizard_catalog_open(&wiz_catalog,db,pack,art_sql_verified())){
         wizard_close();set_status("Wizard catalog unavailable");return;
     }
     wizard_catalog_locale(&wiz_catalog,ide_config.locale);
@@ -2469,8 +2517,45 @@ static int palette_mouse(int x,int y,int pressed)
     return 1;
 }
 
+static void editor_replace_all(const char *find,const char *value)
+{
+    if(!find||!*find){set_status("Enter a search string");return;}
+    size_t a=strlen(find),b=strlen(value),count=0,n=editor.length;
+    const char *p=editor.data,*hit;
+    while((hit=strstr(p,find))){++count;p=hit+a;}
+    if(!count){set_status("No matches");return;}
+    if(b>a&&(b-a)>(EDITOR_CAPACITY-1-n)/count){set_status("Replacement exceeds source limit");return;}
+    size_t size=b>=a?n+count*(b-a):n-count*(a-b);
+    char *out=malloc(size+1);if(!out){set_status("Out of memory");return;}
+    char *dst=out;p=editor.data;
+    while((hit=strstr(p,find))){size_t span=(size_t)(hit-p);memcpy(dst,p,span);dst+=span;memcpy(dst,value,b);dst+=b;p=hit+a;}
+    strcpy(dst,p);
+    editor_history_begin(&editor);editor_selection_begin(&editor);editor.selection_anchor=0;editor.cursor=editor.length;
+    if(editor_insert_text(&editor,out)){char msg[96];snprintf(msg,sizeof msg,"%zu replacements",count);set_status(msg);}
+    else set_status("Replace failed");
+    free(out);
+}
+static void editor_indent_current(int remove)
+{
+    size_t line=editor_current_line(&editor),start=editor_line_start(&editor,line);
+    size_t n=0;char space[9];size_t width=(size_t)ide_config.tab_size;
+    if(width>8)width=8;
+    if(remove){while(n<width&&start+n<editor.length&&editor.data[start+n]==' ')++n;if(!n){set_status("Line is not indented");return;}}
+    editor_history_begin(&editor);editor_selection_clear(&editor);editor.cursor=start;
+    if(remove){editor_selection_begin(&editor);editor.cursor=start+n;editor_selection_delete(&editor);}
+    else {memset(space,' ',width);space[width]=0;if(!editor_insert_text(&editor,space)){set_status("Indent failed");return;}}
+    set_status(remove?"Line unindented":"Line indented");
+}
 static int rad_handle_key(unsigned long key)
 {
+#ifdef ARD_LINUX_IDE
+    if(compiler_view){unsigned scan=(unsigned)((key>>16)&255);if(scan==1)compiler_view=0;
+        else if(scan==72&&compiler_scroll>0)--compiler_scroll;
+        else if(scan==80&&compiler_scroll<255)++compiler_scroll;
+        else if(scan==73)compiler_scroll=compiler_scroll>12?compiler_scroll-12:0;
+        else if(scan==81&&compiler_scroll<244)compiler_scroll+=12;
+        return 1;}
+#endif
     if (!rad_visible && !wizard_visible &&
         rad_input_mode == RAD_INPUT_NONE &&
         !rad_confirm_action)
@@ -2586,6 +2671,17 @@ static int rad_handle_key(unsigned long key)
                 int after=rad_after_save;rad_after_save=0;
                 if(project_save_form(value)&&after)rad_perform_action(after);
             }
+            else if(mode==RAD_INPUT_GOTO_LINE){
+                char *end;unsigned long line=strtoul(value,&end,10);
+                if(!*value||*end||!line||line>editor_line_count(&editor))set_status("Line number out of range");
+                else {editor_selection_clear(&editor);editor.cursor=editor_line_start(&editor,line-1);set_status("Moved to line");}
+            } else if(mode==RAD_INPUT_REPLACE_FIND){
+                free(replace_find);replace_find=*value?rad_copy(value):NULL;
+                if(replace_find)rad_begin_input(RAD_INPUT_REPLACE_WITH,"");
+                else set_status("Enter a search string");
+            } else if(mode==RAD_INPUT_REPLACE_WITH){
+                editor_replace_all(replace_find,value);free(replace_find);replace_find=NULL;
+            }
             else if (mode == RAD_INPUT_PROJECT_ADD)
                 project_add_file(value);
             else if (mode == RAD_INPUT_OPEN)
@@ -2657,7 +2753,9 @@ static void draw_rad_dialog(void)
         rad_input_mode != RAD_INPUT_WIZARD_QUERY &&
         rad_input_mode != RAD_INPUT_PROJECT_OPEN &&
         rad_input_mode != RAD_INPUT_PROJECT_SAVE &&
-        rad_input_mode != RAD_INPUT_PROJECT_ADD)
+        rad_input_mode != RAD_INPUT_PROJECT_ADD &&
+        rad_input_mode != RAD_INPUT_GOTO_LINE && rad_input_mode != RAD_INPUT_REPLACE_FIND &&
+        rad_input_mode != RAD_INPUT_REPLACE_WITH)
         return;
 
     rect(219, 179, 542, 142, BORDER);
@@ -2699,6 +2797,9 @@ static void draw_rad_dialog(void)
         rad_input_mode == RAD_INPUT_PROJECT_OPEN ? "Open SQL Project" :
         rad_input_mode == RAD_INPUT_PROJECT_SAVE ? "Save SQL Project As" :
         rad_input_mode == RAD_INPUT_PROJECT_ADD ? "Add Existing Source (path)" :
+        rad_input_mode == RAD_INPUT_GOTO_LINE ? "Go to Line" :
+        rad_input_mode == RAD_INPUT_REPLACE_FIND ? "Replace All: Find" :
+        rad_input_mode == RAD_INPUT_REPLACE_WITH ? "Replace All: Replacement" :
         "Save Form As",
         0
     );
@@ -2734,7 +2835,7 @@ static void generate_rad_file(const char *path)
     }
     char *remember = rad_copy(path);
     if (!remember) { set_status("Out of memory"); return; }
-    int result = rad_export_new(&rad_form, (RadLanguage)active_language, "library", path);
+    int result = rad_export_new(&rad_form, (RadLanguage)active_language, resource_path("library"), path);
     if (result == RAD_OK) {
         free(rad_generated_paths[active_language]);
         rad_generated_paths[active_language] = remember;
@@ -2804,10 +2905,21 @@ static int menu_action_enabled(int action)
         return ide_config.language_lua;
 
     case ACT_COMPILE:
+#ifdef ARD_LINUX_IDE
+        return active_language!=2&&!ard_ide_running();
+#else
         return active_language != 2;
-
+#endif
     case ACT_RUN:
+#ifdef ARD_LINUX_IDE
+        return !ard_ide_running();
+    case ACT_STOP_BUILD:return ard_ide_running();
+#else
         return active_language == 2;
+#endif
+    case ACT_DELETE_TEXT:case ACT_REPLACE_TEXT:case ACT_GOTO_LINE:
+    case ACT_INDENT_LINE:case ACT_UNINDENT_LINE:
+        return !rad_visible&&!wizard_visible;
 
     case ACT_PROJECT_CLOSE:
     case ACT_PROJECT_ADD:
@@ -2962,7 +3074,7 @@ static int select_language(int language)
 
     if (language == 0 && !pascal_lib_ready)
         pascal_lib_ready =
-            pascal_library_load(&pascal_lib, "pascal");
+            pascal_library_load(&pascal_lib, resource_path("pascal"));
 
     return 1;
 }
@@ -3058,6 +3170,17 @@ static void execute_menu_action(int action)
         break;
     case ACT_UNDO: set_status(editor_undo(&editor) ? "Undo" : "Nothing to undo"); break;
     case ACT_REDO: set_status(editor_redo(&editor) ? "Redo" : "Nothing to redo"); break;
+    case ACT_DELETE_TEXT:editor_history_begin(&editor);editor_delete(&editor);set_status("Deleted");break;
+    case ACT_GOTO_LINE:rad_begin_input(RAD_INPUT_GOTO_LINE,"1");break;
+    case ACT_REPLACE_TEXT:rad_begin_input(RAD_INPUT_REPLACE_FIND,"");break;
+    case ACT_INDENT_LINE:editor_indent_current(0);break;
+    case ACT_UNINDENT_LINE:editor_indent_current(1);break;
+    case ACT_TOGGLE_NUMBERS:ide_config.line_numbers=!ide_config.line_numbers;set_status(ide_config.line_numbers?"Line numbers on":"Line numbers off");break;
+    case ACT_TOGGLE_SYNTAX:ide_config.syntax_highlight=!ide_config.syntax_highlight;set_status(ide_config.syntax_highlight?"Syntax colors on":"Syntax colors off");break;
+#ifdef ARD_LINUX_IDE
+    case ACT_BUILD_MESSAGES:compiler_view=1;compiler_scroll=0;ard_ide_read_log(compiler_log,sizeof compiler_log);set_status(ard_ide_build_message());break;
+    case ACT_STOP_BUILD:set_status(ard_ide_stop()?"Stop requested":"No running program");break;
+#endif
     case ACT_FIND:
         find_mode = 1;
         find_query[0] = '\0';
@@ -3083,7 +3206,11 @@ static void execute_menu_action(int action)
             break;
         }
         result = compiler_compile_file(active_language, source_path);
-
+#ifdef ARD_LINUX_IDE
+        set_status(result==COMPILER_OK?ard_ide_build_message():
+                   result==COMPILER_NOT_FOUND?"Compiler missing: install gcc/fpc":
+                   result==COMPILER_SOURCE_ERROR?"Source unavailable":ard_ide_build_message());
+#else
         if (result == COMPILER_OK)
             set_status(active_language == 0 ?
                        "Free Pascal compiler started" :
@@ -3096,7 +3223,7 @@ static void execute_menu_action(int action)
             set_status("Compiler command line invalid or too long");
         else
             set_status("Cannot read source file");
-
+#endif
         break;
     }
     case ACT_RUN:
@@ -3114,7 +3241,12 @@ static void execute_menu_action(int action)
                            "Lua execution failed");
             }
         } else {
+            #ifdef ARD_LINUX_IDE
+            if(!source_path||source_dirty())set_status("Save source before Run");
+            else {ard_ide_run_file(active_language,source_path);set_status(ard_ide_build_message());}
+#else
             set_status("Run: select Lua to execute scripts");
+#endif
         }
         break;
     case ACT_BUILD_MAIN: project_build_main();break;
@@ -3148,17 +3280,17 @@ static void execute_menu_action(int action)
     case ACT_PROJECT_OPEN_SELECTED:
         project_open_selected();break;
     case ACT_PROJECT_OPEN:
-        if(!art_sql_verified())set_status("Run sql-probe.kex first");
+        if(!art_sql_verified())set_status("SQLite backend unavailable");
         else rad_request_action(action);
         break;
     case ACT_PROJECT_SAVE:
-        if(!art_sql_verified())set_status("Run sql-probe.kex first");
+        if(!art_sql_verified())set_status("SQLite backend unavailable");
         else if(!project_active&&!rad_ready&&!source_path)set_status("Create a project first");
         else if(project_db_path)project_save_form(project_db_path);
         else rad_begin_input(RAD_INPUT_PROJECT_SAVE,"project.db");
         break;
     case ACT_PROJECT_SAVE_AS:
-        if(!art_sql_verified())set_status("Run sql-probe.kex first");
+        if(!art_sql_verified())set_status("SQLite backend unavailable");
         else if(project_active||rad_ready||source_path)rad_begin_input(RAD_INPUT_PROJECT_SAVE,project_db_path?project_db_path:"project.db");
         else set_status("Create a project first");
         break;
@@ -3303,6 +3435,9 @@ static int project_explorer_mouse(int x,int y,int pressed)
 
 static void handle_mouse(void)
 {
+#ifdef ARD_LINUX_IDE
+    if(compiler_view)return;
+#endif
     unsigned long pos =
         _ksys1(SF_MOUSE_GET, SSF_WINDOW_POSITION);
 
@@ -3336,7 +3471,9 @@ static void handle_mouse(void)
         rad_input_mode == RAD_INPUT_WIZARD_QUERY ||
         rad_input_mode == RAD_INPUT_PROJECT_OPEN ||
         rad_input_mode == RAD_INPUT_PROJECT_SAVE ||
-        rad_input_mode == RAD_INPUT_PROJECT_ADD)
+        rad_input_mode == RAD_INPUT_PROJECT_ADD ||
+        rad_input_mode == RAD_INPUT_GOTO_LINE || rad_input_mode == RAD_INPUT_REPLACE_FIND ||
+        rad_input_mode == RAD_INPUT_REPLACE_WITH)
         return;
 
     if(wizard_visible){if(wizard_mouse(x,y,pressed)&&pressed)draw_interface();return;}
@@ -3378,6 +3515,14 @@ static void handle_mouse(void)
 
         rad_preview_mouse(x, y, event);
         return;
+    }
+
+    if(!rad_visible&&pressed&&x>=244&&x<788&&y>=132&&y<492){
+        size_t line=editor_top_line+(size_t)(y-132)/18,total=editor_line_count(&editor);
+        if(line>=total)line=total-1;
+        size_t a=editor_line_start(&editor,line),b=editor_line_end(&editor,line),col=(size_t)(x-244)/8;
+        editor_selection_clear(&editor);editor.cursor=a+(col<b-a?col:b-a);editor.preferred_column_valid=0;
+        draw_interface();return;
     }
 
     /* Preserve existing toolbar actions. */
@@ -3481,12 +3626,33 @@ static void draw_interface(void)
 
     draw_dropdown();
     draw_rad_dialog();
+#ifdef ARD_LINUX_IDE
+    if(compiler_view){
+        rect(185,118,613,413,BORDER);rect(186,119,611,411,WHITE);
+        rect(187,120,609,28,MENU);T(198,128,TEXT,"Compiler / Program Messages");
+        ard_ide_read_log(compiler_log,sizeof compiler_log);
+        const char *p=compiler_log;int line=0,row=0;
+        while(*p&&row<20){const char *end=strchr(p,'\n');size_t n=end?(size_t)(end-p):strlen(p);
+            if(line++>=compiler_scroll){if(n>72)n=72;if(n)txt(198,156+18*row,TEXT,p,(unsigned)n);++row;}
+            if(!end)break;p=end+1;
+        }
+        if(!compiler_log[0])T(198,156,MUTED,"No process output yet.");
+        T(198,513,MUTED,"Up/Down or PgUp/PgDn: scroll     Esc: close");
+    }
+#endif
 
     _ksys1(SF_REDRAW, SSF_END_DRAW);
 }
 
+#ifdef ARD_LINUX_IDE
+int main(int argc,char **argv)
+{
+    (void)argc;
+    if(!ard_ide_host_init(argv[0]))return 1;
+#else
 int main(void)
 {
+#endif
     int config_ok = config_load_runtime(&ide_config);
 
     select_language(
@@ -3507,7 +3673,12 @@ int main(void)
     draw_interface();
 
     while (!exit_requested) {
+        #ifdef ARD_LINUX_IDE
+        unsigned long event = _ksys1(23,10);
+        if(ard_ide_poll()){set_status(ard_ide_build_message());draw_interface();}
+#else
         unsigned long event = _ksys0(SF_WAIT_EVENT);
+#endif
 
         if (event == 1) {
             draw_interface();
@@ -3540,6 +3711,9 @@ int main(void)
     free(source_path);
     free(source_clean);
     editor_free(&editor);
-
+    free(replace_find);
+#ifdef ARD_LINUX_IDE
+    free(linux_clipboard);ard_ide_shutdown();
+#endif
     return 0;
 }

@@ -15,8 +15,7 @@ code contributions are very welcome.
   and Media Kit share one editor and editable project. Offline WAV/AVI
   rendering, basic frame filters and media analysis.
 - **IDE:** editor, Pascal/C/Lua RAD and Wizard/SQL core source and acceptance
-  fixtures. The complete native Linux IDE GUI is not yet ported; the acceptance
-  suite exercises generated C/SQLite forms and real Pascal/Lua programs.
+  fixtures. Native Linux64 IDE menu preview connects the existing editor, RAD, project, Wizard and GCC/Free Pascal/Lua workflows. Not all planned features are available.
 - **Media CLI:** inspection, scanning, trimming and basic conversion/render.
 - The shared source modules and Linux adapter are compiled directly, with
   bounded data structures and platform-specific code kept separate.
@@ -33,20 +32,20 @@ On Debian/Ubuntu:
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential pkg-config libx11-dev libcairo2-dev fonts-dejavu-core
+sudo apt-get install build-essential pkg-config libx11-dev libcairo2-dev fonts-dejavu-core liblua5.4-dev fp-compiler python3
 bash platform/linux64/build.sh
 ```
 
 On Arch/Velox:
 
 ```sh
-sudo pacman -S --needed gcc make pkgconf libx11 cairo ttf-dejavu
+sudo pacman -S --needed gcc make pkgconf libx11 cairo ttf-dejavu lua fpc python
 bash platform/linux64/build.sh
 ```
 
 Run `build/linux64/arderius-office` or `build/linux64/arderius-media`
 from a suitable working directory. CLI: `build/linux64/ardmedia`.
-A complete Linux graphical IDE is not yet included in these binaries.
+Native IDE preview: `build/linux64/arderius-ide`. The remaining menu items are deliberately disabled until implemented; Pascal GUI code generation still needs a Linux adapter.
 
 ## Test
 

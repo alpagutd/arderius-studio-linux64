@@ -1,0 +1,151 @@
+#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700
+#include "ide_host.h"
+#include "../../studio-preview/0.01/ide/src/compiler.h"
+#include "../../studio-preview/0.01/ide/src/platform/toolchains.h"
+#include "../../studio-preview/0.01/ide/src/sql/engine.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <sys/resource.h>
+#include <time.h>
+#include <unistd.h>
+#include <limits.h>
+static char assets[PATH_MAX], root[PATH_MAX], tmp[PATH_MAX], binary[PATH_MAX];
+static char logpath[PATH_MAX], message[256];
+static pid_t child=-1;
+static int child_compiling;
+static char child_source[PATH_MAX];
+static int run_after_compile; 
+
+static int tool_path(const char *name,char *out,size_t n){
+ const char *p=getenv("PATH");if(!p)p="/usr/bin:/bin";
+ do{const char *end=strchr(p,':');size_t len=end?(size_t)(end-p):strlen(p);
+  int z=snprintf(out,n,"%.*s%s%s",(int)len,p,len?"/":"./",name);
+  if(z>0&&(size_t)z<n&&access(out,X_OK)==0)return 1;
+  if(!end)break;p=end+1;
+ }while(1);return 0;
+}
+static int join(char *out,size_t n,const char *a,const char *b){
+ int k=snprintf(out,n,"%s/%s",a,b);return k>=0&&(size_t)k<n;
+}
+static void setmsg(const char *s){snprintf(message,sizeof message,"%s",s);}
+const char *ard_ide_assets(void){return assets;}
+const char *ard_ide_build_message(void){return message;}
+int ard_ide_tool_available(int lang){char x[PATH_MAX];return lang==0?tool_path("fpc",x,sizeof x):lang==1?tool_path("gcc",x,sizeof x):lang==2;}
+int ard_ide_host_init(const char *argv0){
+ (void)argv0;char exe[PATH_MAX];ssize_t n=readlink("/proc/self/exe",exe,sizeof exe-1);
+ if(n<1||n>=(ssize_t)sizeof exe-1)return 0;exe[n]=0;
+ char *slash=strrchr(exe,'/');if(!slash)return 0;*slash=0;
+ if(!join(assets,sizeof assets,exe,"ide-assets"))return 0;
+ const char *env=getenv("ARDERIUS_IDE_ASSETS");if(env&&*env&&!realpath(env,assets))return 0;
+ if(!join(root,sizeof root,exe,"../.."))return 0;
+ const char *base=getenv("TMPDIR");if(!base||!*base)base="/tmp";
+ if(!join(tmp,sizeof tmp,base,"arderius-ide.XXXXXX")||!mkdtemp(tmp))return 0;
+ if(!join(binary,sizeof binary,tmp,"program")||!join(logpath,sizeof logpath,tmp,"process.log"))return 0;
+ return 1;
+}
+static int start(char *const argv[],int compile){
+ if(child>0){setmsg("A build or program is already running");return 0;}
+ int fd=open(logpath,O_WRONLY|O_CREAT|O_TRUNC,0600);
+ if(fd<0){setmsg("Cannot create process log");return 0;}
+ pid_t p=fork();
+ if(p==0){setpgid(0,0);struct rlimit maxfile={32UL*1024*1024,32UL*1024*1024};setrlimit(RLIMIT_FSIZE,&maxfile);dup2(fd,STDOUT_FILENO);dup2(fd,STDERR_FILENO);close(fd);
+  int in=open("/dev/null",O_RDONLY);if(in>=0){dup2(in,STDIN_FILENO);close(in);}
+  execvp(argv[0],argv);_exit(127);}
+ close(fd);if(p<0){setmsg("Process launch failed");return 0;}
+ setpgid(p,p);child=p;child_compiling=compile;return 1;
+}
+static int launch_binary(void){
+ char *argv[]={binary,NULL};
+ if(!start(argv,0))return 0;
+ setmsg("Program running (Build > Stop to stop)");return 1;
+}
+static int generated_gui(const char *path){
+ FILE *f=fopen(path,"r");if(!f)return 0;
+ char buf[512];int gui=0;while(fgets(buf,sizeof buf,f)){
+  if(strstr(buf,"<kolibrios/syscall.h>")){gui=1;break;}
+ }fclose(f);return gui;
+}
+int compiler_compile_file(int language,const char *source_path){
+ if(child>0){setmsg("Build or program already running");return COMPILER_LAUNCH_ERROR;}
+ if(language<0||language>1||!source_path||!realpath(source_path,child_source))return COMPILER_SOURCE_ERROR;
+ if(!ard_ide_tool_available(language)){setmsg("Compiler missing (install gcc/fpc)");return COMPILER_NOT_FOUND;}
+ struct stat st;if(stat(child_source,&st)||!S_ISREG(st.st_mode))return COMPILER_SOURCE_ERROR;
+ char out[PATH_MAX+4];if(snprintf(out,sizeof out,"-o%s",binary)>=(int)sizeof out)return COMPILER_ARGUMENT_ERROR;
+ char units[PATH_MAX+4];if(snprintf(units,sizeof units,"-FU%s",tmp)>=(int)sizeof units)return COMPILER_ARGUMENT_ERROR;
+ char inc[PATH_MAX],x11[PATH_MAX],input[PATH_MAX],sql[PATH_MAX],idi[PATH_MAX];
+ if(!join(inc,sizeof inc,root,"platform/linux64/include")||
+    !join(x11,sizeof x11,root,"platform/linux64/x11.c")||
+    !join(input,sizeof input,root,"platform/linux64/input.c")||
+    !join(sql,sizeof sql,root,"studio-preview/0.01/ide/src/sql/engine.c")||
+    !join(idi,sizeof idi,root,"studio-preview/0.01/ide/src"))return COMPILER_ARGUMENT_ERROR;
+ char *c[]={"gcc","-std=c11","-Wall","-Wextra","-O2",child_source,"-o",binary,"-lm",NULL};
+ char *gui[]={"gcc","-std=c11","-O2","-Wall","-DARTSQL_HOST","-DARTSQL_DYNAMIC","-DAR_LINUX_FIXED_SIZE",
+              "-I",inc,"-I",idi,"-I","/usr/include/cairo",child_source,x11,input,sql,"-o",binary,"-lX11","-lcairo","-ldl","-lm",NULL};
+ char *pas[]={"fpc","-O2",out,units,child_source,NULL};
+ unlink(binary);
+ if(!start(language==0?pas:generated_gui(child_source)?gui:c,1))return COMPILER_LAUNCH_ERROR;
+ setmsg("Compiling (Build > Compiler Messages)");return COMPILER_OK;
+}
+int ard_ide_run_file(int lang,const char *path){
+ if(child>0){setmsg("A build or program is already running");return 0;}
+ run_after_compile=0;
+ int code=compiler_compile_file(lang,path);
+ if(code!=COMPILER_OK){if(code==COMPILER_SOURCE_ERROR)setmsg("Save a valid source file first");return 0;}
+ run_after_compile=1;return 1;
+}
+int ard_ide_running(void){return child>0;}
+int ard_ide_stop(void){
+ if(child<1)return 0;
+ run_after_compile=0;
+ /* User requested stop; kill only this IDE's private process group. */
+ if(kill(-child,SIGKILL)&&errno!=ESRCH)return 0;
+ setmsg("Stop requested");return 1;
+}
+static void last_log(char *out,size_t n){
+ FILE *f=fopen(logpath,"rb");out[0]=0;if(!f)return;
+ char b[256];while(fgets(b,sizeof b,f)){
+  size_t k=strcspn(b,"\r\n");b[k]=0;if(k&&n){if(k>=n)k=n-1;memcpy(out,b,k);out[k]=0;}
+ }fclose(f);
+}
+size_t ard_ide_read_log(char *out,size_t cap){
+ if(!out||!cap)return 0;out[0]=0;FILE *f=fopen(logpath,"rb");if(!f)return 0;
+ if(fseek(f,0,SEEK_END)){fclose(f);return 0;}long len=ftell(f);
+ if(len<0){fclose(f);return 0;}long start=len>(long)(cap-1)?len-(long)(cap-1):0;
+ if(fseek(f,start,SEEK_SET)){fclose(f);return 0;}
+ size_t n=fread(out,1,cap-1,f);out[n]=0;fclose(f);return n;
+}
+int ard_ide_poll(void){
+ if(child<1)return 0;int status=0;pid_t p=waitpid(child,&status,WNOHANG);if(p==0)return 0;
+ if(p<0&&errno==EINTR)return 0;
+ int ok=p>0&&WIFEXITED(status)&&WEXITSTATUS(status)==0;
+ int compile=child_compiling;child=-1;
+ char tail[160];last_log(tail,sizeof tail);
+ if(compile){
+  int again=run_after_compile;run_after_compile=0;
+  if(ok&&access(binary,X_OK)==0){
+   
+   if(again&&launch_binary())return 1;
+   setmsg("Build succeeded (Linux64 executable)");
+  }else{snprintf(message,sizeof message,"Build failed: %.200s",tail[0]?tail:"compiler returned an error");}
+ }else{
+  snprintf(message,sizeof message,"%s%s%.180s",ok?"Program finished":"Program failed",tail[0]?": ":"",tail);
+ }
+ return 1;
+}
+void ard_ide_shutdown(void){
+ if(child>0){kill(-child,SIGKILL);while(waitpid(child,NULL,0)<0&&errno==EINTR){}child=-1;}
+ if(tmp[0]){unlink(binary);unlink(logpath);/* FPC object/unit files are inside the private temp directory. */
+  /* Keep only if compiler produced additional artifacts; never recursively delete user paths. */
+  rmdir(tmp);}
+}
+/* Linux-native compiler discovery uses PATH, not Kolibri KEX headers. */
+void ard_tools_report(char *s,size_t n,int refresh){
+ (void)refresh;snprintf(s,n,"FPC:%s GCC:%s SQL:%s Lua:embedded",ard_ide_tool_available(0)?"OK":"-",ard_ide_tool_available(1)?"OK":"-",art_sql_ready()?"OK":"-");
+}

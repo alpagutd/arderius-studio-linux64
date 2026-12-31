@@ -104,19 +104,19 @@ static const MenuItem edit_items[] = {
     ITEM("Copy", ACT_COPY),
     ITEM("Paste", ACT_PASTE),
 
-    DISABLED("Delete"),
+    ITEM("Delete", ACT_DELETE_TEXT),
     ITEM("Select All", ACT_SELECT_ALL),
 
     SEPARATOR,
 
     ITEM("Find...", ACT_FIND),
-    DISABLED("Replace..."),
-    DISABLED("Go to Line..."),
+    ITEM("Replace All...", ACT_REPLACE_TEXT),
+    ITEM("Go to Line...", ACT_GOTO_LINE),
 
     SEPARATOR,
 
-    DISABLED("Indent"),
-    DISABLED("Unindent"),
+    ITEM("Indent Current Line", ACT_INDENT_LINE),
+    ITEM("Unindent Current Line", ACT_UNINDENT_LINE),
     DISABLED("Comment / Uncomment")
 };
 
@@ -129,7 +129,11 @@ static const MenuItem view_items[] = {
 
     SEPARATOR,
 
+    #ifdef ARD_LINUX_IDE
+    ITEM("Compiler Messages", ACT_BUILD_MESSAGES),
+#else
     DISABLED("Compiler Messages"),
+#endif
     DISABLED("Find Results"),
     DISABLED("Lua Output"),
 
@@ -210,18 +214,27 @@ static const MenuItem build_items[] = {
     SEPARATOR,
 
     ITEM("Run", ACT_RUN),
+    #ifdef ARD_LINUX_IDE
+    ITEM("Stop", ACT_STOP_BUILD),
+#else
     DISABLED("Stop"),
+#endif
 
     SEPARATOR,
 
-    DISABLED("Compiler Messages")
+    #ifdef ARD_LINUX_IDE
+    ITEM("Compiler Messages", ACT_BUILD_MESSAGES),
+#else
+    DISABLED("Compiler Messages"),
+#endif
 };
 
 static const MenuItem tools_items[] = {
     ITEM("Application Wizard", ACT_WIZARD),
     ITEM("Rescan Toolchains", ACT_TOOLCHAIN_RESCAN),
     DISABLED("Compiler Settings"),
-    DISABLED("Editor Settings"),
+    ITEM("Toggle Line Numbers", ACT_TOGGLE_NUMBERS),
+    ITEM("Toggle Syntax Colors", ACT_TOGGLE_SYNTAX),
     DISABLED("Lua Settings"),
     DISABLED("Environment Settings"),
 

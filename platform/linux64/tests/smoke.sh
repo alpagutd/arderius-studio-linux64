@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 OUT=$(realpath "$1")
+HERE=$(cd "$(dirname "$0")" && pwd)
 "$OUT/test-x11"
 WORK=$(mktemp -d)
 pid=
@@ -19,3 +20,5 @@ run(){
 }
 run arderius-office "Arderius Office"
 run arderius-media "Arderius Media Workspace"
+run arderius-ide "Arderius IDE Linux64 Preview"
+bash "$HERE/ide-x11.sh" "$OUT"
