@@ -337,13 +337,18 @@ leave the existing fixed-cell renderer and portable PDF writer available;
   wrapping, geometric caret/hit testing and visual selection ranges.
   The logical print width is constant when resizing: the screen scales
   the same line breaks used for PDF, and the page count uses its actual
-  line height. Bold, color, current size levels and whole-document
-  alignment work as before. UTF-8 code-point movement/delete preserve
+  line height. Format selected text (or the current paragraph when nothing is selected)
+  using Bold, Italic, Underline, text color, point size and the Font menu.
+  Paragraph alignment/justification, first-line indent, extra line spacing
+  and paragraph-after spacing use the Paragraph and Format menus. UTF-8 code-point movement/delete preserve
   multibyte imported text; keyboard input, word search/statistics and
   complete grapheme/bidi caret navigation still require development.
 - DTP: consecutive linked frames consume the same measured story offsets
   during painting and export; text caret and Edit Story dialog use the
-  shared engine, and tables/chart labels use the proportional fit service.
+  shared engine (F2 opens the full story editor; Esc returns to the page).
+  The story editor shares Word formatting commands; linked frames retain the
+  same run metadata and reflow independently. Tables/chart labels use the
+  proportional fit service.
   Existing style changes are undoable. The raster preview still uses
   logical-page resolution when zoomed.
 - Sheet: proportional, clipped/ellipsized displayed cells and PDF cell
@@ -354,18 +359,30 @@ leave the existing fixed-cell renderer and portable PDF writer available;
   text, system font embedding/subsetting, vector shapes and embedded
   images. Staged file publishing uses the existing no-overwrite FileIO
   service. Export failure does not silently switch to another backend.
-- Default font family is Sans. `ARDERIUS_TEXT_FONT` may select an installed
-  family (e.g. Serif or DejaVu Sans). This is an environment preference,
-  not yet a stored per-document or per-run font choice. Existing ARDPG
-  documents therefore open unchanged but may reflow in the advanced
-  backend. No file-format migration was needed. Per-range rich text,
-  editable physical pages, headers/footnotes and a font/style picker
-  remain separate development steps.
+- Default font family is Sans; `ARDERIUS_TEXT_FONT` still selects the
+  unstyled default. The Font menu stores six generic/common system family
+  choices and heading/body presets; missing fonts fall back through Pango.
+  Point sizes range from 4 to 144. Character and paragraph overrides are
+  sparse UTF-8 byte ranges, adjacent identical ranges are merged, and
+  actual line heights drive screen geometry, print pagination and linked
+  DTP frames. Internal rich clipboard retains explicit character runs;
+  replace-all and undo restore formatting. No new required runtime.
+- Native files with formatting use ARDPG06 (v2–v5 remain readable and
+  documents without formatting runs are still written as v5). Older
+  releases cannot open v6. Missing Pango leaves text editable with style
+  data retained; rich PDF export is refused rather than flattening it.
+  DTP inline editing remains basic; F2 is the shared rich story editor.
+  New empty stories support legacy base styles; additional run formats
+  are applied after text is entered. Arbitrary installed-font selection,
+  named/custom styles, full grapheme navigation, editable physical page
+  view, headers, footnotes and RTF/ODT/DOCX are still pending.
 
 Tests: `bash platform/linux64/tests/typography.sh`. Actual runtime Pango
 shaping, proportional metrics, selection/hit-testing, linked stories,
 raster paint, embedded images and extractable Unicode PDFs are tested,
 as are Word handlers and resize geometry with drawing stubs. Separate
 disabled and dlopen-failure runs exercise portable PDF and calculation
-fallback. CI installs Pango and runs the real X11 acceptance workflow.
+fallback. New rich-story coverage verifies per-run layout, formats across
+linked stories, corrupt ARDPG06 rejection, undo/redo, text edits, clipboard
+and menu actions, and actual PDF font embedding and text extraction. CI installs Pango and runs the real X11 acceptance workflow.
 No resource/speed measurement is claimed.

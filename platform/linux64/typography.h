@@ -5,16 +5,25 @@
 #include "pdf.h"
 /* Byte offsets refer to the original UTF-8 story; all geometry is logical pixels.
  * Pango owns glyph runs. Layouts are reusable until their inputs change. */
+typedef struct {void *line;size_t base;int height;int64_t y;} ArTypeMetric;
 typedef struct ArTypeLayout {
  ArStory story;
  void *native;
  char *text;
  int *origins;
+ ArTypeMetric *metrics;
+ void **owners;size_t owner_count,owner_capacity;
+ ArRich rich;size_t offset;double point_scale;
  ArTextStyle style;
  int width, height, gap;
 } ArTypeLayout;
 int ar_type_available(void);
 int ar_type_build(ArTypeLayout *,const char *,int width,ArTextStyle,int gap);
+int ar_type_build_rich(ArTypeLayout *,const char *,size_t offset,int width,ArTextStyle,int gap,const ArRich *,double point_scale);
+int ar_type_line_height(const ArTypeLayout *,size_t);
+int ar_type_line_y(const ArTypeLayout *,size_t first,size_t line);
+size_t ar_type_fit(const ArTypeLayout *,size_t first,int height);
+size_t ar_type_pages(const ArTypeLayout *,int height);
 void ar_type_free(ArTypeLayout *);
 int ar_type_x(const ArTypeLayout *,size_t line,size_t byte);
 size_t ar_type_hit(const ArTypeLayout *,size_t line,int x);

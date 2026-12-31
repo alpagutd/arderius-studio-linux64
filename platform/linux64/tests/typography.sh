@@ -30,3 +30,18 @@ fi
 "${CC:-gcc}" "${FLAGS[@]}" -I"$S/tests/mock" "$HERE/tests/test_typography_ui.c" "${COMMON[@]}" -ldl -lm -o "$TMP/test-ui"
 "$TMP/test-ui"
 ARDERIUS_DISABLE_TYPOGRAPHY=1 "$TMP/test-ui"
+
+"${CC:-gcc}" "${FLAGS[@]}" "$HERE/tests/test_rich_story.c" "${COMMON[@]}" -ldl -lm -o "$TMP/test-rich"
+"$TMP/test-rich" "$TMP"
+ARDERIUS_DISABLE_TYPOGRAPHY=1 "$TMP/test-rich" "$TMP/fallback"
+ARD_TEST_MISSING_PANGO=1 LD_PRELOAD="$TMP/block.so" "$TMP/test-rich" "$TMP/missing"
+if [[ -f "$TMP/rich.pdf" ]];then
+    pdftotext "$TMP/rich.pdf" "$TMP/rich.txt"
+    grep -F 'Title' "$TMP/rich.txt"
+    grep -F 'Café print' "$TMP/rich.txt"
+    pdffonts "$TMP/rich.pdf" | tee "$TMP/fonts.txt"
+    awk 'NR>2 && $(NF-4)=="yes" {n++} END {exit !(n>=2)}' "$TMP/fonts.txt"
+    pdftotext "$TMP/rich-dtp.pdf" "$TMP/rich-dtp.txt"
+    grep -F 'Second page continuation.' "$TMP/rich-dtp.txt"
+    pdfinfo "$TMP/rich-dtp.pdf" | grep -E '^Pages: +2$'
+fi

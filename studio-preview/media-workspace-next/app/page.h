@@ -1,6 +1,7 @@
 #ifndef ARD_PAGE_H
 #define ARD_PAGE_H
 #include "document.h"
+#include "../core/story.h"
 #include "../core/raster.h"
 #include "../core/flow.h"
 #include "../core/render.h"
@@ -14,7 +15,7 @@
 typedef enum { F_TEXT=1,F_TABLE,F_CHART,F_IMAGE,F_RECT,F_ELLIPSE } FrameKind;
 typedef struct {
  uint32_t id,page,next,text_root; FrameKind kind; ArTransform transform;
- unsigned color; ArTextStyle style; uint32_t row,col; char *text; ArImage image;
+ unsigned color; ArTextStyle style; uint32_t row,col; char *text; ArImage image; ArRich rich;
 } Frame;
 typedef enum { AR_MODE_DTP=1, AR_MODE_WORD=2, AR_MODE_SHEET=3 } ArOfficeMode;
 typedef struct {uint32_t word_margin,word_landscape,sheet_width,sheet_height,sheet_grid;} ArOfficeLayout;

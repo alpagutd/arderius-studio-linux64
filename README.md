@@ -55,8 +55,10 @@ engine and system libm; only larger matrix operations load LAPACK/BLAS.
 With these distribution libraries, DTP imports PNG/JPEG in addition to BMP,
 and Word Processor > Tools checks spelling and applies a selected suggestion
 with undo. The optional shared Pango/Cairo typography service supplies proportional
-Word/DTP layout, measured caret/selection, linked story flow, spreadsheet
-cell rendering and Unicode vector PDF. Missing optional packages leave
+Word/DTP rich text with mixed font families and sizes, measured caret/selection,
+paragraph alignment/indent/spacing, linked story flow, spreadsheet cell rendering
+and Unicode vector PDF. Word and DTP story editing share the same formatting
+model and undo history. Rich ARDPG06 files require this revision or newer. Missing optional packages leave
 basic rendering and editing available. See the platform notes for limitations.
 
 Run `build/linux64/arderius-office` or `build/linux64/arderius-media`

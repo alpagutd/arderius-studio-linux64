@@ -5,7 +5,7 @@
 #include <math.h>
 static char *copy(const char *s){size_t n=strlen(s)+1;char *p=malloc(n);if(p)memcpy(p,s,n);return p;}
 void page_init(PageDoc *d){memset(d,0,sizeof *d);office_init(&d->data);d->page_count=1;d->next_id=DTP_FIRST_ID;d->mode=AR_MODE_DTP;d->layout=(ArOfficeLayout){35,0,80,28,1};}
-static void frame_free(Frame *f){free(f->text);ar_image_free(&f->image);}
+static void frame_free(Frame *f){free(f->text);ar_rich_free(&f->rich);ar_image_free(&f->image);}
 void page_free(PageDoc *d){for(size_t i=0;i<d->count;i++)frame_free(&d->frames[i]);free(d->frames);office_free(&d->data);memset(d,0,sizeof *d);}
 Frame *page_find(PageDoc *d,uint32_t id){if(id)for(size_t i=0;i<d->count;i++)if(d->frames[i].id==id)return d->frames+i;return NULL;}
 static int clamp(int v,int low,int high){return v<low?low:v>high?high:v;}
@@ -16,8 +16,8 @@ Frame *page_add(PageDoc *d,uint32_t page,FrameKind kind,ArRect r){
  Frame f={0};f.id=d->next_id++;f.page=page;f.kind=kind;f.transform.rect=r;f.color=0x3E8480;f.style=(ArTextStyle){0x24343D,1,0,AR_TEXT_LEFT};f.row=kind==F_CHART?1:0;f.col=kind==F_CHART?3:0;if(kind==F_TEXT){f.text=copy("");if(!f.text)return NULL;f.text_root=f.id;}page_normalize(&f);d->frames[d->count++]=f;return d->frames+d->count-1;
 }
 const char *page_text(PageDoc *d,const Frame *f){Frame *root=f&&f->kind==F_TEXT?page_find(d,f->text_root):NULL;return root&&root->text?root->text:"";}
-int page_set_text(PageDoc *d,uint32_t id,const char *text){Frame *f=page_find(d,id);Frame *r=f&&f->kind==F_TEXT?page_find(d,f->text_root):NULL;if(!r||!text)return 0;char *p=copy(text);if(!p)return 0;free(r->text);r->text=p;return 1;}
-int page_link(PageDoc *d,uint32_t from,uint32_t to){Frame *a=page_find(d,from),*b=page_find(d,to);if(!a||!b||a==b||a->kind!=F_TEXT||b->kind!=F_TEXT||a->next||b->text_root!=b->id||b->next||!b->text||*b->text||a->text_root==b->id)return 0;a->next=b->id;b->text_root=a->text_root;free(b->text);b->text=NULL;return 1;}
+int page_set_text(PageDoc *d,uint32_t id,const char *text){Frame *f=page_find(d,id);Frame *r=f&&f->kind==F_TEXT?page_find(d,f->text_root):NULL;if(!r||!text)return 0;char *p=copy(text);if(!p)return 0;free(r->text);ar_rich_free(&r->rich);r->text=p;return 1;}
+int page_link(PageDoc *d,uint32_t from,uint32_t to){Frame *a=page_find(d,from),*b=page_find(d,to);if(!a||!b||a==b||a->kind!=F_TEXT||b->kind!=F_TEXT||a->next||b->text_root!=b->id||b->next||!b->text||*b->text||a->text_root==b->id)return 0;a->next=b->id;b->text_root=a->text_root;free(b->text);ar_rich_free(&b->rich);b->text=NULL;return 1;}
 static size_t flow_frame(const char *text,size_t off,const Frame *f,ArLine draw,void *ctx){ArRect r=f->transform.rect;unsigned scale=ar_style_valid(f->style)?f->style.scale:1;return ar_flow(text,off,(unsigned)(r.w-2*TEXT_PAD)/(TEXT_CHAR_W*scale),(unsigned)(r.h-2*TEXT_PAD)/(TEXT_LINE_H*scale),draw,ctx);}
 size_t page_flow_basic(PageDoc *d,const Frame *f,ArLine draw,void *ctx,int *overset){if(overset)*overset=0;if(!f||f->kind!=F_TEXT)return 0;const char *text=page_text(d,f);
  Frame *cur=page_find(d,f->text_root);size_t off=0;for(size_t i=0;cur&&i<d->count;i++){if(cur->id==f->id){off=flow_frame(text,off,cur,draw,ctx);if(overset)*overset=!cur->next&&off<strlen(text);return off;}off=flow_frame(text,off,cur,NULL,NULL);cur=page_find(d,cur->next);}return 0;}
@@ -36,11 +36,11 @@ size_t page_flow(PageDoc *d,const Frame *f,ArLine draw,void *ctx,int *overset){
 int page_type_frame(PageDoc *d,const Frame *f,ArTypeLayout *out,size_t *start,size_t *rows,int *overset){
  if(!f||f->kind!=F_TEXT||!ar_type_available())return 0;
  const char *text=page_text(d,f);size_t len=strlen(text),off=0;
- Frame *cur=page_find(d,f->text_root);
+ Frame *cur=page_find(d,f->text_root);if(!cur)return 0;const ArRich *rich=&cur->rich;
  for(size_t i=0;cur&&i<d->count;i++){
   ArRect r=cur->transform.rect;ArTypeLayout a={0};
-  if(!ar_type_build(&a,text+off,r.w-2*TEXT_PAD,cur->style,0))return 0;
-  size_t n=(size_t)(r.h-2*TEXT_PAD)/(unsigned)a.height;if(n>a.story.count)n=a.story.count;
+  if(!ar_type_build_rich(&a,text,off,r.w-2*TEXT_PAD,cur->style,0,rich,400./595.2756))return 0;
+  size_t n=ar_type_fit(&a,0,r.h-2*TEXT_PAD);
   size_t end=n?off+a.story.lines[n-1].next:off;if(end>len){ar_type_free(&a);return 0;}
   if(cur->id==f->id){*start=off;*rows=n;if(overset)*overset=!cur->next&&end<len;ar_type_free(out);*out=a;return 1;}
   off=end;ar_type_free(&a);cur=page_find(d,cur->next);
@@ -48,7 +48,7 @@ int page_type_frame(PageDoc *d,const Frame *f,ArTypeLayout *out,size_t *start,si
  return 0;
 }
 #endif
-int page_delete(PageDoc *d,uint32_t id){Frame *f=page_find(d,id);if(!f)return 0;size_t i=(size_t)(f-d->frames);if(f->kind==F_TEXT){Frame *next=page_find(d,f->next);if(f->text_root==id&&next){next->text=f->text;f->text=NULL;for(size_t k=0;k<d->count;k++)if(d->frames[k].text_root==id)d->frames[k].text_root=next->id;}else if(f->text_root!=id){for(size_t k=0;k<d->count;k++)if(d->frames[k].next==id)d->frames[k].next=f->next;}}
+int page_delete(PageDoc *d,uint32_t id){Frame *f=page_find(d,id);if(!f)return 0;size_t i=(size_t)(f-d->frames);if(f->kind==F_TEXT){Frame *next=page_find(d,f->next);if(f->text_root==id&&next){next->text=f->text;f->text=NULL;next->rich=f->rich;f->rich=(ArRich){0};for(size_t k=0;k<d->count;k++)if(d->frames[k].text_root==id)d->frames[k].text_root=next->id;}else if(f->text_root!=id){for(size_t k=0;k<d->count;k++)if(d->frames[k].next==id)d->frames[k].next=f->next;}}
  frame_free(f);memmove(d->frames+i,d->frames+i+1,(d->count-i-1)*sizeof *f);d->count--;return 1;}
 int page_layer(PageDoc *d,uint32_t id,int front){Frame *f=page_find(d,id);if(!f)return 0;size_t i=(size_t)(f-d->frames);Frame saved=*f;if(front){memmove(f,f+1,(d->count-i-1)*sizeof *f);d->frames[d->count-1]=saved;}else{memmove(d->frames+1,d->frames,i*sizeof *f);d->frames[0]=saved;}return 1;}
 uint32_t page_hit(PageDoc *d,uint32_t page,int x,int y){for(size_t i=d->count;i;i--){Frame *f=d->frames+i-1;if(f->page==page&&ar_hit(f->transform,x,y))return f->id;}return 0;}
@@ -82,11 +82,14 @@ int page_splice_text(PageDoc *d,uint32_t id,size_t at,size_t remove,const char *
  Frame *f=page_find(d,id);Frame *root=f&&f->kind==F_TEXT?page_find(d,f->text_root):NULL;
  if(!root||!root->text||(!insert&&n))return 0;
  size_t len=strlen(root->text);if(at>len||remove>len-at||n>SIZE_MAX-(len-remove)-1)return 0;
- size_t total=len-remove+n;char *p=root->text;
- if(total>len){p=realloc(p,total+1);if(!p)return 0;root->text=p;}
+ size_t total=len-remove+n;char *p=root->text;ArRich rich={0};
+ if(root->rich.count){
+  if(total>UINT32_MAX||((unsigned char)p[at]&0xc0)==0x80||((unsigned char)p[at+remove]&0xc0)==0x80||(n&&((unsigned char)insert[0]&0xc0)==0x80)||!ar_rich_clone(&rich,&root->rich)||!ar_rich_splice(&rich,at,remove,n)){ar_rich_free(&rich);return 0;}
+ }
+ if(total>len){p=realloc(p,total+1);if(!p){ar_rich_free(&rich);return 0;}root->text=p;}
  memmove(p+at+n,p+at+remove,len-at-remove+1);
  if(n)memcpy(p+at,insert,n);
- return 1;
+ ar_rich_free(&root->rich);root->rich=rich;return 1;
 }
 
 int page_table_grid(const Frame *f,ArTableGrid *g){

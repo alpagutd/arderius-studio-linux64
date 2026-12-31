@@ -9,10 +9,13 @@ static int fits(ArFile *f,long len,size_t n){long p=ar_ftell(f);return p>=0&&p<=
 static char *strread(ArFile *f,long len,uint32_t n){if(!fits(f,len,n)||(uint64_t)n+1>SIZE_MAX)return NULL;char *p=malloc((size_t)n+1);if(!p)return NULL;if(ar_fread(p,1,n,f)!=n||memchr(p,0,n)){free(p);return NULL;}p[n]=0;return p;}
 static int write_doc(ArFile *f,const PageDoc *d){
  if(!page_mode_valid(d)||d->count>UINT32_MAX||d->data.sheet.count>UINT32_MAX)return 0;
- if(ar_fwrite("ARDPG05\n",1,8,f)!=8||!put32(f,(uint32_t)d->mode)||!put32(f,d->page_count)||!put32(f,d->next_id)||!put32(f,(uint32_t)d->count)||!put32(f,d->data.chart_row)||!put32(f,d->data.chart_col)||!put32(f,(uint32_t)d->data.sheet.count)||!put32(f,d->layout.word_margin)||!put32(f,d->layout.word_landscape)||!put32(f,d->layout.sheet_width)||!put32(f,d->layout.sheet_height)||!put32(f,d->layout.sheet_grid))return 0;
+ int rich=0;for(size_t i=0;i<d->count;i++){const Frame *p=d->frames+i;if(p->rich.count){if(!p->text||p->text_root!=p->id||p->rich.count>UINT32_MAX||!ar_rich_valid(&p->rich,p->text))return 0;rich=1;}}
+ if(ar_fwrite(rich?"ARDPG06\n":"ARDPG05\n",1,8,f)!=8||!put32(f,(uint32_t)d->mode)||!put32(f,d->page_count)||!put32(f,d->next_id)||!put32(f,(uint32_t)d->count)||!put32(f,d->data.chart_row)||!put32(f,d->data.chart_col)||!put32(f,(uint32_t)d->data.sheet.count)||!put32(f,d->layout.word_margin)||!put32(f,d->layout.word_landscape)||!put32(f,d->layout.sheet_width)||!put32(f,d->layout.sheet_height)||!put32(f,d->layout.sheet_grid))return 0;
  for(size_t i=0;i<d->data.sheet.count;i++){const SheetCell *s=d->data.sheet.cells+i;size_t n=strlen(s->input);if(n>UINT32_MAX||!put32(f,s->row)||!put32(f,s->col)||!put32(f,(uint32_t)n)||ar_fwrite(s->input,1,n,f)!=n)return 0;}
  for(size_t i=0;i<d->count;i++){const Frame *p=d->frames+i;ArRect r=p->transform.rect;size_t n=p->text?strlen(p->text):0;size_t bytes=ar_image_bytes(p->image.w,p->image.h);if(n>UINT32_MAX||(p->kind==F_IMAGE&&(!bytes||!p->image.bgr)))return 0;
- uint32_t v[]={p->id,p->page,p->kind,(uint32_t)r.x,(uint32_t)r.y,(uint32_t)r.w,(uint32_t)r.h,(uint32_t)p->transform.angle,p->transform.flip,p->color,p->row,p->col,p->next,p->text_root,(uint32_t)n,p->image.w,p->image.h,p->style.color,p->style.scale,p->style.bold,p->style.align};for(size_t j=0;j<sizeof v/sizeof *v;j++)if(!put32(f,v[j]))return 0;if(n&&ar_fwrite(p->text,1,n,f)!=n)return 0;if(bytes&&ar_fwrite(p->image.bgr,1,bytes,f)!=bytes)return 0;}
+ uint32_t v[]={p->id,p->page,p->kind,(uint32_t)r.x,(uint32_t)r.y,(uint32_t)r.w,(uint32_t)r.h,(uint32_t)p->transform.angle,p->transform.flip,p->color,p->row,p->col,p->next,p->text_root,(uint32_t)n,p->image.w,p->image.h,p->style.color,p->style.scale,p->style.bold,p->style.align};for(size_t j=0;j<sizeof v/sizeof *v;j++)if(!put32(f,v[j]))return 0;if(n&&ar_fwrite(p->text,1,n,f)!=n)return 0;if(bytes&&ar_fwrite(p->image.bgr,1,bytes,f)!=bytes)return 0;
+ if(rich){if(!put32(f,(uint32_t)p->rich.count))return 0;for(size_t j=0;j<p->rich.count;j++){ArRichRun a=p->rich.runs[j];ArFormat q=a.format;uint32_t v[]={a.start,a.end,q.mask,q.font,q.size,q.bold,q.italic,q.under,q.color,q.align,q.indent,q.space,q.after};for(size_t k=0;k<sizeof v/sizeof *v;k++)if(!put32(f,v[k]))return 0;}}
+ }
  return 1;
 }
 int page_save(const PageDoc *d,const char *path){
@@ -27,9 +30,9 @@ static int links_ok(PageDoc *d){
 int page_load(PageDoc *d,const char *path){
  ar_io_clear();
  ArFile *f=ar_fopen(path,"rb");if(!f)return 0;PageDoc t;page_init(&t);int ok=0;char magic[8];uint32_t pages,next_id,frames,cells,mode=AR_MODE_DTP;
- if(ar_fseek(f,0,SEEK_END))goto done;long len=ar_ftell(f);if(len<32||ar_fseek(f,0,SEEK_SET)||ar_fread(magic,1,8,f)!=8|| (memcmp(magic,"ARDPG02\n",8)&&memcmp(magic,"ARDPG03\n",8)&&memcmp(magic,"ARDPG04\n",8)&&memcmp(magic,"ARDPG05\n",8)) ||((!memcmp(magic,"ARDPG04\n",8)||!memcmp(magic,"ARDPG05\n",8))&&!get32(f,&mode))||!get32(f,&pages)||!get32(f,&next_id)||!get32(f,&frames)||!get32(f,&t.data.chart_row)||!get32(f,&t.data.chart_col)||!get32(f,&cells))goto done;
+ if(ar_fseek(f,0,SEEK_END))goto done;long len=ar_ftell(f);if(len<32||ar_fseek(f,0,SEEK_SET)||ar_fread(magic,1,8,f)!=8|| (memcmp(magic,"ARDPG02\n",8)&&memcmp(magic,"ARDPG03\n",8)&&memcmp(magic,"ARDPG04\n",8)&&memcmp(magic,"ARDPG05\n",8)&&memcmp(magic,"ARDPG06\n",8)) ||((!memcmp(magic,"ARDPG04\n",8)||!memcmp(magic,"ARDPG05\n",8)||!memcmp(magic,"ARDPG06\n",8))&&!get32(f,&mode))||!get32(f,&pages)||!get32(f,&next_id)||!get32(f,&frames)||!get32(f,&t.data.chart_row)||!get32(f,&t.data.chart_col)||!get32(f,&cells))goto done;
  unsigned fields=!memcmp(magic,"ARDPG02\n",8)?17:21;
- int v5=!memcmp(magic,"ARDPG05\n",8);long header=v5?56:!memcmp(magic,"ARDPG04\n",8)?36:32;if(v5&&(!get32(f,&t.layout.word_margin)||!get32(f,&t.layout.word_landscape)||!get32(f,&t.layout.sheet_width)||!get32(f,&t.layout.sheet_height)||!get32(f,&t.layout.sheet_grid)||!page_layout_valid(t.layout)))goto done;if(len<header||mode<AR_MODE_DTP||mode>AR_MODE_SHEET)goto done;t.mode=(ArOfficeMode)mode;
+ int v6=!memcmp(magic,"ARDPG06\n",8),v5=v6||!memcmp(magic,"ARDPG05\n",8);long header=v5?56:!memcmp(magic,"ARDPG04\n",8)?36:32;if(v5&&(!get32(f,&t.layout.word_margin)||!get32(f,&t.layout.word_landscape)||!get32(f,&t.layout.sheet_width)||!get32(f,&t.layout.sheet_height)||!get32(f,&t.layout.sheet_grid)||!page_layout_valid(t.layout)))goto done;if(len<header||mode<AR_MODE_DTP||mode>AR_MODE_SHEET)goto done;t.mode=(ArOfficeMode)mode;
  if(!pages||!next_id||t.data.chart_row>=SHEET_ROWS||t.data.chart_col>=SHEET_COLS||frames>(unsigned long)(len-header)/(fields*4)||cells>(unsigned long)(len-header)/13)goto done;t.page_count=pages;
  for(uint32_t i=0;i<cells;i++){uint32_t r,c,n;if(!get32(f,&r)||!get32(f,&c)||!get32(f,&n)||!n||r>=SHEET_ROWS||c>=SHEET_COLS||*sheet_input(&t.data.sheet,r,c))goto done;char *s=strread(f,len,n);if(!s)goto done;int good=sheet_set(&t.data.sheet,r,c,s);free(s);if(!good)goto done;}
  for(uint32_t i=0;i<frames;i++){uint32_t v[21]={0};for(size_t j=0;j<fields;j++)if(!get32(f,&v[j]))goto done;
@@ -37,6 +40,10 @@ int page_load(PageDoc *d,const char *path){
  Frame *p=page_add(&t,v[1],(FrameKind)v[2],(ArRect){(int)v[3],(int)v[4],(int)v[5],(int)v[6]});if(!p)goto done;p->id=v[0];p->transform.angle=(int)v[7];p->transform.flip=v[8];p->color=v[9];p->row=v[10];p->col=v[11];p->next=v[12];p->text_root=v[13];if(fields==21){p->style=(ArTextStyle){v[17],v[18],v[19],v[20]};if(!ar_style_valid(p->style))goto done;}free(p->text);p->text=NULL;
  if(p->kind==F_TEXT&&p->text_root==p->id){p->text=strread(f,len,v[14]);if(!p->text)goto done;}else if(v[14])goto done;
  if(p->kind==F_IMAGE){size_t bytes=ar_image_bytes(v[15],v[16]);if(!bytes||!fits(f,len,bytes))goto done;p->image.w=v[15];p->image.h=v[16];p->image.bgr=malloc(bytes);if(!p->image.bgr||ar_fread(p->image.bgr,1,bytes,f)!=bytes)goto done;}else if(v[15]||v[16])goto done;
+ if(v6){uint32_t n;if(!get32(f,&n)||(uint64_t)n*52>SIZE_MAX||!fits(f,len,(size_t)n*52))goto done;
+ if(n){if(!p->text||p->text_root!=p->id)goto done;p->rich.runs=calloc(n,sizeof(ArRichRun));if(!p->rich.runs)goto done;p->rich.count=p->rich.capacity=n;
+ for(uint32_t j=0;j<n;j++){uint32_t w[13];for(size_t k=0;k<13;k++)if(!get32(f,&w[k]))goto done;p->rich.runs[j]=(ArRichRun){w[0],w[1],{w[2],w[3],w[4],w[5],w[6],w[7],w[8],w[9],w[10],w[11],w[12]}};}
+ if(!ar_rich_valid(&p->rich,p->text))goto done;}}
  }
  t.next_id=next_id;ok=ar_ftell(f)==len&&links_ok(&t)&&page_mode_valid(&t);
  done:ar_fclose(f);if(!ok){page_free(&t);return 0;}page_free(d);*d=t;return 1;

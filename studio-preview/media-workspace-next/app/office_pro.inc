@@ -2,10 +2,17 @@
 static void pro_open(int which){tool_dialog=which;tool_field=0;if(which==2)tool_field=0;menu.open=menu.hover=-1;tool_note[0]=0;}
 static void pro_note(const char *s){snprintf(tool_note,sizeof tool_note,"%s",s);}
 static void pro_word_action(int op){
- tool_note[0]=0;Frame *f=page_word(&model);if(!f||!tool_find[0]){pro_note("Enter text to find.");return;}
+ tool_note[0]=0;Frame *f=word_target();if(!f||!tool_find[0]){pro_note("Enter text to find.");return;}
  const char *s=page_text(&model,f);size_t a=word_lo(),b=word_hi(),k=strlen(tool_find),at;
  if(op==3){size_t count=0;char *r=ar_word_replace_all(s,tool_find,tool_replace,tool_case,tool_whole,&count);if(!r){pro_note("Replacement failed.");return;}
-  if(count&&word_replace(0,strlen(s),r,strlen(r))){char m[96];snprintf(m,sizeof m,"%lu occurrences replaced. Undo restores entire edit.",(unsigned long)count);message(m);tool_dialog=0;}
+  int good=0;if(count){
+   if(!f->rich.count)good=word_replace(0,strlen(s),r,strlen(r));
+   else {ArRich rich={0};size_t src=0,dst=0,hit,z=strlen(tool_replace);good=ar_rich_clone(&rich,&f->rich);
+    while(good&&ar_word_find(s,tool_find,src,tool_case,tool_whole,&hit)){dst+=hit-src;good=ar_rich_splice(&rich,dst,k,z);dst+=z;src=hit+k;}
+    if(good)good=change_text_with_rich(&model,&history,f->id,0,strlen(s),r,strlen(r),&rich);
+    ar_rich_free(&rich);if(good){word_cursor=strlen(r);word_selecting=0;dirty=1;}
+   }
+  }if(good){char m[96];snprintf(m,sizeof m,"%lu occurrences replaced. Undo restores entire edit.",(unsigned long)count);message(m);tool_dialog=0;}
   else pro_note(count?"Replacement failed.":"No matches.");free(r);return;}
  size_t start=word_cursor;
  if(op==2&&a<b&&ar_word_find(s,tool_find,a,tool_case,tool_whole,&at)&&at==a&&b-a==k){if(word_replace(a,b,tool_replace,strlen(tool_replace))){tool_dialog=0;message("Occurrence replaced.");}return;}

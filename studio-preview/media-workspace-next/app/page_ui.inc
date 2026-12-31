@@ -132,7 +132,7 @@ static void draw_text_caret(Frame *f){if(!inline_edit||!f||f->kind!=F_TEXT)retur
  if(page_type_frame(&model,f,&a,&from,&rows,&excess)){
   size_t n=strlen(a.text),line=ar_story_line_at(&a.story,n);
   if(!excess&&line<rows){ArRect r=f->transform.rect;int x=ar_type_x(&a,line,n);if(x>=a.width)x=a.width-1;
-   ArRect q=ar_viewport_rect(&viewport,(ArRect){r.x+TEXT_PAD+x,r.y+TEXT_PAD+(int)line*a.height,2,a.height});
+   ArRect q=ar_viewport_rect(&viewport,(ArRect){r.x+TEXT_PAD+x,r.y+TEXT_PAD+ar_type_line_y(&a,0,line),2,ar_type_line_height(&a,line)});
    rect(q.x,q.y,q.w?q.w:1,q.h?q.h:1,ACCENT);}
   ar_type_free(&a);return;
  }
@@ -148,7 +148,11 @@ static void draw_page(void){if(!start_draw())return;prepare_viewport();rect(8,28
  inspector();rect(8,STATUS_Y,win_w-20,1,EDGE);cliptext(12,STATUS_Y+9,pending?WARN:MUTED,status,(size_t)(win_w-40)/8);label(12,win_h-20,INK,focused_table()?"Live cells and formulas | Sheet opens the same data":"Click table cell to edit | Drag edges to move objects");if(dirty)label(win_w-96,win_h-20,WARN,"Modified");if(modal)modal_draw();ui_overlay();_ksys1(SF_REDRAW,SSF_END_DRAW);}
 static int modal_begin(int type,const char *s){size_t n=strlen(s);if(!reserve(n+1)){message("Not enough memory.");return 0;}memcpy(input,s,n+1);length=n;modal=type;return 1;}
 static void modal_apply(void){if(modal==1){uint32_t id;if(!page_import_image(&model,current_page,input,&id)){message(ar_io_error());modal=0;return;}barrier();selected=id;dirty=1;message("Image embedded. Drag, resize, rotate or flip using inspector.");}else if(modal==2){if(!change_text(&model,&history,selected,input)){message("Text edit failed.");return;}dirty=1;message("Story and linked frames updated.");}else if(modal==3){uint32_t first,count;if(!page_wizard(&model,input,col?col:doc.chart_col,&first,&count)){message("Use report/rapor or catalog/katalog; document unchanged.");return;}barrier();current_page=first;selected=0;link_from=0;dirty=1;char b[100];snprintf(b,sizeof b,"Wizard appended %u data-driven page(s).",(unsigned)count);message(b);}modal=0;}
-static void edit_text(void){Frame *f=page_find(&model,selected);if(f&&f->kind==F_TEXT)modal_begin(2,page_text(&model,f));}
+static void edit_text(void){Frame *f=page_find(&model,selected);if(f&&f->kind==F_TEXT){
+#ifdef ARD_LINUX_TYPOGRAPHY
+ if(ar_type_available()){story_edit_begin(f->id);return;}
+#endif
+ modal_begin(2,page_text(&model,f));}}
 static ArRect default_box(FrameKind kind){ArRect r={30,40,170,90};if(kind==F_TABLE)r=(ArRect){30,50,305,172};else if(kind==F_CHART)r=(ArRect){30,50,218,170};else if(kind==F_RECT||kind==F_ELLIPSE)r=(ArRect){30,40,136,88};return r;}
 static void create_frame(FrameKind kind,ArRect r){Frame *f=page_add(&model,current_page,kind,r);if(!f){message("Cannot allocate object.");return;}barrier();selected=f->id;layer_view=0;table_focus=0;dirty=1;link_from=0;inline_edit=kind==F_TEXT;if(kind==F_TABLE||kind==F_CHART){f->row=row;f->col=col;}if(kind==F_TABLE){focus_table(f,f->row,f->col);return;}char b[100];snprintf(b,sizeof b,"%s #%u added%s",kind_names[kind],(unsigned)f->id,kind==F_TEXT?". Type directly, Esc finishes.":". Selected; drag or resize with corner.");message(b);}
 static void add_frame(FrameKind kind){pending=0;inline_edit=0;place_kind=placing=0;if(kind==F_IMAGE){picker_open(1);return;}ArRect r=default_box(kind);/* Offset repeated identical boxes so a new one cannot hide behind the previous. */for(size_t i=0;i<model.count;i++){Frame *f=model.frames+i;if(f->page==current_page&&f->transform.rect.x==r.x&&f->transform.rect.y==r.y){r.x+=12;r.y+=12;if(r.x+r.w>PAGE_W||r.y+r.h>PAGE_H){r=default_box(kind);break;}}}create_frame(kind,r);}

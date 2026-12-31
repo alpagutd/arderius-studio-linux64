@@ -79,6 +79,11 @@ static int has_doc=0,sheet_chart=0;
 static int sheet_chart_visible(void){return model.mode==AR_MODE_DTP||sheet_chart;}
 static void mode_refresh(void);
 static void word_reset(void);
+static uint32_t story_edit_id;
+#ifdef ARD_LINUX_TYPOGRAPHY
+static void story_edit_begin(uint32_t);
+#endif
+static void story_edit_end(void);
 static void word_clip_free(void);
 static int layer_view=1;
 static size_t layer_first;
@@ -215,7 +220,7 @@ static void reset_selection(void){
 #ifdef ARD_LINUX_DATABASE
  office_db_reset();
 #endif
- sheet_multi=sheet_drag=tool_dialog=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;inline_edit=place_kind=placing=dragging=modal=editing=0;word_reset();}
+ sheet_multi=sheet_drag=tool_dialog=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;inline_edit=place_kind=placing=dragging=modal=editing=0;story_edit_id=0;word_reset();}
 static void activate_document(void){has_doc=1;page_mode=model.mode==AR_MODE_DTP;sheet_chart=0;if(model.mode!=AR_MODE_DTP)free_page_preview();mode_refresh();}
 /* execute_action never prompts. Call only after a clean document or an explicit
    Discard / successful Save choice. Open/import remain transactional. */
@@ -274,12 +279,12 @@ static int mouse(void){if(TOO_SMALL)return 0;unsigned long pos=ui_pos,e=ui_event
 #include "word_ui.inc"
 #include "office_pro.inc"
 #include "ui_common.inc"
-static void draw_active(void){if(!has_doc)draw_home();else if(model.mode==AR_MODE_WORD)draw_word();else if(page_mode)draw_page();else draw_sheet();}
+static void draw_active(void){if(!has_doc)draw_home();else if(model.mode==AR_MODE_WORD||story_edit_id)draw_word();else if(page_mode)draw_page();else draw_sheet();}
 int main(void){ar_history_init(&history,4u*1024u*1024u);page_init(&model);ui_initialize();mode_refresh();message("Choose a workspace or open an existing document.");_ksys2(66,1,0);_ksys1(SF_SET_EVENTS_MASK,0xC0000027UL);draw_active();while(!quit){unsigned long event=_ksys0(SF_WAIT_EVENT);int redraw=0;if(event==1)redraw=1;else if(event==2){unsigned long k=_ksys0(SF_GET_KEY);
 #ifdef ARD_LINUX_DATABASE
 if(office_db_dialog)office_db_dialog_key(k);else
 #endif
-if(picker_mode)picker_key(k);else if(tool_dialog)pro_key(k);else if(pending)confirm_key(k);else if(menu.open>=0||((k>>16)&255)==68){int cmd=0;ar_menu_key(&menu,(unsigned)((k>>16)&255),(unsigned)((k>>8)&255),enabled,&cmd);if(cmd)run_menu(cmd);}else if(!has_doc){if(((k>>16)&255)==1){pending=0;}}else if(model.mode==AR_MODE_WORD)word_key(k);else if(page_mode)page_key(k);else key(k);redraw=1;}else if(event==3){if((_ksys0(SF_GET_BUTTON)>>8)==1){
+if(picker_mode)picker_key(k);else if(tool_dialog)pro_key(k);else if(pending)confirm_key(k);else if(menu.open>=0||((k>>16)&255)==68){int cmd=0;ar_menu_key(&menu,(unsigned)((k>>16)&255),(unsigned)((k>>8)&255),enabled,&cmd);if(cmd)run_menu(cmd);}else if(!has_doc){if(((k>>16)&255)==1){pending=0;}}else if(model.mode==AR_MODE_WORD||story_edit_id)word_key(k);else if(page_mode)page_key(k);else key(k);redraw=1;}else if(event==3){if((_ksys0(SF_GET_BUTTON)>>8)==1){
 #ifdef ARD_LINUX_DATABASE
  if(office_db_dialog)office_db_dialog=0;else
 #endif

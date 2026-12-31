@@ -27,8 +27,13 @@ int page_render(PageDoc *d,uint32_t page,ArPainter *p,int guides){if(!d||page>=d
 #ifdef ARD_LINUX_TYPOGRAPHY
  ArTypeLayout layout={0};size_t from=0,rows=0;
  if(p->shaped&&page_type_frame(d,f,&layout,&from,&rows,&over)){
-  for(size_t line=0;line<rows;line++)p->shaped(p->ctx,r.x+TEXT_PAD,r.y+TEXT_PAD+(int)line*layout.height,&layout,line);
+  for(size_t line=0;line<rows;line++)p->shaped(p->ctx,r.x+TEXT_PAD,r.y+TEXT_PAD+ar_type_line_y(&layout,0,line),&layout,line);
   ar_type_free(&layout);
- }else
+ }else{
+  Frame *root=page_find(d,f->text_root);if(!guides&&root&&root->rich.count)return 0;
+  page_flow_basic(d,f,story_line,&l,&over);
+ }
+#else
+ page_flow_basic(d,f,story_line,&l,&over);
 #endif
- page_flow_basic(d,f,story_line,&l,&over);if(guides){if(!*page_text(d,f)){fill(p,r.x+1,r.y+1,r.w-2,r.h-2,0xEDF6F6);ArTextStyle hint={0x668184,1,0,AR_TEXT_LEFT};const char *note="Type text / F2";ar_text_fit(p,r.x+TEXT_PAD,r.y+TEXT_PAD,r.w-2*TEXT_PAD,note,strlen(note),hint);}ar_border(p,r,0x708A92);fill(p,r.x+r.w-17,r.y+r.h-10,8,8,over?WARN:f->next?ACCENT:0xA8BCC2);}break;}case F_TABLE:table(d,p,f,guides);break;case F_CHART:chart(d,p,f,guides);break;case F_IMAGE:p->image(p->ctx,&f->image,f->transform);break;case F_RECT:case F_ELLIPSE:p->shape(p->ctx,f->kind==F_ELLIPSE,f->transform,f->color);break;}}return 1;}
+ if(guides){if(!*page_text(d,f)){fill(p,r.x+1,r.y+1,r.w-2,r.h-2,0xEDF6F6);ArTextStyle hint={0x668184,1,0,AR_TEXT_LEFT};const char *note="Type text / F2";ar_text_fit(p,r.x+TEXT_PAD,r.y+TEXT_PAD,r.w-2*TEXT_PAD,note,strlen(note),hint);}ar_border(p,r,0x708A92);fill(p,r.x+r.w-17,r.y+r.h-10,8,8,over?WARN:f->next?ACCENT:0xA8BCC2);}break;}case F_TABLE:table(d,p,f,guides);break;case F_CHART:chart(d,p,f,guides);break;case F_IMAGE:p->image(p->ctx,&f->image,f->transform);break;case F_RECT:case F_ELLIPSE:p->shape(p->ctx,f->kind==F_ELLIPSE,f->transform,f->color);break;}}return 1;}

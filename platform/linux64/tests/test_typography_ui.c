@@ -20,6 +20,14 @@ int main(void){
   word_undo(0);assert(!strcmp(page_text(&model,f),"WWW iii Caf\xc3\xa9"));
   word_cursor=4;word_layout();int x=word_x+(int)lround(ar_type_x(&word_type,0,4)*word_zoom);
   ui_pos=((unsigned long)x<<16)|(unsigned)word_y;ui_event=257;assert(word_mouse());assert(word_cursor==4);
+  word_anchor=0;word_cursor=3;word_selecting=1;run_menu(M_WORD_BOLD);run_menu(M_WORD_FONT1);run_menu(M_WORD_ITALIC);run_menu(M_WORD_LARGER);
+  assert(ar_rich_at(&f->rich,0).bold&&ar_rich_at(&f->rich,0).italic&&ar_rich_at(&f->rich,0).font==1);
+  assert(!ar_rich_at(&f->rich,3).mask);assert(word_layout());
+  word_clip_action(2);word_move(strlen(f->text),0);word_clip_action(3);assert(ar_rich_at(&f->rich,strlen(f->text)-1).italic);
+  word_undo(0);assert(!strcmp(f->text,"WWW iii Caf\xc3\xa9"));
+  strcpy(tool_find,"WWW");strcpy(tool_replace,"Heading");word_cursor=0;word_selecting=0;pro_word_action(3);assert(!strncmp(f->text,"Heading",7)&&ar_rich_at(&f->rich,6).italic);word_undo(0);
+  word_reset();barrier();assert(page_new(&model,AR_MODE_DTP));Frame *frame=page_add(&model,0,F_TEXT,(ArRect){10,10,300,180});assert(frame);selected=frame->id;assert(page_set_text(&model,selected,"Linked story"));page_mode=1;mode_refresh();edit_text();assert(story_edit_id==selected&&word_target()==frame);
+  word_anchor=0;word_cursor=6;word_selecting=1;run_menu(M_WORD_UNDER);assert(ar_rich_at(&frame->rich,0).under&&!ar_rich_at(&frame->rich,6).mask);word_key(1UL<<16);assert(!story_edit_id&&model.mode==AR_MODE_DTP);
  }
  word_reset();barrier();page_free(&model);puts("PASS: Word workspace proportional layout, zoom, UTF-8 deletion and undo, mouse hit selection; portable fallback");return 0;
 }
