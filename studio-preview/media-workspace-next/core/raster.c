@@ -1,5 +1,8 @@
 #include "fileio.h"
 #include "raster.h"
+#ifdef ARD_LINUX_OFFICE_LIBS
+#include "office_libraries.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +23,15 @@ int ar_image_bmp(const char *path,ArImage *out){
  for(uint32_t y=0;y<t.h;y++){if(ar_fread(row,1,(size_t)stride,f)!=(size_t)stride)goto done;unsigned char *d=t.bgr+(size_t)(h<0?y:t.h-1-y)*t.w*3;if(bpp==24)memcpy(d,row,(size_t)t.w*3);else for(uint32_t x=0;x<t.w;x++)memcpy(d+(size_t)x*3,row+(size_t)x*4,3);}
  ok=1;
  done:free(row);ar_fclose(f);if(ok){ar_image_free(out);*out=t;}else ar_image_free(&t);return ok;
+}
+int ar_image_load(const char *path,ArImage *out){
+ if(!path||!out)return 0;
+ if(ar_image_bmp(path,out))return 1;
+#ifdef ARD_LINUX_OFFICE_LIBS
+ return ar_linux_image_load(path,out);
+#else
+ ar_io_fail("Unsupported or damaged BMP picture.");return 0;
+#endif
 }
 static int draw_raster(const ArImage *im,int ellipse,unsigned color,ArTransform t,ArRect clip,ArRun draw,void *ctx){
  if(!draw||t.rect.w<=0||t.rect.h<=0)return 0;ArRect b;if(!ar_intersect(ar_bounds(t),clip,&b))return 1;

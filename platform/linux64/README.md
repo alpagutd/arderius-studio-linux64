@@ -245,3 +245,38 @@ See [DATABASE.md](DATABASE.md) for the shared SQLite workspace, Data Wizard
 profile combinations, generated native C application and Spreadsheet query
 result/pivot import. The IDE and Office use the same bounded user-query
 adapter and catalog/model rather than separate SQL engines.
+
+## Optional Office library services
+
+The Linux64 Office binary loads distribution-provided GdkPixbuf and Enchant 2
+only on the first requested operation; no GTK window toolkit, bundled codecs,
+or dictionary is linked. Missing libraries/providers leave the native BMP
+and text editing functions intact. Successfully opened library handles stay
+resident; decoded temporary buffers, brokers, dictionaries and suggestions
+are freed after each operation.
+
+- DTP: Insert > Picture (BMP/PNG/JPEG), with the matching file-picker filter.
+  PNG/JPEG are decoded using the system library; JPEG EXIF orientation is
+  applied, PNG alpha is composited over white to preserve the current opaque
+  image model. Geometry, scaling, transformations and native embedded storage
+  continue to use the common engine. Invalid imports preserve existing data.
+- Word Processor: Tools > Check Next Spelling selects the next misspelled
+  ASCII word from the caret; Tools > Use First Suggestion explicitly replaces
+  the selection with the first available ASCII suggestion as a single undoable
+  change. Default dictionary: en_US. Set ARDERIUS_SPELL_LANGUAGE to an installed
+  dictionary code. Non-ASCII tokens are skipped until the Unicode layout and
+  editing pipeline is implemented; there is no automatic mutation.
+- Test with `bash platform/linux64/tests/office-libraries.sh`. Real system libs
+  decode generated PNG/JPEG and check words; a host UI-dispatch test exercises
+  selection, replacement, undo/redo, image embedding and reopen. CI requires
+  both libraries and the English dictionary; local absence is reported as
+  skipped, not counted as success.
+
+Dependency policy: reuse system libraries for codecs, typography, spelling,
+database services and established interchange formats. Keep the document,
+formula dependency graph, object/layer, history, and workflow models owned by
+Studio. Optional capabilities must have an explicit unavailable state; keep
+KolibriOS's portable paths independent. Prefer one capable library per task
+over multiple overlapping runtimes. Full rich text and print layout still
+require a shared document model and coherent layout/hit-test/export contract;
+do not replace only the drawing call and claim typographic parity.

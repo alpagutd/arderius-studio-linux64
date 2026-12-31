@@ -1,12 +1,12 @@
 /* Application binding for shared directory browser and dropdown geometry. */
 enum{M_NEW=1,M_OPEN,M_SAVE,M_SAVE_AS,M_PDF,M_EXIT,M_UNDO,M_REDO,M_EDIT_TEXT,M_DELETE,
- M_PAGE,M_SHEET,M_TEXT,M_DRAW_TEXT,M_TABLE,M_CHART,M_IMAGE,M_RECT,M_ELLIPSE,M_FRONT,M_BACK,M_LINK,M_PREV,M_NEXT,M_ADD_PAGE,M_WIZARD,M_DEMO,M_IMPORT_SHEET,M_ABOUT,M_WORD_NEW,M_SHEET_NEW,M_DTP_NEW,M_WORD_BOLD,M_WORD_SMALLER,M_WORD_LARGER,M_WORD_ALIGN,M_SELECT_ALL,M_CHART_TOGGLE,M_BIND_CHART,M_EDIT_CELL,M_FIND,M_REPLACE,M_FIND_NEXT,M_WORD_CUT,M_WORD_COPY,M_WORD_PASTE,M_WORD_COLOR,M_WORD_LEFT,M_WORD_CENTER,M_WORD_RIGHT,M_WORD_PORTRAIT,M_WORD_LANDSCAPE,M_WORD_MARGIN_LESS,M_WORD_MARGIN_MORE,M_SHEET_COPY,M_SHEET_PASTE,M_SHEET_CLEAR,M_SHEET_FILL_DOWN,M_SHEET_FILL_RIGHT,M_SHEET_GO,M_SHEET_SUM,M_SHEET_AVG,M_SHEET_MIN,M_SHEET_MAX,M_SHEET_COUNT,M_OPEN_TEXT,M_EXPORT_TEXT,M_OPEN_CSV,M_EXPORT_CSV,M_DATABASE};
+ M_PAGE,M_SHEET,M_TEXT,M_DRAW_TEXT,M_TABLE,M_CHART,M_IMAGE,M_RECT,M_ELLIPSE,M_FRONT,M_BACK,M_LINK,M_PREV,M_NEXT,M_ADD_PAGE,M_WIZARD,M_DEMO,M_IMPORT_SHEET,M_ABOUT,M_WORD_NEW,M_SHEET_NEW,M_DTP_NEW,M_WORD_BOLD,M_WORD_SMALLER,M_WORD_LARGER,M_WORD_ALIGN,M_SELECT_ALL,M_CHART_TOGGLE,M_BIND_CHART,M_EDIT_CELL,M_FIND,M_REPLACE,M_FIND_NEXT,M_WORD_CUT,M_WORD_COPY,M_WORD_PASTE,M_WORD_COLOR,M_WORD_LEFT,M_WORD_CENTER,M_WORD_RIGHT,M_WORD_PORTRAIT,M_WORD_LANDSCAPE,M_WORD_MARGIN_LESS,M_WORD_MARGIN_MORE,M_SHEET_COPY,M_SHEET_PASTE,M_SHEET_CLEAR,M_SHEET_FILL_DOWN,M_SHEET_FILL_RIGHT,M_SHEET_GO,M_SHEET_SUM,M_SHEET_AVG,M_SHEET_MIN,M_SHEET_MAX,M_SHEET_COUNT,M_OPEN_TEXT,M_EXPORT_TEXT,M_OPEN_CSV,M_EXPORT_CSV,M_DATABASE,M_WORD_SPELL,M_WORD_SPELL_REPLACE};
 #define MI(l,c) {l,c}
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 static const ArMenuItem fm[]={MI("New",M_NEW),MI("Open...",M_OPEN),MI("Save",M_SAVE),MI("Save As...",M_SAVE_AS),MI("Export PDF...",M_PDF),MI("Exit",M_EXIT)};
 static const ArMenuItem em[]={MI("Undo  F7",M_UNDO),MI("Redo  F8",M_REDO),MI("Edit Text  F2",M_EDIT_TEXT),MI("Edit Table Cell  F2",M_EDIT_CELL),MI("Delete Object",M_DELETE)};
 static const ArMenuItem vm[]={MI("Page Design",M_PAGE),MI("Spreadsheet",M_SHEET)};
-static const ArMenuItem im[]={MI("Text Frame",M_TEXT),MI("Draw Text Frame...",M_DRAW_TEXT),MI("Table Frame",M_TABLE),MI("Live Chart",M_CHART),MI("Picture (BMP)...",M_IMAGE),MI("Rectangle",M_RECT),MI("Ellipse",M_ELLIPSE)};
+static const ArMenuItem im[]={MI("Text Frame",M_TEXT),MI("Draw Text Frame...",M_DRAW_TEXT),MI("Table Frame",M_TABLE),MI("Live Chart",M_CHART),MI(IMAGE_MENU_LABEL,M_IMAGE),MI("Rectangle",M_RECT),MI("Ellipse",M_ELLIPSE)};
 static const ArMenuItem om[]={MI("Bring to Front",M_FRONT),MI("Send to Back",M_BACK),MI("Link Text Flow",M_LINK),MI("Delete Object",M_DELETE)};
 static const ArMenuItem pm[]={MI("Previous Page",M_PREV),MI("Next Page",M_NEXT),MI("Add Blank Page",M_ADD_PAGE)};
 static const ArMenuItem tm[]={MI("Report / Catalog Wizard...",M_WIZARD),MI("Load Demo",M_DEMO),MI("Import Worksheet...",M_IMPORT_SHEET)};
@@ -17,6 +17,9 @@ static const ArMenuItem sheet_file[]={MI("New",M_NEW),MI("Open...",M_OPEN),MI("S
 static const ArMenuItem word_edit[]={MI("Undo  F7",M_UNDO),MI("Redo  F8",M_REDO),MI("Select All  Ctrl+A",M_SELECT_ALL),MI("Cut  Ctrl+X",M_WORD_CUT),MI("Copy  Ctrl+C",M_WORD_COPY),MI("Paste  Ctrl+V",M_WORD_PASTE),MI("Find...  Ctrl+F",M_FIND),MI("Find Next  F3",M_FIND_NEXT),MI("Replace...  Ctrl+H",M_REPLACE)};
 static const ArMenuItem word_format[]={MI("Bold (whole document)",M_WORD_BOLD),MI("Smaller text",M_WORD_SMALLER),MI("Larger text",M_WORD_LARGER),MI("Change alignment",M_WORD_ALIGN),MI("Align Left  Ctrl+L",M_WORD_LEFT),MI("Align Center  Ctrl+E",M_WORD_CENTER),MI("Align Right  Ctrl+R",M_WORD_RIGHT),MI("Text Color",M_WORD_COLOR)};
 static const ArMenuItem word_layout_menu[]={MI("Portrait",M_WORD_PORTRAIT),MI("Landscape",M_WORD_LANDSCAPE),MI("Narrower Margins",M_WORD_MARGIN_LESS),MI("Wider Margins",M_WORD_MARGIN_MORE),MI("Export PDF...",M_PDF)};
+#ifdef ARD_LINUX_OFFICE_LIBS
+static const ArMenuItem word_tools[]={MI("Check Next Spelling",M_WORD_SPELL),MI("Use First Suggestion",M_WORD_SPELL_REPLACE)};
+#endif
 static const ArMenuItem word_view[]={MI("Larger text",M_WORD_LARGER),MI("Smaller text",M_WORD_SMALLER)};
 static const ArMenuItem sheet_edit[]={MI("Undo  F7",M_UNDO),MI("Redo  F8",M_REDO),MI("Copy Range  Ctrl+C",M_SHEET_COPY),MI("Paste Range  Ctrl+V",M_SHEET_PASTE),MI("Clear Range  Del",M_SHEET_CLEAR),MI("Fill Down  Ctrl+D",M_SHEET_FILL_DOWN),MI("Fill Right  Ctrl+R",M_SHEET_FILL_RIGHT),MI("Go to Cell...  Ctrl+G",M_SHEET_GO)};
 static const ArMenuItem sheet_view[]={MI("Show / Hide Chart",M_CHART_TOGGLE)};
@@ -29,7 +32,11 @@ static const ArMenuItem sheet_formula[]={MI("SUM",M_SHEET_SUM),MI("AVERAGE",M_SH
 static const ArMenuItem sheet_tools[]={MI("Load Spreadsheet Demo",M_DEMO)};
 static const ArMenuItem home_file[]={MI("Open Document...",M_OPEN),MI("Load DTP Demo",M_DEMO),MI("Exit",M_EXIT)};
 static const ArMenuGroup groups[]={{"File",fm,COUNT(fm)},{"Edit",em,COUNT(em)},{"View",vm,COUNT(vm)},{"Insert",im,COUNT(im)},{"Object",om,COUNT(om)},{"Page",pm,COUNT(pm)},{"Tools",tm,COUNT(tm)},{"Workspace",wm,COUNT(wm)},{"Help",hm,COUNT(hm)}};
-static const ArMenuGroup word_groups[]={{"File",word_file,COUNT(word_file)},{"Edit",word_edit,COUNT(word_edit)},{"Format",word_format,COUNT(word_format)},{"View",word_view,COUNT(word_view)},{"Workspace",wm,COUNT(wm)},{"Layout",word_layout_menu,COUNT(word_layout_menu)},{"Help",hm,COUNT(hm)}};
+static const ArMenuGroup word_groups[]={{"File",word_file,COUNT(word_file)},{"Edit",word_edit,COUNT(word_edit)},{"Format",word_format,COUNT(word_format)},{"View",word_view,COUNT(word_view)},{"Workspace",wm,COUNT(wm)},{"Layout",word_layout_menu,COUNT(word_layout_menu)},
+#ifdef ARD_LINUX_OFFICE_LIBS
+{"Tools",word_tools,COUNT(word_tools)},
+#endif
+{"Help",hm,COUNT(hm)}};
 static const ArMenuGroup sheet_groups[]={{"File",sheet_file,COUNT(sheet_file)},{"Edit",sheet_edit,COUNT(sheet_edit)},{"View",sheet_view,COUNT(sheet_view)},{"Data",sheet_data,COUNT(sheet_data)},{"Tools",sheet_tools,COUNT(sheet_tools)},{"Workspace",wm,COUNT(wm)},{"Formula",sheet_formula,COUNT(sheet_formula)},{"Help",hm,COUNT(hm)}};
 static const ArMenuGroup home_groups[]={{"File",home_file,COUNT(home_file)},{"Workspace",wm,COUNT(wm)},{"Help",hm,COUNT(hm)}};
 static void mode_refresh(void){
@@ -50,6 +57,9 @@ static void run_menu(int a){inline_edit=0;place_kind=placing=0;if(!commit())retu
  case M_WORD_BOLD:word_style(1);break;case M_WORD_SMALLER:word_style(2);break;case M_WORD_LARGER:word_style(3);break;case M_WORD_ALIGN:word_style(4);break;case M_SELECT_ALL:word_all();break;
  case M_OPEN_TEXT:action(8);break;case M_EXPORT_TEXT:picker_open(7);break;case M_OPEN_CSV:action(9);break;case M_EXPORT_CSV:picker_open(9);break;
  case M_FIND:pro_open(1);break;case M_REPLACE:pro_open(1);tool_field=1;break;case M_FIND_NEXT:pro_find_next();break;
+ #ifdef ARD_LINUX_OFFICE_LIBS
+ case M_WORD_SPELL:case M_WORD_SPELL_REPLACE:word_spell(a==M_WORD_SPELL_REPLACE);break;
+#endif
  case M_WORD_CUT:case M_WORD_COPY:case M_WORD_PASTE:word_clip_action(a-M_WORD_CUT+1);break;
  case M_WORD_COLOR:word_style(5);break;case M_WORD_LEFT:case M_WORD_CENTER:case M_WORD_RIGHT:word_style(a-M_WORD_LEFT+10);break;
  case M_WORD_PORTRAIT:case M_WORD_LANDSCAPE:case M_WORD_MARGIN_LESS:case M_WORD_MARGIN_MORE:{ArOfficeLayout l=model.layout;if(a==M_WORD_PORTRAIT||a==M_WORD_LANDSCAPE)l.word_landscape=a==M_WORD_LANDSCAPE;else if(a==M_WORD_MARGIN_LESS)l.word_margin=l.word_margin>25?l.word_margin-10:15;else l.word_margin=l.word_margin<65?l.word_margin+10:75;layout_apply(l);break;}
@@ -67,7 +77,7 @@ static void run_menu(int a){inline_edit=0;place_kind=placing=0;if(!commit())retu
  }}
 static void menu_draw(void){for(size_t i=0;i<menu.count;i++){ArRect r=ar_menu_head(&menu,i);rect(r.x,r.y,r.w,r.h,menu.open==(int)i?ACCENT:HEADER);label(r.x+10,r.y+2,menu.open==(int)i?PAPER:INK,menu.groups[i].label);}if(menu.open<0)return;ArRect p=ar_menu_panel(&menu,win_w);rect(p.x-1,p.y-1,p.w+2,p.h+2,INK);rect(p.x,p.y,p.w,p.h,PAPER);const ArMenuGroup *g=menu.groups+menu.open;for(size_t i=0;i<g->count;i++){ArRect r=ar_menu_row(&menu,win_w,i);int on=enabled(g->items[i].command);if(menu.hover==(int)i&&on)rect(r.x,r.y,r.w,r.h,SELECT);const char *item=g->items[i].label,*shortcut=strstr(item,"  ");unsigned color=on?INK:0x89979E;if(shortcut){size_t n=(size_t)(shortcut-item);txt(r.x+8,r.y+3,color,item,n);label(r.x+r.w-8-(int)strlen(shortcut+2)*8,r.y+3,MUTED,shortcut+2);}else cliptext(r.x+8,r.y+3,color,item,(size_t)(r.w-16)/8);}}
 static void picker_msg(const char *s){snprintf(picker_note,sizeof picker_note,"%s",s);}
-static const char *picker_suffix(int m){return m==6||m==7?".txt":m==8||m==9?".csv":m==1?".bmp":m==4?".pdf":m==5?".ars":m==2?".arp|.ars":".arp";}
+static const char *picker_suffix(int m){return m==6||m==7?".txt":m==8||m==9?".csv":m==1?IMAGE_FILTER:m==4?".pdf":m==5?".ars":m==2?".arp|.ars":".arp";}
 static int picker_save_mode(void){return picker_mode==3||picker_mode==4||picker_mode==7||picker_mode==9;}
 static int path_exists(const char *p){return ar_fs_exists(p);}
 static void picker_open(int which){if(!commit())return;inline_edit=place_kind=placing=0;table_focus=0;modal=0;menu.open=menu.hover=-1;picker_mode=which;file_name[0]=overwrite_path[0]=0;
@@ -128,7 +138,7 @@ static int list_top(ArRect r){return r.y+68;}
 static int list_bottom(ArRect r){return r.y+r.h-120;}
 static size_t list_rows(ArRect r){int n=(list_bottom(r)-list_top(r))/21;return n>0?(size_t)n:1;}
 static void picker_draw(void){
- ArRect r=picker_box();int l=r.x+12,rr=r.x+r.w-12,b=r.y+r.h;const char *title_text=picker_mode==6?"Import Text":picker_mode==7?"Export Text":picker_mode==8?"Import CSV":picker_mode==9?"Export CSV Values":picker_mode==1?"Import Picture (BMP)":picker_mode==2?"Open Document":picker_mode==3?"Save Document":picker_mode==4?"Export PDF":"Import Worksheet";
+ ArRect r=picker_box();int l=r.x+12,rr=r.x+r.w-12,b=r.y+r.h;const char *title_text=picker_mode==6?"Import Text":picker_mode==7?"Export Text":picker_mode==8?"Import CSV":picker_mode==9?"Export CSV Values":picker_mode==1?IMAGE_PICKER_LABEL:picker_mode==2?"Open Document":picker_mode==3?"Save Document":picker_mode==4?"Export PDF":"Import Worksheet";
  rect(r.x-2,r.y-2,r.w+4,r.h+4,INK);rect(r.x,r.y,r.w,r.h,PAPER);rect(r.x,r.y,r.w,27,HEADER);label(l,r.y+5,INK,title_text);
  small_button(l,r.y+33,46,"Up",0);small_button(l+50,r.y+33,56,"Disks",0);small_button(l+110,r.y+33,56,"Home",0);small_button(rr-45,r.y+33,45,"Next",0);small_button(rr-94,r.y+33,45,"Prev",0);cliptext(l+174,r.y+38,MUTED,browser.folder,(size_t)(rr-l-280)/8);
  int top=list_top(r),bottom=list_bottom(r);rect(l,top,rr-l,bottom-top,0xEDF2F3);size_t rows=list_rows(r);for(size_t i=0;i<rows&&browser.first+i<browser.count;i++){size_t j=browser.first+i;ArFileEntry *e=browser.items+j;int y=top+(int)i*21;rect(l+1,y,rr-l-2,20,browser.selected==(int)j?SELECT:PAPER);label(l+5,y+2,e->dir?ACCENT:MUTED,e->dir?"DIR":"FILE");cliptext(l+50,y+2,INK,e->name,(size_t)(rr-l-60)/8);}

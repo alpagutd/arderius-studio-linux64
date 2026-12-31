@@ -30,6 +30,30 @@ static void word_clip_action(int op){
  Frame *f=page_word(&model);if(!f)return;size_t a=word_lo(),b=word_hi();if(op==3){if(word_clip)word_replace(a,b,word_clip,strlen(word_clip));else message("Clipboard is empty.");return;}
  if(a==b){message("Select text first.");return;}char *p=malloc(b-a+1);if(!p){message("Not enough memory.");return;}memcpy(p,page_text(&model,f)+a,b-a);p[b-a]=0;free(word_clip);word_clip=p;if(op==1)word_replace(a,b,"",0);message(op==1?"Text cut.":"Text copied.");
 }
+#ifdef ARD_LINUX_OFFICE_LIBS
+static const char *word_spell_language(void){
+ const char *s=getenv("ARDERIUS_SPELL_LANGUAGE");return s&&*s?s:"en_US";
+}
+static void word_spell(int replace){
+ Frame *f=page_word(&model);if(!f)return;
+ const char *s=page_text(&model,f);ArSpellMatch m;
+ size_t from=replace?word_lo():word_hi();
+ if(replace&&word_lo()==word_hi()){message("Select a misspelled word first.");return;}
+ int result=ar_spell_next(s,from,word_spell_language(),&m);
+ if(result<0){message("Spelling unavailable: install enchant and an appropriate dictionary.");return;}
+ if(!result){message("No further spelling errors. Ctrl+Home to restart.");return;}
+ if(replace){
+  if(m.start!=word_lo()||m.end!=word_hi()||!m.suggestion[0]){message("No replacement suggestion for this selection.");return;}
+  if(word_replace(m.start,m.end,m.suggestion,strlen(m.suggestion)))message("Spelling corrected. Undo is available.");
+  return;
+ }
+ word_anchor=m.start;word_cursor=m.end;word_selecting=1;
+ char b[sizeof status];
+ /* Show the proposed replacement, not the entire original document. */
+ snprintf(b,sizeof b,"Spelling: %.*s | Suggestion: %.64s",(int)((m.end-m.start)>34?34:m.end-m.start),s+m.start,m.suggestion[0]?m.suggestion:"(none)");
+ message(b);
+}
+#endif
 static void word_panel(Frame *f){
  int x=win_w-222;char b[64];rect(x,110,211,win_h-176,HEADER);label(x+8,118,INK,"PAGE LAYOUT");label(x+8,145,MUTED,"Paper: A4");
  side_button(x+8,165,95,"Portrait",!model.layout.word_landscape);side_button(x+108,165,95,"Landscape",model.layout.word_landscape);

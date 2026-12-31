@@ -16,6 +16,20 @@
 #include "../core/filebrowse.h"
 #include "../core/dropmenu.h"
 #include "../core/story.h"
+#ifdef ARD_LINUX_OFFICE_LIBS
+#include "office_libraries.h"
+#define IMAGE_FILTER ".bmp|.png|.jpg|.jpeg"
+#define IMAGE_MENU_LABEL "Picture (BMP/PNG/JPEG)..."
+#define IMAGE_PICKER_LABEL "Import Picture (BMP/PNG/JPEG)"
+#define IMAGE_PATH_LABEL "IMPORT IMAGE - BMP, PNG or JPEG path"
+#define IMAGE_HINT "Opaque picture embedded"
+#else
+#define IMAGE_FILTER ".bmp"
+#define IMAGE_MENU_LABEL "Picture (BMP)..."
+#define IMAGE_PICKER_LABEL "Import Picture (BMP)"
+#define IMAGE_PATH_LABEL "IMPORT IMAGE - enter BMP file path"
+#define IMAGE_HINT "BMP 24/32-bit; original embedded"
+#endif
 #ifdef ARD_LINUX_DATABASE
 #include "db_workspace.h"
 #include <sys/stat.h>

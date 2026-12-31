@@ -42,6 +42,16 @@ sudo pacman -S --needed gcc make pkgconf libx11 cairo ttf-dejavu lua fpc python 
 bash platform/linux64/build.sh
 ```
 
+Optional Office services (Arch/Velox):
+```sh
+sudo pacman -S --needed gdk-pixbuf2 enchant hunspell-en_us
+```
+Debian/Ubuntu: `libgdk-pixbuf-2.0-0 libenchant-2-2 hunspell-en-us`.
+With these distribution libraries, DTP imports PNG/JPEG in addition to BMP,
+and Word Processor > Tools checks spelling and applies a selected suggestion
+with undo. Neither service is required for the base build. See the platform
+notes for limitations.
+
 Run `build/linux64/arderius-office` or `build/linux64/arderius-media`
 from a suitable working directory. CLI: `build/linux64/ardmedia`.
 Native IDE preview: `build/linux64/arderius-ide`. The remaining menu items are deliberately disabled until implemented; Pascal GUI code generation still needs a Linux adapter.
