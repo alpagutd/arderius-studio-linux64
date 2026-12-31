@@ -311,9 +311,12 @@ int rad_form_event_supported(const RadForm *form, unsigned id, RadEventType type
         return type == RAD_EV_CREATE || type == RAD_EV_CLOSE ||
                type == RAD_EV_CLICK || type == RAD_EV_KEYDOWN;
     for (size_t i = 0; i < form->count; ++i) {
-        if (form->components[i].id == id)
+        if (form->components[i].id == id) {
+            RadKind kind=form->components[i].kind;
             return type == RAD_EV_CLICK || type == RAD_EV_KEYDOWN ||
-                   type == RAD_EV_FOCUS || type == RAD_EV_BLUR;
+                   type == RAD_EV_FOCUS || type == RAD_EV_BLUR ||
+                   (type==RAD_EV_CHANGE&&(kind==RAD_EDIT||kind==RAD_MEMO||kind==RAD_CHECKBOX||kind==RAD_RADIOBUTTON||kind==RAD_LISTBOX||kind==RAD_COMBOBOX));
+        }
     }
     return 0;
 }
@@ -637,11 +640,11 @@ static int render_template(
     return success;
 }
 
-int rad_generate(
+static int rad_generate_target(
     const RadForm *form,
     RadLanguage language,
     const char *library_root,
-    FILE *output
+    FILE *output, int native
 )
 {
     if (!form || !form->title ||
@@ -658,7 +661,7 @@ int rad_generate(
 
     if (!render_template(
             library_root, language,
-            "forms", "header",
+            "forms", native&&language!=RAD_LUA?"native_header":"header",
             form, NULL, NULL, output
         ))
         return 0;
@@ -688,7 +691,7 @@ int rad_generate(
         library_root,
         language,
         "forms",
-        "footer",
+        native&&language!=RAD_LUA?"native_footer":"footer",
         form,
         NULL,
         NULL,
@@ -696,11 +699,12 @@ int rad_generate(
     );
 }
 
-int rad_export_new(
+int rad_generate(const RadForm *f,RadLanguage lang,const char *root,FILE *out){return rad_generate_target(f,lang,root,out,0);}
+static int rad_export_target(
     const RadForm *form,
     RadLanguage language,
     const char *library_root,
-    const char *filename
+    const char *filename, int native
 )
 {
     if (!filename || !*filename)
@@ -713,17 +717,12 @@ int rad_export_new(
         return RAD_EXISTS;
     }
 
-    FILE *out = fopen(filename, "wb");
+    FILE *out = fopen(filename, native?"wbx":"wb");
 
     if (!out)
         return RAD_ERROR;
 
-    int success = rad_generate(
-        form,
-        language,
-        library_root,
-        out
-    );
+    int success = rad_generate_target(form,language,library_root,out,native);
 
     if (fclose(out) != 0)
         success = 0;
@@ -735,3 +734,6 @@ int rad_export_new(
 
     return RAD_OK;
 }
+
+int rad_export_new(const RadForm *f,RadLanguage lang,const char *root,const char *name){return rad_export_target(f,lang,root,name,0);}
+int rad_export_native(const RadForm *f,RadLanguage lang,const char *root,const char *name){return rad_export_target(f,lang,root,name,1);}

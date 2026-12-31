@@ -20,6 +20,9 @@
 #ifdef ARD_LINUX_IDE
 #include "ide_host.h"
 #include "db_workspace.h"
+#include "rad/design.h"
+#include "filebrowse.h"
+#include <unistd.h>
 #include <sys/stat.h>
 #include <limits.h>
 #endif
@@ -59,6 +62,16 @@ static int rad_drag_x = 0;
 static int rad_drag_y = 0;
 
 static int rad_dirty = 0;
+#ifdef ARD_LINUX_IDE
+static ArHistory design_history={.soft_budget=8u*1024u*1024u};
+static RadSnapshot design_before;
+static int design_drag_changed,design_resize,design_grid=1;
+static size_t design_list_first;
+static RadDesign design_ctx(void){return (RadDesign){&rad_form,&rad_selected};}
+static int design_begin(void){return rad_snapshot(&design_before,&rad_form,rad_selected);}
+static int design_finish(int changed){int ok=rad_design_record(&design_history,design_ctx(),&design_before,changed);if(ok&&changed)rad_dirty=1;return ok&&changed;}
+#endif
+
 static int rad_inspector_visible = 1;
 static int rad_events_tab = 0;
 static RadEventType rad_edit_event = RAD_EV_COUNT;
@@ -108,6 +121,16 @@ static char *rad_input = NULL;
 static size_t rad_input_length = 0;
 static size_t rad_input_capacity = 0;
 static int rad_input_all = 0;
+#ifdef ARD_LINUX_IDE
+static ArFileBrowser ide_browser;
+static int ide_browse;
+static int ide_path_mode(int mode){
+ return mode==RAD_INPUT_OPEN||mode==RAD_INPUT_SAVE||mode==RAD_INPUT_GENERATE||mode==RAD_INPUT_SOURCE_OPEN||mode==RAD_INPUT_SOURCE_SAVE||mode==RAD_INPUT_PROJECT_OPEN||mode==RAD_INPUT_PROJECT_SAVE||mode==RAD_INPUT_PROJECT_ADD||mode==RAD_INPUT_SQL_NEW||mode==RAD_INPUT_SQL_OPEN||mode==RAD_INPUT_DB_GENERATE;
+}
+static int ide_path_save(int mode){
+ return mode==RAD_INPUT_SAVE||mode==RAD_INPUT_GENERATE||mode==RAD_INPUT_SOURCE_SAVE||mode==RAD_INPUT_PROJECT_SAVE||mode==RAD_INPUT_SQL_NEW||mode==RAD_INPUT_DB_GENERATE;
+}
+#endif
 
 static RadProperty rad_edit_property;
 static int rad_edit_target = -1;
@@ -127,6 +150,14 @@ static char *source_clean = NULL;
 
 static void draw_interface(void);
 static void set_status(const char *message);
+#ifdef ARD_LINUX_IDE
+static int design_start(void){if(design_begin())return 1;set_status("Not enough memory; form kept");return 0;}
+static void design_end(int changed){if(changed&&!design_finish(changed))set_status("History allocation failed; edit reverted");else if(!changed)design_finish(0);}
+static void design_end_drag(void){if(design_before.form.title)design_end(design_drag_changed);rad_dragging=design_drag_changed=design_resize=0;}
+static void design_undo(int redo){design_end_drag();if(rad_design_undo(&design_history,design_ctx(),redo)){rad_dirty=1;set_status(redo?"Form redo":"Form undo");}else set_status(redo?"Nothing to redo":"Nothing to undo");}
+static int design_add(int kind){if(!design_start())return 0;int ok=rad_form_add(&rad_form,(RadKind)kind);if(ok)rad_selected=(int)rad_form.count-1;return design_finish(ok);}
+static void design_action(int action);
+#endif
 static int select_language(int language);
 static void generate_rad_file(const char *path);
 static void rad_goto_handler(void);
@@ -999,6 +1030,9 @@ static void editor_smart_dedent(void)
     editor.preferred_column_valid = 0;
 }
 
+#ifdef ARD_LINUX_IDE
+#include "editor_assist.inc"
+#endif
 static void handle_key(unsigned long key)
 {
     unsigned int flag = (unsigned int)(key & 0xFF);
@@ -1012,6 +1046,9 @@ static void handle_key(unsigned long key)
     int shift = (controls & 0x03) != 0;
     int ctrl = (controls & 0x0C) != 0;
 
+#ifdef ARD_LINUX_IDE
+    if(assist_key(scan,ch,ctrl))return;
+#endif
     if (find_mode) {
         if (scan == 1) {
             find_mode = 0;
@@ -1256,7 +1293,9 @@ static const InspectorRow form_rows[] = {
     {"Title", RAD_PROP_TITLE, 1},
     {"Width", RAD_PROP_WIDTH, 1},
     {"Height", RAD_PROP_HEIGHT, 1},
-    {"Components", RAD_PROP_COUNT, 0}
+    {"Components", RAD_PROP_COUNT, 0},
+    {"Background", RAD_PROP_BACKGROUND, 1}, {"Accent", RAD_PROP_ACCENT, 1},
+    {"Button", RAD_PROP_BUTTON_COLOR, 1}, {"Text", RAD_PROP_TEXT_COLOR, 1}
 };
 
 static const InspectorRow component_rows[] = {
@@ -1451,6 +1490,9 @@ static void rad_text(
 
 static void rad_cancel_input(void)
 {
+#ifdef ARD_LINUX_IDE
+    if(ide_browse){ar_file_free(&ide_browser);ide_browse=0;}
+#endif
     free(rad_input);
 
     rad_input = NULL;
@@ -1528,6 +1570,9 @@ static void rad_close_document(void)
 {
     rad_cancel_input();
 
+#ifdef ARD_LINUX_IDE
+    rad_snapshot_free(&design_before);ar_history_clear(&design_history);design_drag_changed=design_resize=0;design_list_first=0;
+#endif
     rad_form_free(&rad_form);
 
     free(rad_filename);
@@ -2035,17 +2080,26 @@ static void draw_rad_inspector(void)
         );
     }
 
+#ifdef ARD_LINUX_IDE
+    if(rad_selected>=0){
+        rect(x+6,410,115,24,MENU);T(x+11,416,TEXT,"Duplicate");
+        rect(x+128,410,114,24,MENU);T(x+133,416,TEXT,"Delete");
+        rect(x+6,440,115,24,MENU);T(x+11,446,TEXT,"Front");
+        rect(x+128,440,114,24,MENU);T(x+133,446,TEXT,"Back");
+        rad_text(x+6,480,236,MUTED,"Drag corner to resize",0);
+    }
+#endif
     if (rad_input_mode == RAD_INPUT_PROPERTY) {
 
         rad_text(
-            x + 7, 390,
+            x + 7, 505,
             236, MUTED,
             "Enter: apply", 0
         );
 
         rad_text(
-            x + 7, 410,
-            236, MUTED,
+            x + 124, 505,
+            118, MUTED,
             "Esc: cancel", 0
         );
     }
@@ -2092,6 +2146,9 @@ static void draw_rad_preview(void)
         rad_form.background
     );
 
+#ifdef ARD_LINUX_IDE
+    if(design_grid){int dx=8*view.w/rad_form.width,dy=8*view.h/rad_form.height;if(dx>=5&&dy>=5)for(int gy=dy;gy<view.h;gy+=dy)for(int gx=dx;gx<view.w;gx+=dx)rect(view.x+gx,view.y+gy,1,1,0xBBC6CE);}
+#endif
     for (size_t i = 0; i < rad_form.count; ++i) {
 
         const RadComponent *c =
@@ -2168,6 +2225,10 @@ static void draw_rad_preview(void)
 
             rect(x, y, 1, h, BLUE);
             rect(x + w - 1, y, 1, h, BLUE);
+#ifdef ARD_LINUX_IDE
+            int handle=w<8?w:8;if(h<handle)handle=h;
+            rect(x+w-handle,y+h-handle,handle,handle,BLUE);
+#endif
         }
     }
 
@@ -2243,6 +2304,12 @@ static void rad_preview_mouse(
             return;
         }
 
+#ifdef ARD_LINUX_IDE
+        if(rad_selected>=0&&((y>=410&&y<434)||(y>=440&&y<464))){
+            int left=x<RAD_INSPECTOR_X+125;
+            design_action(y<440?(left?ACT_RAD_DUPLICATE:ACT_COMPONENT_DELETE):(left?ACT_RAD_FRONT:ACT_RAD_BACK));draw_interface();return;
+        }
+#endif
         if (y >= RAD_PROPERTY_Y) {
 
             size_t count;
@@ -2302,7 +2369,28 @@ static void rad_preview_mouse(
         (y - r.y) * rad_form.height / r.h;
 
     int redraw = 0;
-
+#ifdef ARD_LINUX_IDE
+    if(pressed){
+        design_end_drag();rad_cancel_input();int hit=-1;
+        if(x>=r.x&&y>=r.y&&x<r.x+r.w&&y<r.y+r.h){
+            if(rad_selected>=0){RadComponent *c=&rad_form.components[rad_selected];int rx=r.x+(c->x+c->width)*r.w/rad_form.width,by=r.y+(c->y+c->height)*r.h/rad_form.height;
+                if(x>=rx-8&&x<rx&&y>=by-8&&y<by){hit=rad_selected;design_resize=1;}}
+            if(hit<0)hit=rad_form_hit(&rad_form,local_x,local_y);
+        }
+        rad_selected=hit;
+        if(hit>=0){RadComponent *c=&rad_form.components[hit];if(event&1UL&&design_start()){rad_dragging=1;rad_drag_x=design_resize?local_x-c->width:local_x-c->x;rad_drag_y=design_resize?local_y-c->height:local_y-c->y;}set_status(c->name);}
+        draw_interface();return;
+    }
+    if(rad_dragging&&rad_selected>=0){
+        if(event&1UL){RadComponent *c=&rad_form.components[rad_selected];int xx=local_x-rad_drag_x,yy=local_y-rad_drag_y;
+            if(design_grid){xx=xx<0?0:((xx+4)/8)*8;yy=yy<0?0:((yy+4)/8)*8;}
+            int moved=design_resize?rad_design_geometry(&rad_form,(size_t)rad_selected,c->x,c->y,xx,yy,1):rad_design_geometry(&rad_form,(size_t)rad_selected,xx,yy,c->width,c->height,1);
+            if(moved)design_drag_changed=1;
+        }else design_end_drag();
+        draw_interface();
+    }
+    (void)redraw;
+#else
     if (pressed) {
 
         rad_cancel_input();
@@ -2348,6 +2436,7 @@ static void rad_preview_mouse(
 
     if (redraw)
         draw_interface();
+#endif
 }
 
 /* =========================================================
@@ -2611,7 +2700,14 @@ static void draw_palette(void)
         rect(8,y,168,24,WHITE);rect(13,y+5,14,14,0x87A9CE);
         txt(34,y+5,TEXT,rad_kind_name((RadKind)i),(unsigned)strlen(rad_kind_name((RadKind)i)));
     }
+#ifdef ARD_LINUX_IDE
+    rect(8,377,168,22,design_grid?0xDCE8F5:MENU);rad_text(12,381,160,TEXT,design_grid?"Snap grid: on":"Snap grid: off",0);
+    rect(8,403,168,20,MENU);T(12,406,TEXT,"Objects");
+    for(size_t j=0;j<4&&design_list_first+j<rad_form.count;j++){size_t i=design_list_first+j;int y=426+(int)j*19;rect(8,y,168,18,rad_selected==(int)i?0xDCE8F5:WHITE);rad_text(12,y+2,157,TEXT,rad_form.components[i].name,0);}
+    rect(8,505,80,20,MENU);T(18,508,TEXT,"Previous");rect(94,505,82,20,MENU);T(111,508,TEXT,"Next");
+#else
     rad_text(8,390,170,MUTED,"Click to add",0);
+#endif
 }
 
 static int palette_mouse(int x,int y,int pressed)
@@ -2619,11 +2715,20 @@ static int palette_mouse(int x,int y,int pressed)
     if(!rad_visible||!rad_ready||wizard_visible||x<1||x>=186||y<89||y>=530)return 0;
     if(pressed&&x>=8&&x<176&&y>=121&&y<121+RAD_KIND_COUNT*28){
         int kind=(y-121)/28;
+#ifdef ARD_LINUX_IDE
+        if(design_add(kind)){
+#else
         if(rad_form_add(&rad_form,(RadKind)kind)){
+#endif
             rad_dirty=1;rad_selected=(int)rad_form.count-1;
             set_status(rad_form.components[rad_selected].name);
         }else set_status("Cannot add component");
     }
+#ifdef ARD_LINUX_IDE
+    if(pressed&&y>=377&&y<399){design_grid=!design_grid;}
+    else if(pressed&&y>=426&&y<502){size_t i=design_list_first+(size_t)(y-426)/19;if(i<rad_form.count){rad_cancel_input();rad_selected=(int)i;}}
+    else if(pressed&&y>=505&&y<525){if(x<90)design_list_first=design_list_first>4?design_list_first-4:0;else if(design_list_first+4<rad_form.count)design_list_first+=4;}
+#endif
     return 1;
 }
 
@@ -2660,6 +2765,10 @@ static int rad_handle_key(unsigned long key)
 {
 #ifdef ARD_LINUX_IDE
     if(compiler_view){unsigned scan=(unsigned)((key>>16)&255);if(scan==1)compiler_view=0;
+        else if(ard_ide_debugging()&&(scan==63||scan==65||scan==66||scan==67||scan==68)){
+            int cmd=scan==63?ARD_DEBUG_CONTINUE:scan==65?ARD_DEBUG_STEP:scan==66?ARD_DEBUG_NEXT:scan==67?ARD_DEBUG_LOCALS:ARD_DEBUG_STACK;
+            ard_ide_debug_command(cmd);set_status(ard_ide_build_message());
+        }
         else if(scan==72&&compiler_scroll>0)--compiler_scroll;
         else if(scan==80&&compiler_scroll<255)++compiler_scroll;
         else if(scan==73)compiler_scroll=compiler_scroll>12?compiler_scroll-12:0;
@@ -2744,6 +2853,13 @@ static int rad_handle_key(unsigned long key)
         else if (ch == 13 || scan == 28) {
 
             int mode = rad_input_mode;
+#ifdef ARD_LINUX_IDE
+            if(ide_browse&&ide_path_mode(mode)){
+                char resolved[AR_FILE_PATH];
+                if(!ar_file_resolve(&ide_browser,rad_input,ide_path_save(mode),resolved,sizeof resolved)){set_status("Choose a valid file path");return 1;}
+                char *copy=rad_copy(resolved);if(!copy){set_status("Cannot allocate selected path");return 1;}free(rad_input);rad_input=copy;
+            }
+#endif
             char *value = rad_input;
 
             rad_input = NULL;
@@ -2752,12 +2868,19 @@ static int rad_handle_key(unsigned long key)
 
             if (mode == RAD_INPUT_PROPERTY) {
 
+#ifdef ARD_LINUX_IDE
+                int ready=design_start();
+                int updated=ready&&rad_property_set(&rad_form,rad_edit_target,rad_edit_property,value);
+                if(ready)updated=design_finish(updated)&&updated;
+                if(updated) {
+#else
                 if (rad_property_set(
                         &rad_form,
                         rad_edit_target,
                         rad_edit_property,
                         value
                     )) {
+#endif
 
                     rad_dirty = 1;
                     set_status("Property updated");
@@ -2768,7 +2891,12 @@ static int rad_handle_key(unsigned long key)
             }
 
             else if (mode == RAD_INPUT_EVENT) {
+#ifdef ARD_LINUX_IDE
+                int ready=design_start();int updated=ready&&rad_form_event_set(&rad_form,rad_edit_event_id,rad_edit_event,value);if(ready)updated=design_finish(updated)&&updated;
+                if(updated){
+#else
                 if (rad_form_event_set(&rad_form, rad_edit_event_id, rad_edit_event, value)) {
+#endif
                     rad_dirty = 1;
                     set_status(*value ? "Event assigned" : "Event removed");
                 } else set_status("Invalid event handler");
@@ -2852,6 +2980,17 @@ static int rad_handle_key(unsigned long key)
         return 1;
     }
 
+#ifdef ARD_LINUX_IDE
+    unsigned controls=get_control_key_state();int ctrl=!!(controls&12),shift=!!(controls&3);
+    if(ctrl&&(scan==44||scan==21)){design_undo(scan==21);return 1;}
+    if(ctrl&&scan==32){design_action(ACT_RAD_DUPLICATE);return 1;}
+    if(scan==83){design_action(ACT_COMPONENT_DELETE);return 1;}
+    if(scan==15&&rad_form.count){rad_selected=shift?(rad_selected<=0?(int)rad_form.count-1:rad_selected-1):(rad_selected+1)%(int)rad_form.count;return 1;}
+    if(rad_selected>=0&&(scan==72||scan==80||scan==75||scan==77)&&design_start()){
+        RadComponent *c=&rad_form.components[rad_selected];int dx=scan==75?-1:scan==77?1:0,dy=scan==72?-1:scan==80?1:0;int step=ctrl?8:1;
+        design_end(rad_design_geometry(&rad_form,(size_t)rad_selected,c->x+(shift?0:dx*step),c->y+(shift?0:dy*step),c->width+(shift?dx*step:0),c->height+(shift?dy*step:0),1));return 1;
+    }
+#endif
     if (scan == 62 && rad_events_tab) {
         rad_goto_handler();
         return 1;
@@ -2866,6 +3005,51 @@ static int rad_handle_key(unsigned long key)
     return 1;
 }
 
+#ifdef ARD_LINUX_IDE
+static int ide_browse_open(void){
+ char cwd[AR_FILE_PATH];if(!getcwd(cwd,sizeof cwd)||!ar_file_scan(&ide_browser,cwd,NULL)){set_status("Cannot list working directory");return 0;}
+ ide_browse=1;return 1;
+}
+static void ide_dialog_button(int x,int y,int w,const char *label){
+ rect(x,y,w,24,TOOL);rect(x,y,w,1,BORDER);rect(x,y,1,24,BORDER);rad_text(x+8,y+5,w-12,TEXT,label,0);
+}
+static void ide_browse_draw(void){
+ rect(219,145,542,362,BORDER);rect(220,146,540,360,WHITE);rect(220,146,540,25,MENU);
+ rad_text(231,152,520,TEXT,ide_path_save(rad_input_mode)?"Choose Save Location":"Choose File",0);
+ rad_text(230,179,516,TEXT,ide_browser.folder,1);
+ ide_dialog_button(230,199,84,"Up");ide_dialog_button(323,199,84,"Prev");ide_dialog_button(415,199,84,"Next");
+ for(size_t row=0;row<10&&ide_browser.first+row<ide_browser.count;row++){
+  size_t i=ide_browser.first+row;ArFileEntry *e=ide_browser.items+i;int y=229+(int)row*19;
+  if(ide_browser.selected==(int)i)rect(230,y,518,19,0xDCE8F5);
+  rad_text(237,y+3,40,e->dir?BLUE:MUTED,e->dir?"DIR":"FILE",0);rad_text(284,y+3,453,TEXT,e->name,0);
+ }
+ rect(230,426,518,24,BORDER);rect(231,427,516,22,0xDCE8F5);rad_text(237,432,505,TEXT,rad_input,1);
+ ide_dialog_button(521,462,109,ide_path_save(rad_input_mode)?"Save":"Open");ide_dialog_button(639,462,109,"Cancel");
+}
+static int ide_dialog_click(int x,int y,int pressed){
+ if(!pressed)return 0;
+ if(rad_confirm_action){
+  if(y>=284&&y<308){if(x>=235&&x<335)rad_handle_key((unsigned long)'s'<<8);else if(x>=345&&x<445)rad_handle_key((unsigned long)'d'<<8);else if(x>=455&&x<555)rad_handle_key(1UL<<16);else return 1;draw_interface();return 1;}return 1;
+ }
+ if(rad_input_mode==RAD_INPUT_NONE||rad_input_mode==RAD_INPUT_PROPERTY||rad_input_mode==RAD_INPUT_EVENT)return 0;
+ if(ide_browse){
+  if(y>=199&&y<223&&x>=230&&x<499){if(x<314){if(!ar_file_up(&ide_browser))set_status("Cannot read parent folder");}else if(x<407)ide_browser.first=ide_browser.first>=10?ide_browser.first-10:0;else if(ide_browser.first+10<ide_browser.count)ide_browser.first+=10;}
+  else if(x>=230&&x<748&&y>=229&&y<419){
+   size_t i=ide_browser.first+(size_t)(y-229)/19;
+   if(i<ide_browser.count){if(ide_browser.items[i].dir){
+       if(ar_file_enter(&ide_browser,i)){const char *base=strrchr(rad_input,'/');if(base){char *cp=rad_copy(base+1);if(cp){free(rad_input);rad_input=cp;rad_input_length=strlen(cp);rad_input_capacity=rad_input_length+1;}}}
+       else set_status("Cannot read directory");
+     }else{char selected[AR_FILE_PATH];if(ar_file_choose(&ide_browser,ide_browser.items[i].name,selected,sizeof selected)){char *cp=rad_copy(selected);if(cp){free(rad_input);rad_input=cp;rad_input_length=strlen(cp);rad_input_capacity=rad_input_length+1;rad_input_all=1;ide_browser.selected=(int)i;}}}
+   }
+  }else if(y>=462&&y<486&&x>=521&&x<748)rad_handle_key(x<630?28UL<<16:1UL<<16);
+ }else if(y>=282&&y<306){
+  if(x>=235&&x<345&&ide_path_mode(rad_input_mode))ide_browse_open();
+  else if(x>=521&&x<630)rad_handle_key(28UL<<16);
+  else if(x>=639&&x<748)rad_handle_key(1UL<<16);
+ }
+ draw_interface();return 1;
+}
+#endif
 static void draw_rad_dialog(void)
 {
     if (!rad_confirm_action &&
@@ -2884,6 +3068,9 @@ static void draw_rad_dialog(void)
         rad_input_mode != RAD_INPUT_SQL_EDIT && rad_input_mode != RAD_INPUT_DB_GENERATE)
         return;
 
+#ifdef ARD_LINUX_IDE
+    if(ide_browse){ide_browse_draw();return;}
+#endif
     rect(219, 179, 542, 142, BORDER);
 
     rect(220, 180, 540, 140, WHITE);
@@ -2910,6 +3097,9 @@ static void draw_rad_dialog(void)
             0
         );
 
+#ifdef ARD_LINUX_IDE
+        ide_dialog_button(235,284,100,"Save");ide_dialog_button(345,284,100,"Discard");ide_dialog_button(455,284,100,"Cancel");
+#endif
         return;
     }
 
@@ -2947,6 +3137,11 @@ static void draw_rad_dialog(void)
         "Enter: confirm    Esc: cancel",
         0
     );
+#ifdef ARD_LINUX_IDE
+    if(ide_path_mode(rad_input_mode))ide_dialog_button(235,282,110,"Browse...");
+    ide_dialog_button(521,282,109,ide_path_mode(rad_input_mode)?(ide_path_save(rad_input_mode)?"Save":"Open"):"OK");
+    ide_dialog_button(639,282,109,"Cancel");
+#endif
 }
 
 #ifdef ARD_LINUX_IDE
@@ -2977,7 +3172,11 @@ static void generate_rad_file(const char *path)
     }
     char *remember = rad_copy(path);
     if (!remember) { set_status("Out of memory"); return; }
+#ifdef ARD_LINUX_IDE
+    int result = rad_export_native(&rad_form, (RadLanguage)active_language, resource_path("library"), path);
+#else
     int result = rad_export_new(&rad_form, (RadLanguage)active_language, resource_path("library"), path);
+#endif
     if (result == RAD_OK) {
         free(rad_generated_paths[active_language]);
         rad_generated_paths[active_language] = remember;
@@ -3033,6 +3232,20 @@ static void rad_goto_handler(void)
     set_status("Handler not in source; generate a new file");
 }
 
+#ifdef ARD_LINUX_IDE
+static void design_action(int action){
+ if(!rad_ready||rad_selected<0){set_status("Select a component first");return;}
+ design_end_drag();if(!design_start())return;int changed=0;
+ if(action>=ACT_RAD_ALIGN_LEFT&&action<=ACT_RAD_ALIGN_VCENTER)changed=rad_design_align(&rad_form,(size_t)rad_selected,action-ACT_RAD_ALIGN_LEFT);
+ else if(action==ACT_RAD_FRONT||action==ACT_RAD_BACK)changed=rad_design_order(&rad_form,&rad_selected,action==ACT_RAD_FRONT);
+ else if(action==ACT_RAD_DUPLICATE)changed=rad_design_duplicate(&rad_form,&rad_selected);
+ else if(action==ACT_COMPONENT_DELETE){changed=rad_component_delete(&rad_form,(size_t)rad_selected);if(changed)rad_selected=-1;}
+ if(design_finish(changed))set_status("Form geometry / components updated");
+ else if(!changed)set_status("No change");
+ else set_status("Form edit failed; document kept");
+ if(design_list_first>=rad_form.count)design_list_first=0;
+}
+#endif
 static int menu_action_enabled(int action)
 {
     switch (action) {
@@ -3059,8 +3272,15 @@ static int menu_action_enabled(int action)
 #ifdef ARD_LINUX_IDE
         return !ard_ide_running();
     case ACT_STOP_BUILD:return ard_ide_running();
+    case ACT_PROFILE_RELEASE:case ACT_PROFILE_DEBUG:return !ard_ide_running();
+    case ACT_DEBUG_START:return active_language!=2&&!ard_ide_running()&&!rad_visible&&!sql_visible;
+    case ACT_DEBUG_CONTINUE:case ACT_DEBUG_STEP:case ACT_DEBUG_NEXT:case ACT_DEBUG_LOCALS:case ACT_DEBUG_STACK:case ACT_DEBUG_INTERRUPT:case ACT_DEBUG_END:return ard_ide_debugging();
 #else
         return active_language == 2;
+#endif
+#ifdef ARD_LINUX_IDE
+    case ACT_CODE_COMPLETE:case ACT_DOCUMENT_SYMBOLS:
+        return !rad_visible&&!wizard_visible&&!sql_visible;
 #endif
     case ACT_DELETE_TEXT:case ACT_REPLACE_TEXT:case ACT_GOTO_LINE:
     case ACT_INDENT_LINE:case ACT_UNINDENT_LINE:
@@ -3087,6 +3307,10 @@ static int menu_action_enabled(int action)
     case ACT_VIEW_INSPECTOR:
         return rad_ready;
 
+#ifdef ARD_LINUX_IDE
+    case ACT_RAD_ALIGN_LEFT:case ACT_RAD_ALIGN_RIGHT:case ACT_RAD_ALIGN_TOP:case ACT_RAD_ALIGN_BOTTOM:
+    case ACT_RAD_ALIGN_HCENTER:case ACT_RAD_ALIGN_VCENTER:case ACT_RAD_FRONT:case ACT_RAD_BACK:case ACT_RAD_DUPLICATE:
+#endif
     case ACT_COMPONENT_PROPERTIES:
     case ACT_COMPONENT_EVENTS:
     case ACT_COMPONENT_DELETE:
@@ -3226,6 +3450,9 @@ static int select_language(int language)
 
 static void execute_menu_action(int action)
 {
+#ifdef ARD_LINUX_IDE
+    assist_close();
+#endif
     if (action >= ACT_COMPONENT_BASE &&
         action < ACT_COMPONENT_BASE + COMPONENT_COUNT) {
 
@@ -3238,7 +3465,11 @@ static void execute_menu_action(int action)
             return;
         }
 
+#ifdef ARD_LINUX_IDE
+        if (design_add(kind)) {
+#else
         if (rad_form_add(&rad_form, (RadKind)kind)) {
+#endif
 
             rad_visible = 1;
             rad_dirty = 1;
@@ -3313,9 +3544,21 @@ static void execute_menu_action(int action)
     case ACT_SAVE_AS:
         rad_begin_input(RAD_INPUT_SOURCE_SAVE, source_path ? source_path : filename);
         break;
-    case ACT_UNDO: set_status(editor_undo(&editor) ? "Undo" : "Nothing to undo"); break;
-    case ACT_REDO: set_status(editor_redo(&editor) ? "Redo" : "Nothing to redo"); break;
+    case ACT_UNDO:
+#ifdef ARD_LINUX_IDE
+        if(rad_visible){design_undo(0);break;}
+#endif
+        set_status(editor_undo(&editor) ? "Undo" : "Nothing to undo"); break;
+    case ACT_REDO:
+#ifdef ARD_LINUX_IDE
+        if(rad_visible){design_undo(1);break;}
+#endif
+        set_status(editor_redo(&editor) ? "Redo" : "Nothing to redo"); break;
     case ACT_DELETE_TEXT:editor_history_begin(&editor);editor_delete(&editor);set_status("Deleted");break;
+#ifdef ARD_LINUX_IDE
+    case ACT_CODE_COMPLETE:assist_open(0);break;
+    case ACT_DOCUMENT_SYMBOLS:assist_open(1);break;
+#endif
     case ACT_GOTO_LINE:rad_begin_input(RAD_INPUT_GOTO_LINE,"1");break;
     case ACT_REPLACE_TEXT:rad_begin_input(RAD_INPUT_REPLACE_FIND,"");break;
     case ACT_INDENT_LINE:editor_indent_current(0);break;
@@ -3325,6 +3568,14 @@ static void execute_menu_action(int action)
 #ifdef ARD_LINUX_IDE
     case ACT_BUILD_MESSAGES:compiler_view=1;compiler_scroll=0;ard_ide_read_log(compiler_log,sizeof compiler_log);set_status(ard_ide_build_message());break;
     case ACT_STOP_BUILD:set_status(ard_ide_stop()?"Stop requested":"No running program");break;
+    case ACT_PROFILE_RELEASE:case ACT_PROFILE_DEBUG:
+        ard_ide_profile(action==ACT_PROFILE_DEBUG);set_status(ard_ide_debug_profile()?"Debug build profile":"Release build profile");break;
+    case ACT_DEBUG_START:
+        if(!source_path||source_dirty())set_status("Save source before debugging");
+        else if(ard_ide_debug_file(active_language,source_path,editor_current_line(&editor)+1)){compiler_view=1;compiler_scroll=0;set_status(ard_ide_build_message());}
+        else set_status(ard_ide_build_message());break;
+    case ACT_DEBUG_CONTINUE:case ACT_DEBUG_STEP:case ACT_DEBUG_NEXT:case ACT_DEBUG_LOCALS:case ACT_DEBUG_STACK:case ACT_DEBUG_INTERRUPT:case ACT_DEBUG_END:
+        ard_ide_debug_command(action-ACT_DEBUG_CONTINUE);compiler_view=1;set_status(ard_ide_build_message());break;
 #endif
     case ACT_FIND:
         find_mode = 1;
@@ -3497,6 +3748,11 @@ static void execute_menu_action(int action)
         rad_events_tab = 1;
         break;
 
+#ifdef ARD_LINUX_IDE
+    case ACT_RAD_ALIGN_LEFT:case ACT_RAD_ALIGN_RIGHT:case ACT_RAD_ALIGN_TOP:case ACT_RAD_ALIGN_BOTTOM:
+    case ACT_RAD_ALIGN_HCENTER:case ACT_RAD_ALIGN_VCENTER:case ACT_RAD_FRONT:case ACT_RAD_BACK:case ACT_RAD_DUPLICATE:
+    case ACT_COMPONENT_DELETE:design_action(action);break;
+#else
     case ACT_COMPONENT_DELETE:
 
         if (rad_selected >= 0 &&
@@ -3511,6 +3767,7 @@ static void execute_menu_action(int action)
         }
 
         break;
+#endif
     case ACT_FORM_PROPERTIES:
         rad_cancel_input();
         rad_events_tab = 0;
@@ -3642,9 +3899,6 @@ static int sql_mouse(int x,int y,int pressed){
 #endif
 static void handle_mouse(void)
 {
-#ifdef ARD_LINUX_IDE
-    if(compiler_view)return;
-#endif
     unsigned long pos =
         _ksys1(SF_MOUSE_GET, SSF_WINDOW_POSITION);
 
@@ -3653,6 +3907,9 @@ static void handle_mouse(void)
 
     int x = (int)(int16_t)(pos >> 16);
     int y = (int)(int16_t)(pos & 0xFFFF);
+#ifdef ARD_LINUX_IDE
+    if(compiler_view&&menu_state.depth==0&&menu_top_at(x,y)<0)return;
+#endif
 
     /*
      * Function 37/1: correction for negative
@@ -3668,7 +3925,11 @@ static void handle_mouse(void)
     int pressed = (event & (1UL << 8)) != 0;
 
     int action = 0;
-
+#ifdef ARD_LINUX_IDE
+    if(ide_dialog_click(x,y,pressed))return;
+    if(assist_mouse(x,y,pressed)){draw_interface();return;}
+    if(rad_dragging&&rad_visible&&rad_ready){rad_preview_mouse(x,y,event);return;}
+#endif
     if (rad_confirm_action ||
         rad_input_mode == RAD_INPUT_OPEN ||
         rad_input_mode == RAD_INPUT_SAVE ||
@@ -3834,6 +4095,9 @@ static void draw_interface(void)
         draw_selection_background();
         draw_source();
         draw_editor_cursor();
+#ifdef ARD_LINUX_IDE
+        assist_draw();
+#endif
     }
 
     /* Status bar */
@@ -3845,12 +4109,11 @@ static void draw_interface(void)
         (unsigned)strlen(language_names[active_language]));
     T(710,540,MUTED,"UTF-8 | INS");
 
-    draw_dropdown();
     draw_rad_dialog();
 #ifdef ARD_LINUX_IDE
     if(compiler_view){
         rect(185,118,613,413,BORDER);rect(186,119,611,411,WHITE);
-        rect(187,120,609,28,MENU);T(198,128,TEXT,"Compiler / Program Messages");
+        rect(187,120,609,28,MENU);if(ard_ide_debugging())T(198,128,TEXT,"GDB: F5 Continue | F7 Step | F8 Next | F9 Locals | F10 Stack");else T(198,128,TEXT,"Compiler / Program Messages");
         ard_ide_read_log(compiler_log,sizeof compiler_log);
         const char *p=compiler_log;int line=0,row=0;
         while(*p&&row<20){const char *end=strchr(p,'\n');size_t n=end?(size_t)(end-p):strlen(p);
@@ -3862,6 +4125,7 @@ static void draw_interface(void)
     }
 #endif
 
+    draw_dropdown();
     _ksys1(SF_REDRAW, SSF_END_DRAW);
 }
 
@@ -3896,7 +4160,9 @@ int main(void)
     while (!exit_requested) {
         #ifdef ARD_LINUX_IDE
         unsigned long event = _ksys1(23,10);
-        if(ard_ide_poll()){set_status(ard_ide_build_message());draw_interface();}
+        if(ard_ide_poll()){set_status(ard_ide_build_message());
+            if(compiler_view&&ard_ide_debugging()){ard_ide_read_log(compiler_log,sizeof compiler_log);int lines=0;for(char *p=compiler_log;*p;p++)lines+=*p=='\n';compiler_scroll=lines>19?lines-19:0;}
+            draw_interface();}
 #else
         unsigned long event = _ksys0(SF_WAIT_EVENT);
 #endif
@@ -3934,7 +4200,7 @@ int main(void)
     editor_free(&editor);
     free(replace_find);
 #ifdef ARD_LINUX_IDE
-    free(linux_clipboard);ard_workspace_close(&user_sql);ard_ide_shutdown();
+    assist_close();free(linux_clipboard);ard_workspace_close(&user_sql);ard_ide_shutdown();
 #endif
     return 0;
 }

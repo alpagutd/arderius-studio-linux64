@@ -58,17 +58,20 @@ static const MenuItem container_components[] = {
 };
 
 static const MenuItem align_items[] = {
-    DISABLED("Left"),
-    DISABLED("Right"),
-    DISABLED("Top"),
-    DISABLED("Bottom"),
-    DISABLED("Center Horizontally"),
-    DISABLED("Center Vertically")
+#ifdef ARD_LINUX_IDE
+    ITEM("Left of Form",ACT_RAD_ALIGN_LEFT), ITEM("Right of Form",ACT_RAD_ALIGN_RIGHT),
+    ITEM("Top of Form",ACT_RAD_ALIGN_TOP), ITEM("Bottom of Form",ACT_RAD_ALIGN_BOTTOM),
+    ITEM("Center Horizontally",ACT_RAD_ALIGN_HCENTER), ITEM("Center Vertically",ACT_RAD_ALIGN_VCENTER)
+#else
+    DISABLED("Left"),DISABLED("Right"),DISABLED("Top"),DISABLED("Bottom"),DISABLED("Center Horizontally"),DISABLED("Center Vertically")
+#endif
 };
-
 static const MenuItem order_items[] = {
-    DISABLED("Bring to Front"),
-    DISABLED("Send to Back")
+#ifdef ARD_LINUX_IDE
+    ITEM("Bring to Front",ACT_RAD_FRONT), ITEM("Send to Back",ACT_RAD_BACK)
+#else
+    DISABLED("Bring to Front"),DISABLED("Send to Back")
+#endif
 };
 
 /* =========================================================
@@ -118,6 +121,9 @@ static const MenuItem edit_items[] = {
     ITEM("Indent Current Line", ACT_INDENT_LINE),
     ITEM("Unindent Current Line", ACT_UNINDENT_LINE),
     DISABLED("Comment / Uncomment")
+#ifdef ARD_LINUX_IDE
+    ,ITEM("Code Completion",ACT_CODE_COMPLETE),ITEM("Document Symbols",ACT_DOCUMENT_SYMBOLS)
+#endif
 };
 
 static const MenuItem view_items[] = {
@@ -192,6 +198,9 @@ static const MenuItem form_items[] = {
     SUBMENU("Component Order", order_items),
 
     ITEM("Delete Component", ACT_COMPONENT_DELETE)
+#ifdef ARD_LINUX_IDE
+    ,ITEM("Duplicate Component",ACT_RAD_DUPLICATE)
+#endif
 };
 
 static const MenuItem component_items[] = {
@@ -205,6 +214,10 @@ static const MenuItem component_items[] = {
     ITEM("Component Events", ACT_COMPONENT_EVENTS)
 };
 
+#ifdef ARD_LINUX_IDE
+static const MenuItem profile_items[]={ITEM("Release (-O2)",ACT_PROFILE_RELEASE),ITEM("Debug (symbols)",ACT_PROFILE_DEBUG)};
+static const MenuItem debug_items[]={ITEM("Run to Cursor",ACT_DEBUG_START),ITEM("Continue (F5)",ACT_DEBUG_CONTINUE),ITEM("Step Into (F7)",ACT_DEBUG_STEP),ITEM("Step Over (F8)",ACT_DEBUG_NEXT),ITEM("Local Variables (F9)",ACT_DEBUG_LOCALS),ITEM("Call Stack (F10)",ACT_DEBUG_STACK),ITEM("Interrupt",ACT_DEBUG_INTERRUPT),ITEM("End Session",ACT_DEBUG_END)};
+#endif
 static const MenuItem build_items[] = {
     ITEM("Compile", ACT_COMPILE),
     ITEM("Build / Run Main", ACT_BUILD_MAIN),
@@ -223,7 +236,7 @@ static const MenuItem build_items[] = {
     SEPARATOR,
 
     #ifdef ARD_LINUX_IDE
-    ITEM("Compiler Messages", ACT_BUILD_MESSAGES),
+    ITEM("Compiler Messages", ACT_BUILD_MESSAGES), SUBMENU("Build Profile",profile_items), SUBMENU("Debugger",debug_items),
 #else
     DISABLED("Compiler Messages"),
 #endif

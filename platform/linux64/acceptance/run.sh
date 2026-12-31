@@ -62,6 +62,33 @@ closeapp(){
     for n in {1..100};do if ! kill -0 "$pid" 2>/dev/null;then wait "$pid";pid=;return;fi;sleep .1;done
     echo "Application did not close normally: $1";return 1
 }
+echo "===== Native shared RAD runtime: generated C and Pascal ====="
+gcc "${CFLAGS[@]}" -I"$I/src" "$ROOT/platform/linux64/tests/native_rad_fixture.c" "$I"/src/rad/{form,events}.c -o native-rad-fixture
+./native-rad-fixture "$I/library"
+python3 - <<'PYRAD'
+from pathlib import Path
+p=Path("native-rad.c"); s=p.read_text()
+assert 'ard_rad_loop(rad_dispatch)' in s
+s='#include <stdio.h>\n#include <string.h>\n'+s
+s=s.replace('/* User event code */','if (!strcmp(ard_rad_text(100),"Native42")) { puts("RAD_NATIVE_OK"); ard_rad_close(); }',1)
+p.write_text(s)
+p=Path("native-rad.pas");s=p.read_text()
+assert 'ard_rad_loop(@RadDispatch)' in s and 'int $0x40' not in s
+s=s.replace('{ User event code }',"if AnsiString(ard_rad_text(100)) = 'Native42' then begin WriteLn('RAD_NATIVE_OK'); ard_rad_close; end;",1)
+p.write_text(s)
+PYRAD
+gcc "${CFLAGS[@]}" -I"$ROOT/platform/linux64" native-rad.c "-L$B/ide-assets" "-Wl,-rpath,$B/ide-assets" -lardrad -o native-rad-c
+fpc -O2 "-Fl$B/ide-assets" -k-rpath "-k$B/ide-assets" -onative-rad-pas native-rad.pas > native-rad-fpc.log
+for lang in c pas;do
+    start "$W/native-rad-$lang" "native-rad-$lang" '^Native RAD test$'
+    click 30 42;type Native42;click 40 94
+    for n in {1..100};do if ! kill -0 "$pid" 2>/dev/null;then break;fi;sleep .1;done
+    if kill -0 "$pid" 2>/dev/null;then echo "Native RAD callback did not close $lang";exit 1;fi
+    wait "$pid";pid=
+    grep -Fx RAD_NATIVE_OK "native-rad-$lang.log"
+done
+echo "PASS: actual generated C and Pascal GUI edit input and click callback, shared runtime."
+
 echo "===== Real generated C/SQLite form ====="
 start "$W/stock-form" form "Workshop stock calculator"
 click 65 130

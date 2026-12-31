@@ -93,7 +93,7 @@ integration. SQLite project and catalog schemas retain their own domain
 models; no need to load Office document engines or all language libraries
 when opening the IDE. No duplication of Office engines just for appearance.
 
-The native editor now links this shared source-storage implementation. RAD form saves and picker rendering still require further commonization; the same POSIX backend limitations apply.
+The native editor now links shared source storage, file-browser enumeration, and shared history for RAD document changes. Source/form/project/database path dialogs support Browse, directory navigation, file selection and mouse-operated confirm/cancel. RAD form serialization still has its own backup writer.
 
 
 ## Native IDE menu preview
@@ -108,20 +108,35 @@ and the message panel reads the actual process log. Menu entries for features
 not implemented are disabled, not success placeholders. The open/save, edit,
 form, project and Wizard handlers continue to use the existing common models.
 
-Newly functional: Delete, Replace All (literal, case-sensitive, one undo),
-Go to Line, indent/unindent current line, line numbers, syntax colors and
-Compiler Messages/Stop. Existing source editing and internal copy/cut/paste
-work; a system clipboard adapter, richer settings dialog, multi-line
-selection indentation, and full compiler option profiles remain later work.
-Pascal command-line programs build as Linux executables; Pascal RAD form
-templates still target the original KolibriOS API and need a Linux GUI
-generator adapter. C RAD templates use the existing Linux compatibility
-bridge when building graphical forms. No claim of full native widget or IDE
-application compatibility.
+Newly functional:
+- Source editing: Delete, Replace All, Go to Line, current-line indent,
+  lexical Code Completion (Ctrl+Space), Document Symbols (lexical outline),
+  line numbers and syntax colors. Completion combines current document identifiers
+  and language keywords, skips comments/strings, and inserts with one undo.
+- Form Designer: mouse drag/move, bottom-right resize, grid snap, keyboard
+  movement/resize, component list, duplicate/delete, z-order, alignment to
+  form edges/centers, object colors and event editing, shared form undo/redo.
+- Native generated C and Free Pascal GUI source links sibling
+  `ide-assets/libardrad.so`, shared nine-widget runtime with editable text,
+  choices, check/radio, focus, click, key-down and change events. Use Form >
+  Generate Source, then File > Save and Build > Run. Source is not overwritten.
+  Existing portable generators remain available; Lua templates retain their
+  portable event-based form model. The native widgets are lightweight, not an
+  implementation of desktop toolkit parity.
+- Build > Build Profile provides Release and Debug compiler flags for C and
+  Pascal. Build > Debugger > Run to Cursor compiles with debug symbols and
+  starts GDB/MI; Continue, Step Into/Over, Locals, Stack, Interrupt and End
+  Session control the actual process. GDB is optional on user machines.
+  The compiler message panel displays the GDB/MI output (not yet a full source-level
+  graphical debugger). Build profiles are session choices, not persisted project settings.
+- The SQLite palette and catalog-driven C data application wizard remain available.
+  System clipboard, language-wide semantic completion, richer multi-file
+  build configuration, Lua native GUI, Pascal/Lua database bindings and a
+  multi-form project model remain further development areas.
 
 Tests: `bash platform/linux64/ide-build.sh --test` exercises actual menu
 dispatch, source file protection and history, native C compilation and
-execution, form save/generation, SQL project reopen and Wizard. CI requires
+execution, form geometry/history, native widget event dispatch, file-browser clicks, native template generation, SQL project reopen and Wizard. CI requires
 Free Pascal and embedded Lua tests as well, and runs real X11 Open/Run
 receipts from both languages. Locally absent optional toolchains are reported
 as skipped, never counted as passing.

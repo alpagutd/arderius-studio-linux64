@@ -103,4 +103,6 @@ int rad_export_new(
     const char *filename
 );
 
+/* Native C/Pascal templates use the shared Linux64 runtime. Lua retains its portable generator. */
+int rad_export_native(const RadForm *,RadLanguage,const char *,const char *);
 #endif

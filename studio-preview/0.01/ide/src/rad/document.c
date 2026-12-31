@@ -153,6 +153,10 @@ const char *rad_property_text(
             snprintf(number, size, "%d", form->height);
             break;
 
+        case RAD_PROP_BACKGROUND: snprintf(number,size,"%06X",form->background);break;
+        case RAD_PROP_ACCENT: snprintf(number,size,"%06X",form->accent);break;
+        case RAD_PROP_BUTTON_COLOR: snprintf(number,size,"%06X",form->button);break;
+        case RAD_PROP_TEXT_COLOR: snprintf(number,size,"%06X",form->text);break;
         case RAD_PROP_COUNT:
             snprintf(
                 number, size, "%lu",
@@ -224,6 +228,12 @@ int rad_property_set(
         return 0;
 
     if (selected < 0) {
+        if(property>=RAD_PROP_BACKGROUND&&property<=RAD_PROP_TEXT_COLOR){
+            if(*value=='#')value++;if(strlen(value)!=6)return 0;unsigned rgb=0;
+            for(int i=0;i<6;i++){unsigned char c=value[i];if(!isxdigit(c))return 0;rgb=(rgb<<4)|(unsigned)(isdigit(c)?c-'0':tolower(c)-'a'+10);}
+            unsigned *field=property==RAD_PROP_BACKGROUND?&form->background:property==RAD_PROP_ACCENT?&form->accent:property==RAD_PROP_BUTTON_COLOR?&form->button:&form->text;
+            *field=rgb;return 1;
+        }
 
         if (property == RAD_PROP_TITLE)
             return *value &&

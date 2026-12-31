@@ -36,9 +36,22 @@ static void until_done(void){
  for(int i=0;i<2000&&ard_ide_running();++i){ard_ide_poll();nanosleep(&delay,NULL);}
  assert(!ard_ide_running());char log[4096];ard_ide_read_log(log,sizeof log);printf("%s\n%s\n",ard_ide_build_message(),log);
 }
+static void debug_wait(const char *needle){
+ struct timespec delay={0,10000000};char log[32768];
+ for(int i=0;i<1500;i++){ard_ide_poll();ard_ide_read_log(log,sizeof log);if(strstr(log,needle))return;nanosleep(&delay,NULL);}
+ fprintf(stderr,"Missing GDB output: %s\n%s\n",needle,log);assert(0);
+}
 int main(int argc,char **argv){
  (void)argc;assert(ard_ide_host_init(argv[0]));config_defaults(&ide_config);assert(select_language(1));
  assert(editor_init(&editor,"#include <stdio.h>\nint main(void){puts(\"IDE_C_OK\");return 0;}\n"));source_clean=rad_copy(editor.data);
+ /* Edit popup uses real lexer, supports typed prefix and one undo record. */
+ assert(editor_init(&editor,"int calculate_total(void){return 5;}\n// calculate_comment\nint main(void){return calcul;}\n"));
+ editor.cursor=(size_t)(strstr(editor.data,"calcul;")-editor.data)+6;
+ menu("Edit","Code Completion");assert(assist_count==1&&!strcmp(assist_entries[0].name,"calculate_total"));
+ handle_key(28UL<<16);assert(strstr(editor.data,"return calculate_total;"));menu("Edit","Undo");assert(strstr(editor.data,"return calcul;"));
+ menu("Edit","Document Symbols");assert(assist_count>=2);size_t symbol=assist_entries[0].offset;handle_key(28UL<<16);assert(editor.cursor==symbol);
+ assert(editor_init(&editor,"#include <stdio.h>\nint main(void){puts(\"IDE_C_OK\");return 0;}\n")); 
+ puts("PASS: lexical completion, comment exclusion, one-step undo and document outline.");
  menu("File","Save As...");enter_value("test.c");assert(source_path&&sourcefile_read("test.c",EDITOR_CAPACITY));
  menu("Edit","Go to Line...");enter_value("2");assert(editor_current_line(&editor)==1);
  menu("Edit","Indent Current Line");assert(!strncmp(editor.data+editor_line_start(&editor,1),"    int",7));
@@ -47,12 +60,51 @@ int main(int argc,char **argv){
  menu("Edit","Undo");assert(strstr(editor.data,"IDE_C_OK"));menu("Edit","Redo");assert(strstr(editor.data,"IDE_C_UPDATED"));
  menu("File","Save");assert(!source_dirty());assert(access("test.c.bak.1",F_OK)==0);
  menu("Build","Run");until_done();assert(strstr(ard_ide_build_message(),"IDE_C_UPDATED"));
+ top("Build");item("Build Profile");item("Debug (symbols)");assert(ard_ide_debug_profile());
+ menu("Build","Run");until_done();assert(strstr(ard_ide_build_message(),"IDE_C_UPDATED"));
+ top("Build");item("Build Profile");item("Release (-O2)");assert(!ard_ide_debug_profile());
+ if(ard_ide_debug_available()){
+  FILE *f=fopen("debug.c","wb");assert(f);
+  fputs("#include <stdio.h>\nint main(void){\n int total=41;\n total++;\n printf(\"DEBUG_TOTAL=%d\\n\",total);\n return 0;\n}\n",f);assert(!fclose(f));
+  assert(ard_ide_debug_file(1,"debug.c",4));debug_wait("reason=\"breakpoint-hit\"");assert(ard_ide_debugging());
+  assert(ard_ide_debug_command(ARD_DEBUG_LOCALS));debug_wait("name=\"total\",value=\"41\"");
+  assert(ard_ide_debug_command(ARD_DEBUG_NEXT));debug_wait("reason=\"end-stepping-range\"");
+  assert(ard_ide_debug_command(ARD_DEBUG_LOCALS));debug_wait("name=\"total\",value=\"42\"");
+  assert(ard_ide_debug_command(ARD_DEBUG_STACK));debug_wait("stack=[");
+  assert(ard_ide_debug_command(ARD_DEBUG_CONTINUE));debug_wait("reason=\"exited-normally\"");
+  assert(ard_ide_debug_command(ARD_DEBUG_EXIT));until_done();
+  puts("PASS: actual GDB breakpoint, inspect variable, step, stack, continue and exit.");
+ }else puts("SKIP local GDB: debugger unavailable (required by CI)");
  menu("View","Compiler Messages");assert(compiler_view);rad_handle_key(1UL<<16);assert(!compiler_view);
  menu("Tools","Toggle Line Numbers");assert(!ide_config.line_numbers);menu("Tools","Toggle Syntax Colors");assert(!ide_config.syntax_highlight);
- menu("File","New File");menu("File","Open File...");enter_value("test.c");assert(strstr(editor.data,"UPDATED"));
+ menu("File","New File");menu("File","Open File...");click(280,292);assert(ide_browse);
+ size_t fi=0;for(;fi<ide_browser.count;fi++)if(!strcmp(ide_browser.items[fi].name,"test.c"))break;assert(fi<ide_browser.count);ide_browser.first=fi;
+ click(300,236);assert(strstr(rad_input,"test.c"));click(560,474);assert(!ide_browse&&!rad_input_mode&&strstr(editor.data,"UPDATED"));
+ menu("File","Save As...");click(690,292);assert(rad_input_mode==RAD_INPUT_NONE);
+ puts("PASS: shared file browser opened real C source via mouse; dialog Cancel works.");
  menu("Edit","Select All");menu("Edit","Copy");menu("Edit","Cut");assert(!editor.length);menu("Edit","Paste");assert(strstr(editor.data,"UPDATED"));
  menu("File","Discard Changes");assert(!source_dirty());
  menu("Form","New Form");assert(rad_ready);top("Components");item("Standard");item("Button");assert(rad_form.count==1);
+ /* Geometry changes use the same UI dispatch as the real form. */
+ RadComponent *w=&rad_form.components[0];unsigned id=w->id;
+ int initial_x=w->x,initial_y=w->y,initial_w=w->width;
+ MenuRect canvas=rad_preview_bounds();
+ int mx=canvas.x+(w->x+2)*canvas.w/rad_form.width,my=canvas.y+(w->y+2)*canvas.h/rad_form.height;
+ rad_preview_mouse(mx,my,257);assert(rad_dragging);
+ rad_preview_mouse(mx+16,my+16,1);rad_preview_mouse(mx+16,my+16,0);
+ assert(rad_form.components[0].x!=initial_x&&rad_form.components[0].y!=initial_y);
+ menu("Edit","Undo");assert(rad_form.components[0].x==initial_x);
+ menu("Edit","Redo");assert(rad_form.components[0].x!=initial_x);
+ w=&rad_form.components[0];mx=canvas.x+(w->x+w->width)*canvas.w/rad_form.width-2;my=canvas.y+(w->y+w->height)*canvas.h/rad_form.height-2;
+ rad_preview_mouse(mx,my,257);assert(rad_dragging&&design_resize);
+ rad_preview_mouse(mx+16,my+8,1);rad_preview_mouse(mx+16,my+8,0);
+ assert(rad_form.components[0].width>initial_w);
+ menu("Form","Duplicate Component");assert(rad_form.count==2&&rad_form.components[1].id!=id);
+ menu("Edit","Undo");assert(rad_form.count==1);menu("Edit","Redo");assert(rad_form.count==2);
+ top("Form");item("Align Components");item("Right of Form");
+ w=&rad_form.components[rad_selected];assert(w->x+w->width==rad_form.width);
+ menu("Form","Delete Component");assert(rad_form.count==1);menu("Edit","Undo");assert(rad_form.count==2);
+ puts("PASS: drag, resize, align, duplicate, delete and form undo/redo.");
  menu("Form","Save Form As...");enter_value("button.frm");assert(access("button.frm",F_OK)==0);
  menu("Form","Generate Source...");enter_value("button.c");assert(access("button.c",F_OK)==0);
  menu("Form","Close Form");assert(!rad_ready);

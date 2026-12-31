@@ -15,7 +15,7 @@ trap 'rm -rf "$CAT"' EXIT
 python3 "$I/tools/build_wizard_catalog.py" "$CAT" >/dev/null
 mv -f "$CAT/catalog.db" "$CAT/catalog.pack" "$B/ide-assets/library/"
 CFLAGS=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation -DARD_LINUX_IDE -DARDERIUS_SHARED_FILEIO -DAR_HOST_TEST -DARTSQL_HOST -DARTSQL_DYNAMIC -I"$HERE" -I"$HERE/include" -I"$I/src" -I"$S/core")
-CORE=("$I"/src/{editor,config,pascal,menu,sourcefile}.c "$I"/src/components/component.c "$I"/src/rad/{form,document,events}.c "$I"/src/sql/{engine,project}.c "$I"/src/wizard/catalog.c "$S/core/fileio.c" "$HERE/ide_host.c" "$HERE/db_model.c" "$HERE/db_workspace.c")
+CORE=("$I"/src/{editor,config,pascal,menu,sourcefile}.c "$I"/src/components/component.c "$I"/src/rad/{form,document,events,design}.c "$I"/src/sql/{engine,project}.c "$I"/src/wizard/catalog.c "$S/core/fileio.c" "$S/core/filebrowse.c" "$S/core/history.c" "$HERE/ide_host.c" "$HERE/db_model.c" "$HERE/db_workspace.c")
 LUAFLAGS=();LUALIB=();LUA_SRC=()
 if pkg-config --exists lua5.4;then
  read -r -a LUAFLAGS <<< "$(pkg-config --cflags lua5.4)"
@@ -27,10 +27,15 @@ else
  echo "Missing Lua 5.4 development package (liblua5.4-dev on Debian/Ubuntu)." >&2;exit 1
 fi
 if [[ "${1:-}" == --test ]];then
- if [[ "${CI:-}" == true ]];then command -v fpc >/dev/null || { echo "Free Pascal missing";exit 1; };fi
+ if [[ "${CI:-}" == true ]];then command -v fpc >/dev/null || { echo "Free Pascal missing";exit 1; };command -v gdb >/dev/null || { echo "GDB missing";exit 1; };fi
  "$CC" "${CFLAGS[@]}" "${LUAFLAGS[@]}" "$HERE/tests/test_ide_menu.c" "${CORE[@]}" "${LUA_SRC[@]}" "${LUALIB[@]}" -ldl -lm -o "$B/test-ide-menus"
  T=$(mktemp -d "$B/ide-test.XXXXXX")
  (cd "$T" && "$B/test-ide-menus")
+ "$CC" "${CFLAGS[@]}" "$HERE/tests/test_rad_runtime.c" "$HERE/rad_runtime.c" -o "$B/test-rad-runtime"
+ "$CC" "${CFLAGS[@]}" "$HERE/tests/native_rad_fixture.c" "$I"/src/rad/{form,events}.c -o "$B/native-rad-fixture"
+ (cd "$T" && "$B/native-rad-fixture" "$I/library" && grep -Fq "ard_rad_loop(@RadDispatch)" native-rad.pas && "$CC" -std=c11 -Wall -Wextra -I"$HERE" -fsyntax-only native-rad.c)
+ echo "PASS: native Pascal template and compilable C template generation."
+ "$B/test-rad-runtime"
  "$CC" "${CFLAGS[@]}" "$HERE/tests/test_db_model.c" "$HERE/db_model.c" "$HERE/db_workspace.c" "$I/src/sql/engine.c" -ldl -o "$B/test-db-model"
  U=$(mktemp -d "$B/db-test.XXXXXX")
  (cd "$U" && "$B/test-db-model" "$B/ide-assets/library/catalog.db")
@@ -38,4 +43,6 @@ if [[ "${1:-}" == --test ]];then
 fi
 read -r -a XFLAGS <<< "$(pkg-config --cflags x11 cairo cairo-xlib)"
 read -r -a XLIBS <<< "$(pkg-config --libs x11 cairo cairo-xlib)"
+"$CC" -std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation -fPIC -shared -DAR_LINUX_FIXED_SIZE -I"$HERE/include" "${XFLAGS[@]}" "$HERE/rad_runtime.c" "$HERE/x11.c" "$HERE/input.c" "${XLIBS[@]}" -lm -o "$B/ide-assets/libardrad.so"
+
 "$CC" "${CFLAGS[@]}" "${LUAFLAGS[@]}" "${XFLAGS[@]}" -DAR_LINUX_FIXED_SIZE  "$I/src/ide.c" "${CORE[@]}" "${LUA_SRC[@]}" "$HERE/x11.c" "$HERE/input.c" "${LUALIB[@]}" "${XLIBS[@]}" -ldl -lm -o "$B/arderius-ide"

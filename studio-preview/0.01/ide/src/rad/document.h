@@ -13,7 +13,8 @@ typedef enum {
     RAD_PROP_HEIGHT,
     RAD_PROP_KIND,
     RAD_PROP_ID,
-    RAD_PROP_COUNT
+    RAD_PROP_COUNT,
+    RAD_PROP_BACKGROUND, RAD_PROP_ACCENT, RAD_PROP_BUTTON_COLOR, RAD_PROP_TEXT_COLOR
 } RadProperty;
 
 const char *rad_property_text(
