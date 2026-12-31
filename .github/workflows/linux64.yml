@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install X11 and Cairo SDK
-        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libx11-dev libcairo2-dev xvfb xauth fonts-dejavu-core ffmpeg poppler-utils xdotool espeak-ng fp-compiler lua5.4 liblua5.4-dev libsqlite3-dev libgdk-pixbuf-2.0-0 libenchant-2-2 hunspell-en-us
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libx11-dev libcairo2-dev xvfb xauth fonts-dejavu-core ffmpeg poppler-utils xdotool espeak-ng fp-compiler lua5.4 liblua5.4-dev libsqlite3-dev libgdk-pixbuf-2.0-0 libenchant-2-2 hunspell-en-us liblapack3
       - name: Shared engine regression
         run: bash platform/linux64/build.sh --test
       - name: Native Linux64 build and real X11 smoke

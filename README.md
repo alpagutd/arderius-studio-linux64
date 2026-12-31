@@ -47,6 +47,11 @@ Optional Office services (Arch/Velox):
 sudo pacman -S --needed gdk-pixbuf2 enchant hunspell-en_us
 ```
 Debian/Ubuntu: `libgdk-pixbuf-2.0-0 libenchant-2-2 hunspell-en-us`.
+For advanced matrix formulas install optional `lapack` (Arch/Velox) or
+`liblapack3` (Debian/Ubuntu). Daily spreadsheet calculations, statistics,
+small matrices and standard distributions remain in the portable formula
+engine and system libm; only larger matrix operations load LAPACK/BLAS.
+
 With these distribution libraries, DTP imports PNG/JPEG in addition to BMP,
 and Word Processor > Tools checks spelling and applies a selected suggestion
 with undo. Neither service is required for the base build. See the platform

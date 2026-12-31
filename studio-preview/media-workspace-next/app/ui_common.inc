@@ -1,6 +1,6 @@
 /* Application binding for shared directory browser and dropdown geometry. */
 enum{M_NEW=1,M_OPEN,M_SAVE,M_SAVE_AS,M_PDF,M_EXIT,M_UNDO,M_REDO,M_EDIT_TEXT,M_DELETE,
- M_PAGE,M_SHEET,M_TEXT,M_DRAW_TEXT,M_TABLE,M_CHART,M_IMAGE,M_RECT,M_ELLIPSE,M_FRONT,M_BACK,M_LINK,M_PREV,M_NEXT,M_ADD_PAGE,M_WIZARD,M_DEMO,M_IMPORT_SHEET,M_ABOUT,M_WORD_NEW,M_SHEET_NEW,M_DTP_NEW,M_WORD_BOLD,M_WORD_SMALLER,M_WORD_LARGER,M_WORD_ALIGN,M_SELECT_ALL,M_CHART_TOGGLE,M_BIND_CHART,M_EDIT_CELL,M_FIND,M_REPLACE,M_FIND_NEXT,M_WORD_CUT,M_WORD_COPY,M_WORD_PASTE,M_WORD_COLOR,M_WORD_LEFT,M_WORD_CENTER,M_WORD_RIGHT,M_WORD_PORTRAIT,M_WORD_LANDSCAPE,M_WORD_MARGIN_LESS,M_WORD_MARGIN_MORE,M_SHEET_COPY,M_SHEET_PASTE,M_SHEET_CLEAR,M_SHEET_FILL_DOWN,M_SHEET_FILL_RIGHT,M_SHEET_GO,M_SHEET_SUM,M_SHEET_AVG,M_SHEET_MIN,M_SHEET_MAX,M_SHEET_COUNT,M_OPEN_TEXT,M_EXPORT_TEXT,M_OPEN_CSV,M_EXPORT_CSV,M_DATABASE,M_WORD_SPELL,M_WORD_SPELL_REPLACE};
+ M_PAGE,M_SHEET,M_TEXT,M_DRAW_TEXT,M_TABLE,M_CHART,M_IMAGE,M_RECT,M_ELLIPSE,M_FRONT,M_BACK,M_LINK,M_PREV,M_NEXT,M_ADD_PAGE,M_WIZARD,M_DEMO,M_IMPORT_SHEET,M_ABOUT,M_WORD_NEW,M_SHEET_NEW,M_DTP_NEW,M_WORD_BOLD,M_WORD_SMALLER,M_WORD_LARGER,M_WORD_ALIGN,M_SELECT_ALL,M_CHART_TOGGLE,M_BIND_CHART,M_EDIT_CELL,M_FIND,M_REPLACE,M_FIND_NEXT,M_WORD_CUT,M_WORD_COPY,M_WORD_PASTE,M_WORD_COLOR,M_WORD_LEFT,M_WORD_CENTER,M_WORD_RIGHT,M_WORD_PORTRAIT,M_WORD_LANDSCAPE,M_WORD_MARGIN_LESS,M_WORD_MARGIN_MORE,M_SHEET_COPY,M_SHEET_PASTE,M_SHEET_CLEAR,M_SHEET_FILL_DOWN,M_SHEET_FILL_RIGHT,M_SHEET_GO,M_SHEET_SUM,M_SHEET_AVG,M_SHEET_MIN,M_SHEET_MAX,M_SHEET_COUNT,M_OPEN_TEXT,M_EXPORT_TEXT,M_OPEN_CSV,M_EXPORT_CSV,M_DATABASE,M_WORD_SPELL,M_WORD_SPELL_REPLACE,M_SHEET_VAR,M_SHEET_STDEV,M_SHEET_DET};
 #define MI(l,c) {l,c}
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 static const ArMenuItem fm[]={MI("New",M_NEW),MI("Open...",M_OPEN),MI("Save",M_SAVE),MI("Save As...",M_SAVE_AS),MI("Export PDF...",M_PDF),MI("Exit",M_EXIT)};
@@ -28,7 +28,7 @@ static const ArMenuItem sheet_data[]={MI("Bind Chart to Cell",M_BIND_CHART),MI("
 ,MI("Database Palette",M_DATABASE)
 #endif
 };
-static const ArMenuItem sheet_formula[]={MI("SUM",M_SHEET_SUM),MI("AVERAGE",M_SHEET_AVG),MI("MIN",M_SHEET_MIN),MI("MAX",M_SHEET_MAX),MI("COUNT",M_SHEET_COUNT),MI("Edit Formula  F2",M_EDIT_CELL)};
+static const ArMenuItem sheet_formula[]={MI("SUM",M_SHEET_SUM),MI("AVERAGE",M_SHEET_AVG),MI("MIN",M_SHEET_MIN),MI("MAX",M_SHEET_MAX),MI("COUNT",M_SHEET_COUNT),MI("Edit Formula  F2",M_EDIT_CELL),MI("Variance (sample)",M_SHEET_VAR),MI("Std Deviation (sample)",M_SHEET_STDEV),MI("Matrix Determinant",M_SHEET_DET)};
 static const ArMenuItem sheet_tools[]={MI("Load Spreadsheet Demo",M_DEMO)};
 static const ArMenuItem home_file[]={MI("Open Document...",M_OPEN),MI("Load DTP Demo",M_DEMO),MI("Exit",M_EXIT)};
 static const ArMenuGroup groups[]={{"File",fm,COUNT(fm)},{"Edit",em,COUNT(em)},{"View",vm,COUNT(vm)},{"Insert",im,COUNT(im)},{"Object",om,COUNT(om)},{"Page",pm,COUNT(pm)},{"Tools",tm,COUNT(tm)},{"Workspace",wm,COUNT(wm)},{"Help",hm,COUNT(hm)}};
@@ -64,6 +64,7 @@ static void run_menu(int a){inline_edit=0;place_kind=placing=0;if(!commit())retu
  case M_WORD_COLOR:word_style(5);break;case M_WORD_LEFT:case M_WORD_CENTER:case M_WORD_RIGHT:word_style(a-M_WORD_LEFT+10);break;
  case M_WORD_PORTRAIT:case M_WORD_LANDSCAPE:case M_WORD_MARGIN_LESS:case M_WORD_MARGIN_MORE:{ArOfficeLayout l=model.layout;if(a==M_WORD_PORTRAIT||a==M_WORD_LANDSCAPE)l.word_landscape=a==M_WORD_LANDSCAPE;else if(a==M_WORD_MARGIN_LESS)l.word_margin=l.word_margin>25?l.word_margin-10:15;else l.word_margin=l.word_margin<65?l.word_margin+10:75;layout_apply(l);break;}
  case M_SHEET_COPY:case M_SHEET_PASTE:case M_SHEET_CLEAR:case M_SHEET_FILL_DOWN:case M_SHEET_FILL_RIGHT:sheet_cmd(a-M_SHEET_COPY+1);break;case M_SHEET_GO:tool_address[0]=0;pro_open(2);break;
+ case M_SHEET_VAR:sheet_calc("VAR.S");break;case M_SHEET_STDEV:sheet_calc("STDEV.S");break;case M_SHEET_DET:sheet_calc("MDETERM");break;
  case M_SHEET_SUM:case M_SHEET_AVG:case M_SHEET_MIN:case M_SHEET_MAX:case M_SHEET_COUNT:{const char *fn[]={"SUM","AVERAGE","MIN","MAX","COUNT"};sheet_calc(fn[a-M_SHEET_SUM]);break;}
  #ifdef ARD_LINUX_DATABASE
  case M_DATABASE:office_db_toggle();break;

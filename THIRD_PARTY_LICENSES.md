@@ -14,6 +14,7 @@ their source or binaries under the Arderius license.
 | GNU C Library (glibc) | System C runtime on supported distributions | Primarily LGPL-2.1-or-later; package-specific notices apply; [upstream](https://www.gnu.org/software/libc/) |
 | SQLite | System database library used by the IDE/Wizard integration | Upstream core is dedicated to the public domain; distribution packaging and extensions may differ; [upstream](https://www.sqlite.org/copyright.html) |
 | Lua | External Lua test interpreter and optional embedded runtime | MIT; [upstream license and attribution](https://www.lua.org/license.html) |
+| LAPACK and system BLAS | Optional on-demand Linux64 dense matrix factorization/solve | [Reference LAPACK modified BSD](https://www.netlib.org/lapack/); installed BLAS implementation has its own distributor notices |
 | GdkPixbuf | Optional Linux64 PNG/JPEG decoder (loaded at runtime); no GTK widget dependency | See [upstream project](https://gitlab.gnome.org/GNOME/gdk-pixbuf) and exact distributor notices |
 | Enchant 2 and installed spelling providers/dictionaries | Optional on-demand word checking and suggestions | Independent engine, providers and dictionary licenses; see [Enchant](https://abiword.github.io/enchant/) and distributor notices |
 | DejaVu or other system fonts | Font selection/rendering | Individual font licenses; [DejaVu project](https://dejavu-fonts.github.io/License.html) |

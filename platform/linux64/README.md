@@ -280,3 +280,42 @@ KolibriOS's portable paths independent. Prefer one capable library per task
 over multiple overlapping runtimes. Full rich text and print layout still
 require a shared document model and coherent layout/hit-test/export contract;
 do not replace only the drawing call and claim typographic parity.
+
+## Adaptive spreadsheet mathematics
+
+No external engine is loaded for ordinary formulas, single-pass statistics,
+or matrices up to 3x3. The shared sparse sheet and recalculation cache remain
+authoritative, with no external copies of the workbook. For matrices 4x4 or
+larger, Linux64 loads the distribution LP64 `liblapack.so.3` on the first
+valid request. LAPACK delegates to the system BLAS; no solver or BLAS is
+bundled. Install `lapack` (Arch/Velox), `liblapack3` (Debian/Ubuntu).
+Missing optional backend reports #N/A; malformed input, formula errors and
+singular inverse requests are distinct. Temporary matrix and pivot buffers are
+freed; the library remains loaded after first use.
+
+Implemented examples:
+- `=VAR.S(A1:A20)`, `=VAR.P(A1:A20)`, `=STDEV.S(A1:A20)`,
+  `=STDEV.P(A1:A20)` (legacy VAR/VARP/STDEV/STDEVP aliases).
+- `=SUMPRODUCT(A1:A20,B1:B20)` (two equal-shaped ranges),
+  `=CORREL(A1:A20,B1:B20)`, `=PEARSON(A1:A20,B1:B20)`,
+  `=COVARIANCE.S(A1:A20,B1:B20)`, `=COVARIANCE.P(A1:A20,B1:B20)`,
+  `=SLOPE(B1:B20,A1:A20)`, `=INTERCEPT(B1:B20,A1:A20)`,
+  `=RSQ(B1:B20,A1:A20)`, `=FORECAST.LINEAR(25,B1:B20,A1:A20)`.
+  Paired functions walk populated cells only; statistics use online central
+  moments, not an allocated full coordinate grid. Blank/text pairs are
+  skipped; formula errors propagate.
+- `=NORM.DIST(1,0,1,TRUE())`, `=NORM.S.DIST(1,FALSE())`,
+  GAMMA/GAMMALN, ERF/ERFC, inverse and hyperbolic trig via system libm.
+- `=MDETERM(A1:D4)` (complete numeric square range);
+  `=INDEX(MINVERSE(A1:D4),2,1)` returns one inverse element without
+  constructing the full inverse. `INDEX(A1:D4,2,1)` also indexes a range.
+  Full array-return MINVERSE, MMULT and dynamic spill are not implemented.
+- Formula menu: sample variance, sample standard deviation and determinant
+  use the existing selection-to-result workflow.
+
+Regression: `bash platform/linux64/tests/sheet-math.sh` builds both portable
+and Linux64 variants. Tests check sparse ranges, numerical answers, invalid
+and singular matrices, dependency updates, and verify that the real LAPACK
+library is not loaded before heavy calculations. A separate native fault-injection run blocks dlopen for LAPACK and verifies #N/A while ordinary formulas still work. The Office menu command handlers are also exercised with drawing stubs. CI requires LAPACK; local
+missing backend is reported explicitly. The native KolibriOS cross-build
+is not part of this Linux64 revision.

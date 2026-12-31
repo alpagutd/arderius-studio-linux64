@@ -6,7 +6,7 @@
 #define SHEET_COLS 16384u
 /* Coordinates are zero-based. Only populated cells allocate memory. */
 typedef enum { SV_BLANK, SV_NUMBER, SV_TEXT, SV_ERROR } SvType;
-typedef enum { SE_NONE, SE_PARSE, SE_REF, SE_DIV0, SE_VALUE, SE_NUM, SE_CYCLE, SE_DEPTH, SE_NAME } SvError;
+typedef enum { SE_NONE, SE_PARSE, SE_REF, SE_DIV0, SE_VALUE, SE_NUM, SE_CYCLE, SE_DEPTH, SE_NAME, SE_NA } SvError;
 typedef struct { SvType type; SvError error; double number; } Sv;
 typedef struct { uint32_t row, col; char *input; Sv cache; unsigned char state; } SheetCell;
 typedef struct { SheetCell *cells; size_t count, capacity; int cached; } Sheet;
