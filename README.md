@@ -12,8 +12,7 @@ code contributions are very welcome.
 - **Office:** word processing, spreadsheets, DTP pages, tables, simple charts,
   vector/raster objects, document history, find/replace, PDF and text/CSV export.
 - **Media Workspace:** Audio/DAW, MIDI arrangement and Piano Roll, Video Maker
-  and Media Kit share one editor and editable project. Offline WAV/AVI
-  rendering, basic frame filters and media analysis.
+  and Media Kit share one editor and editable project. Offline WAV/AVI rendering through system FFmpeg on Linux64, basic frame filters and media analysis.
 - **IDE:** editor, Pascal/C/Lua RAD and Wizard/SQL core source and acceptance
   fixtures. Native Linux64 IDE menu preview connects the existing editor, RAD, project, Wizard and GCC/Free Pascal/Lua workflows. Not all planned features are available.
 - **Media CLI:** inspection, scanning, trimming and basic conversion/render.
@@ -32,14 +31,14 @@ On Debian/Ubuntu:
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential pkg-config libx11-dev libcairo2-dev fonts-dejavu-core liblua5.4-dev fp-compiler python3
+sudo apt-get install build-essential pkg-config libx11-dev libcairo2-dev fonts-dejavu-core liblua5.4-dev fp-compiler python3 ffmpeg
 bash platform/linux64/build.sh
 ```
 
 On Arch/Velox:
 
 ```sh
-sudo pacman -S --needed gcc make pkgconf libx11 cairo ttf-dejavu lua fpc python
+sudo pacman -S --needed gcc make pkgconf libx11 cairo ttf-dejavu lua fpc python ffmpeg
 bash platform/linux64/build.sh
 ```
 

@@ -7,10 +7,12 @@
 static uint32_t le32(const unsigned char *p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static unsigned le16(const unsigned char *p){return p[0]|(unsigned)p[1]<<8;}
 static int readn(ArFile *f,void *p,size_t n){return ar_fread(p,1,n,f)==n;}
+#ifndef AR_LINUX_FFMPEG
 static int writeb(ArFile *f,const void *p,size_t n){return ar_fwrite(p,1,n,f)==n;}
 static int w32(ArFile *f,uint32_t x){unsigned char b[4]={x,x>>8,x>>16,x>>24};return writeb(f,b,4);}
 static int w16(ArFile *f,unsigned x){unsigned char b[2]={x,x>>8};return writeb(f,b,2);}
 static int tag(ArFile *f,const char *s){return writeb(f,s,4);}
+#endif
 static int seekpos(ArFile *f,uint64_t p){return p<=LONG_MAX&&ar_fseek(f,(long)p,SEEK_SET)==0;}
 static int filesize(ArFile *f,uint64_t *size){if(ar_fseek(f,0,SEEK_END))return 0;long v=ar_ftell(f);if(v<0||ar_fseek(f,0,SEEK_SET))return 0;*size=(uint64_t)v;return 1;}
 int ar_source_open(ArSource *s,unsigned kind,const char *path){
@@ -47,6 +49,12 @@ int ar_mix(ArMedia *m,uint64_t at,unsigned n,int16_t *out){
 }
 int ar_frame(ArMedia *m,uint64_t at,unsigned char *bgr){if(!m->timeline)return 0;size_t best=SIZE_MAX;for(size_t i=0;i<m->count;i++){const ArClip *c=m->timeline->clips+i;if(c->kind==AR_VIDEO&&ar_audible(m->timeline,c->track)&&at>=c->start&&at-c->start<c->len&&(best==SIZE_MAX||c->track>=m->timeline->clips[best].track))best=i;}if(best==SIZE_MAX){memset(bgr,0,AR_VBYTES);return 1;}const ArClip *c=m->timeline->clips+best;return ar_source_video(m->sources+best,c->in+at-c->start,bgr);}
 int ar_frame_filtered(ArMedia *m,uint64_t at,unsigned char *bgr,const ArFrameFx *fx){return ar_fx_valid(fx)&&ar_frame(m,at,bgr)&&ar_fx_apply(fx,bgr,AR_VW,AR_VH,AR_VBYTES);}
+#ifdef AR_LINUX_FFMPEG
+/* Implemented by the Linux platform backend, not the common timeline. */
+int ar_linux_ffmpeg_export(ArMedia *,const char *,int,const ArFrameFx *);
+int ar_export_wav(ArMedia *m,const char *path){return ar_linux_ffmpeg_export(m,path,0,NULL);}
+int ar_export_avi_filtered(ArMedia *m,const char *path,const ArFrameFx *fx){return ar_linux_ffmpeg_export(m,path,1,fx);}
+#else
 static int audio_bytes(ArFile *f,const int16_t *p,unsigned n){unsigned char b[AR_BLOCK*4];for(unsigned i=0;i<n*2;i++){unsigned v=(uint16_t)p[i];b[i*2]=v;b[i*2+1]=v>>8;}return writeb(f,b,n*4);}
 static int stream_audio(ArMedia *m,ArFile *f,uint64_t at,uint64_t n){int16_t p[AR_BLOCK*2];while(n){unsigned k=n>AR_BLOCK?AR_BLOCK:(unsigned)n;if(!ar_mix(m,at,k,p)||!audio_bytes(f,p,k))return 0;at+=k;n-=k;}return 1;}
 static ArFile *newout(const char *path){return ar_stage_open(path,0);}
@@ -70,5 +78,7 @@ int ar_export_avi_filtered(ArMedia *m,const char *path,const ArFrameFx *fx){
  ok=ok&&tag(f,"idx1")&&w32(f,k*32);for(uint32_t i=0;ok&&i<k;i++){uint32_t pos=4+i*CHUNK;ok=tag(f,"00db")&&w32(f,16)&&w32(f,pos)&&w32(f,AR_VBYTES)&&tag(f,"01wb")&&w32(f,16)&&w32(f,pos+8+AR_VBYTES)&&w32(f,ABYTES);}
  free(buf);return finish(f,path,ok);
 }
+
+#endif
 
 int ar_export_avi(ArMedia *m,const char *path){return ar_export_avi_filtered(m,path,NULL);}

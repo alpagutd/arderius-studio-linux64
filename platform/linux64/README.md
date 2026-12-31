@@ -11,12 +11,12 @@ repository revision. No duplicated Office or media engine source is maintained.
 Install the development dependencies using the distribution package manager:
 
 ```sh
-sudo pacman -S --needed gcc make pkgconf libx11 cairo ttf-dejavu lua fpc python
+sudo pacman -S --needed gcc make pkgconf libx11 cairo ttf-dejavu lua fpc python ffmpeg
 bash platform/linux64/build.sh
 ```
 
 Debian/Ubuntu dependencies: build-essential, pkg-config, libx11-dev,
-libcairo2-dev, fonts-dejavu-core, liblua5.4-dev, fp-compiler, python3. For real display tests also install Xvfb/xauth.
+libcairo2-dev, fonts-dejavu-core, liblua5.4-dev, fp-compiler, python3, ffmpeg. For real display tests also install Xvfb/xauth.
 The build creates `build/linux64/arderius-office`,
 `build/linux64/arderius-media` `build/linux64/ardmedia` and `build/linux64/arderius-ide` (native ELF64).
 Run from the folder containing your documents so the shared picker starts there:
@@ -61,8 +61,7 @@ Electron nor an emulator participates in Linux runtime.
   FreeType/fontconfig are used through the usual Linux Cairo font backend;
   a complete Unicode/HarfBuzz/IME text pipeline is not yet implemented.
 - IDE uses the same X11/Cairo window and native input bridge, with its existing editor, RAD, project, menu and Wizard model; direct 32-bit clipboard and process syscalls are replaced by a Linux adapter. Clipboard is IDE-local in this preview.
-- ALSA realtime sound, MIDI ports, per-clip Lua/frame-server and dynamic media
-  format features are later stages. Existing media preview remains silent.
+- Linux64 exports WAV and AVI via installed FFmpeg; shared timeline still supplies the edited PCM and frames. Standard compressed media import, realtime ALSA sound, MIDI ports and per-clip Lua/frame-server remain later stages. Existing media preview remains silent.
 - A production Linux FileIO backend still needs durable writes, atomic
   no-replace rename and wider path/file support. Retain backup safeguards.
 - No memory or speed claims until measured on the native build.
@@ -125,3 +124,41 @@ execution, form save/generation, SQL project reopen and Wizard. CI requires
 Free Pascal and embedded Lua tests as well, and runs real X11 Open/Run
 receipts from both languages. Locally absent optional toolchains are reported
 as skipped, never counted as passing.
+
+
+## System media and CPU policy
+
+Linux64 uses the distribution's FFmpeg for codec/container work. The first
+integration replaces the native GUI/CLI timeline WAV and AVI writers with
+FFmpeg, retaining the same format and existing timeline semantics. No FFmpeg
+code or binaries are bundled. Export stages raw PCM and (when video is
+requested) BGR frames in a private directory on the target filesystem, then
+runs FFmpeg without a shell. A successful, nonempty output is published
+without replacing existing files. Staging uses disk rather than whole-project
+RAM; the present implementation is synchronous and needs temporary free space.
+The shared acceptance test decodes the resulting AVI and checks its frames and
+PCM against the originals:
+
+```sh
+bash platform/linux64/tests/media-ffmpeg.sh
+```
+
+Next integration: FFmpeg demux/decode, resampling, frame seeking and standard
+formats; system ALSA PCM/Sequencer (or distribution audio routing) for
+realtime audio and MIDI device I/O; optional system FluidSynth + user/system
+SoundFont for MIDI instruments. Preserve the existing editable notes, clips,
+undo, effects graph and project model. Do not implement a competing codec,
+device driver, MIDI sequencer service or synthesizer for Linux. Keep portable
+Kolibri code as the fallback for that target; MIDI audio and device connectivity
+are not implemented by this export change.
+
+**CPU policy.** Linux64 baseline is x86-64/SSE2, not host-specific
+`-march=native`; allow the installed FFmpeg and other system libraries to
+dispatch SIMD kernels at runtime (SSSE3, SSE4, AVX, AVX2, FMA and newer where
+available). New shared numeric kernels should initially use ordinary float/
+double operations and compiler optimization. Optional ISA-specific kernels must
+be guarded by runtime feature detection, tested against baseline results, and
+benchmarked before enabling. Never require AVX2/AVX-512 globally. For a future
+32-bit Kolibri build, retain Pentium II/x87 as the minimum target; SSE is not a
+Pentium II requirement. Do not apply 32-bit compiler flags to Linux64.
+No speedup is claimed until measured.
