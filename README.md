@@ -58,7 +58,9 @@ with undo. The optional shared Pango/Cairo typography service supplies proportio
 Word/DTP rich text with mixed font families and sizes, measured caret/selection,
 paragraph alignment/indent/spacing, linked story flow, spreadsheet cell rendering
 and Unicode vector PDF. Word and DTP story editing share the same formatting
-model and undo history. Rich ARDPG06 files require this revision or newer. Missing optional packages leave
+model and undo history. Font > Find Font searches installed font families, and Import Font File / Folder
+adds user font libraries without root. ARDPG07 preserves custom font names;
+ARDPG06 and earlier document versions remain readable. Missing optional packages leave
 basic rendering and editing available. See the platform notes for limitations.
 
 Run `build/linux64/arderius-office` or `build/linux64/arderius-media`

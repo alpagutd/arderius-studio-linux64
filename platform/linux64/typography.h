@@ -16,8 +16,19 @@ typedef struct ArTypeLayout {
  ArRich rich;size_t offset;double point_scale;
  ArTextStyle style;
  int width, height, gap;
+ unsigned long font_generation;
 } ArTypeLayout;
 int ar_type_available(void);
+/* Font catalog snapshots own only names, not font faces or glyph data. */
+typedef struct {char **names;size_t count;} ArFontList;
+int ar_font_list(ArFontList *);
+void ar_font_list_free(ArFontList *);
+int ar_font_match(const char *family,const char *query);
+int ar_font_library_available(void);
+char *ar_font_library_path(void); /* caller frees; per-user, no root */
+int ar_font_library_refresh(void);
+int ar_font_import(const char *path);
+int ar_font_import_folder(const char *path,size_t *added,size_t *skipped);
 int ar_type_build(ArTypeLayout *,const char *,int width,ArTextStyle,int gap);
 int ar_type_build_rich(ArTypeLayout *,const char *,size_t offset,int width,ArTextStyle,int gap,const ArRich *,double point_scale);
 int ar_type_line_height(const ArTypeLayout *,size_t);

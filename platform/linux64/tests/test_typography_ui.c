@@ -26,8 +26,14 @@ int main(void){
   word_clip_action(2);word_move(strlen(f->text),0);word_clip_action(3);assert(ar_rich_at(&f->rich,strlen(f->text)-1).italic);
   word_undo(0);assert(!strcmp(f->text,"WWW iii Caf\xc3\xa9"));
   strcpy(tool_find,"WWW");strcpy(tool_replace,"Heading");word_cursor=0;word_selecting=0;pro_word_action(3);assert(!strncmp(f->text,"Heading",7)&&ar_rich_at(&f->rich,6).italic);word_undo(0);
+  word_anchor=0;word_cursor=3;word_selecting=1;run_menu(M_WORD_FONT_FIND);assert(tool_dialog==3&&font_count);
+  font_key((unsigned long)'s'<<8);for(size_t i=0;i<font_count;i++)assert(ar_font_match(font_catalog.names[font_hits[i]],"s"));
+  font_key(60UL<<16);assert(font_count==font_catalog.count);font_scroll(1,font_count);assert(font_selected==font_count-1);
+  char *chosen=malloc(strlen(font_choice())+1);assert(chosen);strcpy(chosen,font_choice());font_key(28UL<<16);assert(!tool_dialog&&!strcmp(ar_rich_font_name(&f->rich,ar_rich_at(&f->rich,0).font),chosen));free(chosen);
+  word_clip_action(2);word_move(strlen(f->text),0);word_clip_action(3);assert(!strcmp(ar_rich_font_name(&f->rich,ar_rich_at(&f->rich,0).font),ar_rich_font_name(&f->rich,ar_rich_at(&f->rich,strlen(f->text)-1).font)));
+  word_reset();barrier();assert(page_new(&model,AR_MODE_WORD));f=page_word(&model);word_apply_font("Arbitrary Empty Font");assert(word_replace(0,0,"abc",3));assert(!strcmp(ar_rich_font_name(&f->rich,ar_rich_at(&f->rich,0).font),"Arbitrary Empty Font"));
   word_reset();barrier();assert(page_new(&model,AR_MODE_DTP));Frame *frame=page_add(&model,0,F_TEXT,(ArRect){10,10,300,180});assert(frame);selected=frame->id;assert(page_set_text(&model,selected,"Linked story"));page_mode=1;mode_refresh();edit_text();assert(story_edit_id==selected&&word_target()==frame);
   word_anchor=0;word_cursor=6;word_selecting=1;run_menu(M_WORD_UNDER);assert(ar_rich_at(&frame->rich,0).under&&!ar_rich_at(&frame->rich,6).mask);word_key(1UL<<16);assert(!story_edit_id&&model.mode==AR_MODE_DTP);
  }
- word_reset();barrier();page_free(&model);puts("PASS: Word workspace proportional layout, zoom, UTF-8 deletion and undo, mouse hit selection; portable fallback");return 0;
+ word_reset();word_clip_free();ui_cleanup();barrier();page_free(&model);puts("PASS: Word workspace proportional layout, zoom, UTF-8 deletion and undo, mouse hit selection; portable fallback");return 0;
 }

@@ -45,3 +45,21 @@ if [[ -f "$TMP/rich.pdf" ]];then
     grep -F 'Second page continuation.' "$TMP/rich-dtp.txt"
     pdfinfo "$TMP/rich-dtp.pdf" | grep -E '^Pages: +2$'
 fi
+
+# Copy only local installed test font files into a temporary, isolated user library.
+fixture=$(fc-list --format '%{file}\n' | grep -Ei '\.(ttf|otf)$' | sort -u | sed -n '1p')
+test -n "$fixture"
+mkdir -p "$TMP/font-src" "$TMP/font-extras" "$TMP/font-user" "$TMP/font-off" "$TMP/font-none"
+ext="${fixture##*.}"
+cp "$fixture" "$TMP/import.$ext"
+cp "$fixture" "$TMP/font-src/second.$ext"
+cp "$fixture" "$TMP/font-extras/extra.$ext"
+printf 'not a font\n' > "$TMP/font-src/bad.ttf"
+"${CC:-gcc}" "${FLAGS[@]}" "$HERE/tests/test_font_library.c" "${COMMON[@]}" -ldl -lm -o "$TMP/test-fonts"
+XDG_DATA_HOME="$TMP/font-user" ARDERIUS_FONT_DIR="$TMP/font-extras" "$TMP/test-fonts" "$TMP" "$TMP/import.$ext" "$TMP/font-src"
+XDG_DATA_HOME="$TMP/font-off" ARDERIUS_DISABLE_FONT_LIBRARY=1 "$TMP/test-fonts" "$TMP/font-off" "$TMP/import.$ext" "$TMP/font-src"
+ARDERIUS_DISABLE_TYPOGRAPHY=1 "$TMP/test-fonts" "$TMP/font-none" "$TMP/import.$ext" "$TMP/font-src"
+if [[ -f "$TMP/named.pdf" ]];then
+ pdftotext "$TMP/named.pdf" "$TMP/named.txt"
+ grep -F 'Example typeface' "$TMP/named.txt"
+fi

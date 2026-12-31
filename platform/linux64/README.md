@@ -360,22 +360,41 @@ leave the existing fixed-cell renderer and portable PDF writer available;
   images. Staged file publishing uses the existing no-overwrite FileIO
   service. Export failure does not silently switch to another backend.
 - Default font family is Sans; `ARDERIUS_TEXT_FONT` still selects the
-  unstyled default. The Font menu stores six generic/common system family
-  choices and heading/body presets; missing fonts fall back through Pango.
+  unstyled default. The Font menu includes six quick presets plus a searchable system font
+  catalog. Font names are stored in the document; missing fonts fall back through Pango.
   Point sizes range from 4 to 144. Character and paragraph overrides are
   sparse UTF-8 byte ranges, adjacent identical ranges are merged, and
   actual line heights drive screen geometry, print pagination and linked
   DTP frames. Internal rich clipboard retains explicit character runs;
   replace-all and undo restore formatting. No new required runtime.
-- Native files with formatting use ARDPG06 (v2–v5 remain readable and
-  documents without formatting runs are still written as v5). Older
-  releases cannot open v6. Missing Pango leaves text editable with style
+- Native files with custom family names use ARDPG07; preset-only rich
+  documents remain ARDPG06, and unformatted documents remain ARDPG05.
+  v2–v6 remain readable; older releases cannot open v7. Missing Pango leaves text editable with style
   data retained; rich PDF export is refused rather than flattening it.
   DTP inline editing remains basic; F2 is the shared rich story editor.
-  New empty stories support legacy base styles; additional run formats
-  are applied after text is entered. Arbitrary installed-font selection,
-  named/custom styles, full grapheme navigation, editable physical page
+  Select a font in an empty story to apply it to the next insertion.
+  Other advanced run formats are applied after text is entered.
+  Named/custom styles, full grapheme navigation, editable physical page
   view, headers, footnotes and RTF/ODT/DOCX are still pending.
+
+### Font libraries (Word and DTP story editor)
+
+- **Font > Find Font...** enumerates installed Pango font families on demand.
+  Type a name or substring to filter, preview a family, and Apply to selected
+  text (or the current paragraph). No fixed catalog-size limit.
+- **Font > Import Font File...** and **Import Font Folder...** copy readable
+  TTF, OTF, TTC and OTC files into the user's Arderius font library
+  (`$XDG_DATA_HOME/arderius/fonts`, normally `~/.local/share/arderius/fonts`).
+  Folder import adds supported files at that directory level; existing names
+  are not overwritten and invalid files are skipped. No root access is needed.
+- **Refresh Font Library** refreshes the private application Fontconfig map,
+  without changing system font settings. For externally managed font
+  collections set `ARDERIUS_FONT_DIR` to colon-separated absolute folder
+  paths; Fontconfig discovers their fonts without copying files.
+- Import/refresh requires optional Fontconfig and Pango FT2 runtimes.
+  Basic font selection remains available with Pango/Cairo alone; missing
+  typography retains the document's font names. Font binaries are not bundled
+  or embedded in native documents. PDF export uses the system font backend.
 
 Tests: `bash platform/linux64/tests/typography.sh`. Actual runtime Pango
 shaping, proportional metrics, selection/hit-testing, linked stories,

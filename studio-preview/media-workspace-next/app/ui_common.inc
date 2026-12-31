@@ -1,6 +1,6 @@
 /* Application binding for shared directory browser and dropdown geometry. */
 enum{M_NEW=1,M_OPEN,M_SAVE,M_SAVE_AS,M_PDF,M_EXIT,M_UNDO,M_REDO,M_EDIT_TEXT,M_DELETE,
- M_PAGE,M_SHEET,M_TEXT,M_DRAW_TEXT,M_TABLE,M_CHART,M_IMAGE,M_RECT,M_ELLIPSE,M_FRONT,M_BACK,M_LINK,M_PREV,M_NEXT,M_ADD_PAGE,M_WIZARD,M_DEMO,M_IMPORT_SHEET,M_ABOUT,M_WORD_NEW,M_SHEET_NEW,M_DTP_NEW,M_WORD_BOLD,M_WORD_SMALLER,M_WORD_LARGER,M_WORD_ALIGN,M_SELECT_ALL,M_CHART_TOGGLE,M_BIND_CHART,M_EDIT_CELL,M_FIND,M_REPLACE,M_FIND_NEXT,M_WORD_CUT,M_WORD_COPY,M_WORD_PASTE,M_WORD_COLOR,M_WORD_LEFT,M_WORD_CENTER,M_WORD_RIGHT,M_WORD_PORTRAIT,M_WORD_LANDSCAPE,M_WORD_MARGIN_LESS,M_WORD_MARGIN_MORE,M_SHEET_COPY,M_SHEET_PASTE,M_SHEET_CLEAR,M_SHEET_FILL_DOWN,M_SHEET_FILL_RIGHT,M_SHEET_GO,M_SHEET_SUM,M_SHEET_AVG,M_SHEET_MIN,M_SHEET_MAX,M_SHEET_COUNT,M_OPEN_TEXT,M_EXPORT_TEXT,M_OPEN_CSV,M_EXPORT_CSV,M_DATABASE,M_WORD_SPELL,M_WORD_SPELL_REPLACE,M_SHEET_VAR,M_SHEET_STDEV,M_SHEET_DET,M_WORD_ITALIC,M_WORD_UNDER,M_WORD_JUSTIFY,M_WORD_FONT0,M_WORD_FONT1,M_WORD_FONT2,M_WORD_FONT3,M_WORD_FONT4,M_WORD_FONT5,M_WORD_CLEAR,M_WORD_INDENT_LESS,M_WORD_INDENT_MORE,M_WORD_SPACE_LESS,M_WORD_SPACE_MORE,M_WORD_AFTER_LESS,M_WORD_AFTER_MORE,M_WORD_HEADING,M_WORD_BODY,M_WORD_PARA_CLEAR,M_STORY_BACK};
+ M_PAGE,M_SHEET,M_TEXT,M_DRAW_TEXT,M_TABLE,M_CHART,M_IMAGE,M_RECT,M_ELLIPSE,M_FRONT,M_BACK,M_LINK,M_PREV,M_NEXT,M_ADD_PAGE,M_WIZARD,M_DEMO,M_IMPORT_SHEET,M_ABOUT,M_WORD_NEW,M_SHEET_NEW,M_DTP_NEW,M_WORD_BOLD,M_WORD_SMALLER,M_WORD_LARGER,M_WORD_ALIGN,M_SELECT_ALL,M_CHART_TOGGLE,M_BIND_CHART,M_EDIT_CELL,M_FIND,M_REPLACE,M_FIND_NEXT,M_WORD_CUT,M_WORD_COPY,M_WORD_PASTE,M_WORD_COLOR,M_WORD_LEFT,M_WORD_CENTER,M_WORD_RIGHT,M_WORD_PORTRAIT,M_WORD_LANDSCAPE,M_WORD_MARGIN_LESS,M_WORD_MARGIN_MORE,M_SHEET_COPY,M_SHEET_PASTE,M_SHEET_CLEAR,M_SHEET_FILL_DOWN,M_SHEET_FILL_RIGHT,M_SHEET_GO,M_SHEET_SUM,M_SHEET_AVG,M_SHEET_MIN,M_SHEET_MAX,M_SHEET_COUNT,M_OPEN_TEXT,M_EXPORT_TEXT,M_OPEN_CSV,M_EXPORT_CSV,M_DATABASE,M_WORD_SPELL,M_WORD_SPELL_REPLACE,M_SHEET_VAR,M_SHEET_STDEV,M_SHEET_DET,M_WORD_ITALIC,M_WORD_UNDER,M_WORD_JUSTIFY,M_WORD_FONT0,M_WORD_FONT1,M_WORD_FONT2,M_WORD_FONT3,M_WORD_FONT4,M_WORD_FONT5,M_WORD_CLEAR,M_WORD_INDENT_LESS,M_WORD_INDENT_MORE,M_WORD_SPACE_LESS,M_WORD_SPACE_MORE,M_WORD_AFTER_LESS,M_WORD_AFTER_MORE,M_WORD_HEADING,M_WORD_BODY,M_WORD_PARA_CLEAR,M_STORY_BACK,M_WORD_FONT_FIND,M_WORD_FONT_IMPORT,M_WORD_FONT_FOLDER,M_WORD_FONT_REFRESH};
 #define MI(l,c) {l,c}
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 static const ArMenuItem fm[]={MI("New",M_NEW),MI("Open...",M_OPEN),MI("Save",M_SAVE),MI("Save As...",M_SAVE_AS),MI("Export PDF...",M_PDF),MI("Exit",M_EXIT)};
@@ -16,7 +16,11 @@ static const ArMenuItem word_file[]={MI("New",M_NEW),MI("Open...",M_OPEN),MI("Sa
 static const ArMenuItem sheet_file[]={MI("New",M_NEW),MI("Open...",M_OPEN),MI("Save",M_SAVE),MI("Save As...",M_SAVE_AS),MI("Export PDF...",M_PDF),MI("Import CSV...",M_OPEN_CSV),MI("Export CSV (values)...",M_EXPORT_CSV),MI("Exit",M_EXIT)};
 static const ArMenuItem word_edit[]={MI("Undo  F7",M_UNDO),MI("Redo  F8",M_REDO),MI("Select All  Ctrl+A",M_SELECT_ALL),MI("Cut  Ctrl+X",M_WORD_CUT),MI("Copy  Ctrl+C",M_WORD_COPY),MI("Paste  Ctrl+V",M_WORD_PASTE),MI("Find...  Ctrl+F",M_FIND),MI("Find Next  F3",M_FIND_NEXT),MI("Replace...  Ctrl+H",M_REPLACE)};
 static const ArMenuItem word_format[]={MI("Bold  Ctrl+B",M_WORD_BOLD),MI("Smaller text",M_WORD_SMALLER),MI("Larger text",M_WORD_LARGER),MI("Italic  Ctrl+I",M_WORD_ITALIC),MI("Underline  Ctrl+U",M_WORD_UNDER),MI("Align Left  Ctrl+L",M_WORD_LEFT),MI("Align Center  Ctrl+E",M_WORD_CENTER),MI("Align Right  Ctrl+R",M_WORD_RIGHT),MI("Justify",M_WORD_JUSTIFY),MI("Text Color",M_WORD_COLOR),MI("Clear Character Format",M_WORD_CLEAR)};
-static const ArMenuItem word_fonts[]={MI("Sans",M_WORD_FONT0),MI("Serif",M_WORD_FONT1),MI("Monospace",M_WORD_FONT2),MI("DejaVu Sans",M_WORD_FONT3),MI("DejaVu Serif",M_WORD_FONT4),MI("Liberation Sans",M_WORD_FONT5),MI("Heading 22 pt",M_WORD_HEADING),MI("Body 12 pt",M_WORD_BODY)};
+static const ArMenuItem word_fonts[]={
+#ifdef ARD_LINUX_TYPOGRAPHY
+MI("Find Font...",M_WORD_FONT_FIND),MI("Import Font File...",M_WORD_FONT_IMPORT),MI("Import Font Folder...",M_WORD_FONT_FOLDER),MI("Refresh Font Library",M_WORD_FONT_REFRESH),
+#endif
+MI("Sans",M_WORD_FONT0),MI("Serif",M_WORD_FONT1),MI("Monospace",M_WORD_FONT2),MI("DejaVu Sans",M_WORD_FONT3),MI("DejaVu Serif",M_WORD_FONT4),MI("Liberation Sans",M_WORD_FONT5),MI("Heading 22 pt",M_WORD_HEADING),MI("Body 12 pt",M_WORD_BODY)};
 static const ArMenuItem word_para[]={MI("Decrease First-line Indent",M_WORD_INDENT_LESS),MI("Increase First-line Indent",M_WORD_INDENT_MORE),MI("Decrease Line Spacing",M_WORD_SPACE_LESS),MI("Increase Line Spacing",M_WORD_SPACE_MORE),MI("Decrease Paragraph Gap",M_WORD_AFTER_LESS),MI("Increase Paragraph Gap",M_WORD_AFTER_MORE),MI("Clear Paragraph Format",M_WORD_PARA_CLEAR)};
 static const ArMenuItem story_file[]={MI("Back to Page Layout  Esc",M_STORY_BACK),MI("Save",M_SAVE),MI("Save As...",M_SAVE_AS),MI("Export PDF...",M_PDF)};
 static const ArMenuItem word_layout_menu[]={MI("Portrait",M_WORD_PORTRAIT),MI("Landscape",M_WORD_LANDSCAPE),MI("Narrower Margins",M_WORD_MARGIN_LESS),MI("Wider Margins",M_WORD_MARGIN_MORE),MI("Export PDF...",M_PDF)};
@@ -56,8 +60,16 @@ static void mode_refresh(void){
 static char file_name[AR_FILE_PATH],overwrite_path[AR_FILE_PATH];
 static char picker_note[160];
 static void ui_initialize(void){ar_file_init(&browser);ar_menu_init(&menu,groups,COUNT(groups));ar_file_home(home_path,sizeof home_path,"studio.kex");}
-static void ui_cleanup(void){ar_file_free(&browser);}
-static int enabled(int a){Frame *f=page_find(&model,selected);switch(a){case M_WORD_ITALIC:case M_WORD_UNDER:case M_WORD_JUSTIFY:case M_WORD_FONT0:case M_WORD_FONT1:case M_WORD_FONT2:case M_WORD_FONT3:case M_WORD_FONT4:case M_WORD_FONT5:case M_WORD_CLEAR:case M_WORD_INDENT_LESS:case M_WORD_INDENT_MORE:case M_WORD_SPACE_LESS:case M_WORD_SPACE_MORE:case M_WORD_AFTER_LESS:case M_WORD_AFTER_MORE:case M_WORD_HEADING:case M_WORD_BODY:case M_WORD_PARA_CLEAR:
+static void ui_cleanup(void){ar_file_free(&browser);
+#ifdef ARD_LINUX_TYPOGRAPHY
+font_picker_close();
+#endif
+}
+static int enabled(int a){Frame *f=page_find(&model,selected);switch(a){
+#ifdef ARD_LINUX_TYPOGRAPHY
+ case M_WORD_FONT_FIND:return ar_type_available();case M_WORD_FONT_IMPORT:case M_WORD_FONT_FOLDER:case M_WORD_FONT_REFRESH:return ar_font_library_available();
+#endif
+case M_WORD_ITALIC:case M_WORD_UNDER:case M_WORD_JUSTIFY:case M_WORD_FONT0:case M_WORD_FONT1:case M_WORD_FONT2:case M_WORD_FONT3:case M_WORD_FONT4:case M_WORD_FONT5:case M_WORD_CLEAR:case M_WORD_INDENT_LESS:case M_WORD_INDENT_MORE:case M_WORD_SPACE_LESS:case M_WORD_SPACE_MORE:case M_WORD_AFTER_LESS:case M_WORD_AFTER_MORE:case M_WORD_HEADING:case M_WORD_BODY:case M_WORD_PARA_CLEAR:
 #ifdef ARD_LINUX_TYPOGRAPHY
  return ar_type_available();
 #else
@@ -70,6 +82,9 @@ static void run_menu(int a){inline_edit=0;place_kind=placing=0;if(!commit())retu
  case M_WORD_NEW:action(22);break;case M_SHEET_NEW:action(23);break;case M_DTP_NEW:action(21);break;
  case M_STORY_BACK:story_edit_end();break;
  case M_WORD_ITALIC:word_style(6);break;case M_WORD_UNDER:word_style(7);break;case M_WORD_JUSTIFY:word_style(13);break;
+ #ifdef ARD_LINUX_TYPOGRAPHY
+ case M_WORD_FONT_FIND:font_picker_open();break;case M_WORD_FONT_IMPORT:picker_open(10);break;case M_WORD_FONT_FOLDER:picker_open(11);break;case M_WORD_FONT_REFRESH:font_refresh_ui();break;
+ #endif
  case M_WORD_FONT0:case M_WORD_FONT1:case M_WORD_FONT2:case M_WORD_FONT3:case M_WORD_FONT4:case M_WORD_FONT5:word_style(a-M_WORD_FONT0+20);break;
  case M_WORD_CLEAR:word_style(26);break;case M_WORD_INDENT_LESS:case M_WORD_INDENT_MORE:case M_WORD_SPACE_LESS:case M_WORD_SPACE_MORE:case M_WORD_AFTER_LESS:case M_WORD_AFTER_MORE:word_style(a-M_WORD_INDENT_LESS+30);break;
  case M_WORD_HEADING:case M_WORD_BODY:case M_WORD_PARA_CLEAR:word_style(a-M_WORD_HEADING+36);break;
@@ -97,7 +112,7 @@ static void run_menu(int a){inline_edit=0;place_kind=placing=0;if(!commit())retu
  }}
 static void menu_draw(void){for(size_t i=0;i<menu.count;i++){ArRect r=ar_menu_head(&menu,i);rect(r.x,r.y,r.w,r.h,menu.open==(int)i?ACCENT:HEADER);label(r.x+10,r.y+2,menu.open==(int)i?PAPER:INK,menu.groups[i].label);}if(menu.open<0)return;ArRect p=ar_menu_panel(&menu,win_w);rect(p.x-1,p.y-1,p.w+2,p.h+2,INK);rect(p.x,p.y,p.w,p.h,PAPER);const ArMenuGroup *g=menu.groups+menu.open;for(size_t i=0;i<g->count;i++){ArRect r=ar_menu_row(&menu,win_w,i);int on=enabled(g->items[i].command);if(menu.hover==(int)i&&on)rect(r.x,r.y,r.w,r.h,SELECT);const char *item=g->items[i].label,*shortcut=strstr(item,"  ");unsigned color=on?INK:0x89979E;if(shortcut){size_t n=(size_t)(shortcut-item);txt(r.x+8,r.y+3,color,item,n);label(r.x+r.w-8-(int)strlen(shortcut+2)*8,r.y+3,MUTED,shortcut+2);}else cliptext(r.x+8,r.y+3,color,item,(size_t)(r.w-16)/8);}}
 static void picker_msg(const char *s){snprintf(picker_note,sizeof picker_note,"%s",s);}
-static const char *picker_suffix(int m){return m==6||m==7?".txt":m==8||m==9?".csv":m==1?IMAGE_FILTER:m==4?".pdf":m==5?".ars":m==2?".arp|.ars":".arp";}
+static const char *picker_suffix(int m){return m==10||m==11?".ttf|.otf|.ttc|.otc":m==6||m==7?".txt":m==8||m==9?".csv":m==1?IMAGE_FILTER:m==4?".pdf":m==5?".ars":m==2?".arp|.ars":".arp";}
 static int picker_save_mode(void){return picker_mode==3||picker_mode==4||picker_mode==7||picker_mode==9;}
 static int path_exists(const char *p){return ar_fs_exists(p);}
 static void picker_open(int which){if(!commit())return;inline_edit=place_kind=placing=0;table_focus=0;modal=0;menu.open=menu.hover=-1;picker_mode=which;file_name[0]=overwrite_path[0]=0;
@@ -105,7 +120,7 @@ static void picker_open(int which){if(!commit())return;inline_edit=place_kind=pl
  if(which==3&&document_path[0]){const char *end=strrchr(document_path,'/');if(end&&end!=document_path){size_t n=(size_t)(end-document_path);memcpy(folder,document_path,n);folder[n]=0;snprintf(file_name,sizeof file_name,"%s",end+1);}}
  if(!file_name[0]&&which==3)snprintf(file_name,sizeof file_name,"%s",model.mode==AR_MODE_WORD?"document.arp":model.mode==AR_MODE_SHEET?"worksheet.arp":"studio.arp");if(which==4)snprintf(file_name,sizeof file_name,"%s",model.mode==AR_MODE_WORD?"document.pdf":model.mode==AR_MODE_SHEET?"worksheet.pdf":"office.pdf");
  if(which==7)snprintf(file_name,sizeof file_name,"document.txt");if(which==9)snprintf(file_name,sizeof file_name,"worksheet.csv");
- if(!ar_file_scan(&browser,folder,picker_suffix(which))&&!ar_file_scan(&browser,"/",picker_suffix(which))){picker_mode=0;message("Directory listing failed. Document kept.");if(save_after_action){pending=save_after_action;save_after_action=0;}return;}picker_msg(picker_save_mode()?"Select writable disk; Save or Enter. F2 clears name.":"Select file; Open or Enter. Double-click opens.");
+ if(!ar_file_scan(&browser,folder,picker_suffix(which))&&!ar_file_scan(&browser,"/",picker_suffix(which))){picker_mode=0;message("Directory listing failed. Document kept.");if(save_after_action){pending=save_after_action;save_after_action=0;}return;}picker_msg(which==11?"Navigate to a library folder; Add folder or Enter.":which==10?"Select a TTF, OTF, TTC or OTC file.":picker_save_mode()?"Select writable disk; Save or Enter. F2 clears name.":"Select file; Open or Enter. Double-click opens.");
 }
 static void save_completed(void){
  dirty=0;message("Document saved.");int next=save_after_action;save_after_action=0;if(next)execute_action(next);
@@ -138,8 +153,15 @@ static int confirm_mouse(int x,int y,int press){
 }
 static void confirm_key(unsigned long k){if(k&255)return;unsigned ch=(k>>8)&255,scan=(k>>16)&255;if(scan==1||ch=='c'||ch=='C')confirm_choose(3);else if(scan==28||ch==13||ch=='s'||ch=='S')confirm_choose(1);else if(ch=='d'||ch=='D')confirm_choose(2);}
 static void picker_apply(void){
- int which=picker_mode; if(browser.selected>=0&&(size_t)browser.selected<browser.count&&browser.items[browser.selected].dir&&!file_name[0]){if(ar_file_enter(&browser,(size_t)browser.selected))picker_msg("Choose a file.");else picker_msg("Cannot open this folder.");return;}
+ int which=picker_mode;
+#ifdef ARD_LINUX_TYPOGRAPHY
+ if(which==11){size_t add=0,skip=0;if(!ar_font_import_folder(browser.folder,&add,&skip)){picker_msg(ar_io_error());return;}char b[100];snprintf(b,sizeof b,"Imported %lu font files; %lu skipped.",(unsigned long)add,(unsigned long)skip);picker_mode=0;font_picker_open();message(b);return;}
+#endif
+ if(browser.selected>=0&&(size_t)browser.selected<browser.count&&browser.items[browser.selected].dir&&!file_name[0]){if(ar_file_enter(&browser,(size_t)browser.selected))picker_msg("Choose a file.");else picker_msg("Cannot open this folder.");return;}
  char path[AR_FILE_PATH];if(!ar_file_resolve(&browser,file_name,picker_save_mode(),path,sizeof path)){picker_msg(ar_io_error());return;}
+ #ifdef ARD_LINUX_TYPOGRAPHY
+ if(which==10){if(!ar_font_import(path)){picker_msg(ar_io_error());return;}picker_mode=0;font_picker_open();message("Font imported into user library.");return;}
+ #endif
  if(picker_mode==1){uint32_t id;if(!page_import_image(&model,current_page,path,&id)){picker_msg(ar_io_error());return;}barrier();selected=id;layer_view=0;dirty=1;message("Image imported and selected. Move or resize by dragging.");}
  else if(picker_mode==2){if(ar_file_has_suffix(path,".ars")){PageDoc t;page_init(&t);t.mode=AR_MODE_SHEET;if(!office_load(&t.data,path)){page_free(&t);picker_msg(ar_io_error());return;}page_free(&model);model=t;document_path[0]=0;}
  else{if(!page_load(&model,path)){picker_msg(ar_io_error());return;}snprintf(document_path,sizeof document_path,"%s",path);}
@@ -158,16 +180,16 @@ static int list_top(ArRect r){return r.y+68;}
 static int list_bottom(ArRect r){return r.y+r.h-120;}
 static size_t list_rows(ArRect r){int n=(list_bottom(r)-list_top(r))/21;return n>0?(size_t)n:1;}
 static void picker_draw(void){
- ArRect r=picker_box();int l=r.x+12,rr=r.x+r.w-12,b=r.y+r.h;const char *title_text=picker_mode==6?"Import Text":picker_mode==7?"Export Text":picker_mode==8?"Import CSV":picker_mode==9?"Export CSV Values":picker_mode==1?IMAGE_PICKER_LABEL:picker_mode==2?"Open Document":picker_mode==3?"Save Document":picker_mode==4?"Export PDF":"Import Worksheet";
+ ArRect r=picker_box();int l=r.x+12,rr=r.x+r.w-12,b=r.y+r.h;const char *title_text=picker_mode==10?"Import Font":picker_mode==11?"Import Font Folder":picker_mode==6?"Import Text":picker_mode==7?"Export Text":picker_mode==8?"Import CSV":picker_mode==9?"Export CSV Values":picker_mode==1?IMAGE_PICKER_LABEL:picker_mode==2?"Open Document":picker_mode==3?"Save Document":picker_mode==4?"Export PDF":"Import Worksheet";
  rect(r.x-2,r.y-2,r.w+4,r.h+4,INK);rect(r.x,r.y,r.w,r.h,PAPER);rect(r.x,r.y,r.w,27,HEADER);label(l,r.y+5,INK,title_text);
  small_button(l,r.y+33,46,"Up",0);small_button(l+50,r.y+33,56,"Disks",0);small_button(l+110,r.y+33,56,"Home",0);small_button(rr-45,r.y+33,45,"Next",0);small_button(rr-94,r.y+33,45,"Prev",0);cliptext(l+174,r.y+38,MUTED,browser.folder,(size_t)(rr-l-280)/8);
  int top=list_top(r),bottom=list_bottom(r);rect(l,top,rr-l,bottom-top,0xEDF2F3);size_t rows=list_rows(r);for(size_t i=0;i<rows&&browser.first+i<browser.count;i++){size_t j=browser.first+i;ArFileEntry *e=browser.items+j;int y=top+(int)i*21;rect(l+1,y,rr-l-2,20,browser.selected==(int)j?SELECT:PAPER);label(l+5,y+2,e->dir?ACCENT:MUTED,e->dir?"DIR":"FILE");cliptext(l+50,y+2,INK,e->name,(size_t)(rr-l-60)/8);}
  char count[48];snprintf(count,sizeof count,"%lu item(s) - %s",(unsigned long)browser.count,picker_suffix(picker_mode));cliptext(l,b-116,MUTED,count,40);
  label(l,b-91,INK,"Name");rect(l+50,b-96,rr-l-50,25,SELECT);size_t n=strlen(file_name),max=(size_t)(rr-l-65)/8;cliptext(l+56,b-92,INK,file_name+(n>max?n-max:0),max);
- small_button(l,b-58,100,picker_save_mode()?"Save":"Open",1);small_button(l+106,b-58,100,"Cancel",0);rect(l,b-29,rr-l,25,0xF1E3DB);cliptext(l+4,b-24,WARN,picker_note,(size_t)(rr-l-8)/8);
+ small_button(l,b-58,100,picker_mode==11?"Add folder":picker_mode==10?"Import":picker_save_mode()?"Save":"Open",1);small_button(l+106,b-58,100,"Cancel",0);rect(l,b-29,rr-l,25,0xF1E3DB);cliptext(l+4,b-24,WARN,picker_note,(size_t)(rr-l-8)/8);
 }
 static void picker_folder(const char *path){if(ar_file_scan(&browser,path,picker_suffix(picker_mode))){if(!picker_save_mode())file_name[0]=0;overwrite_path[0]=0;picker_msg("Choose a file.");}else picker_msg("Cannot open folder.");}
-static void picker_select(size_t i,int open){if(i>=browser.count)return;ArFileEntry *e=browser.items+i;if(e->dir){if(!ar_file_enter(&browser,i))picker_msg("Cannot open folder.");else {if(!picker_save_mode())file_name[0]=0;overwrite_path[0]=0;}return;}browser.selected=(int)i;snprintf(file_name,sizeof file_name,"%s",e->name);overwrite_path[0]=0;if(open&&!picker_save_mode())picker_apply();}
+static void picker_select(size_t i,int open){if(i>=browser.count)return;ArFileEntry *e=browser.items+i;if(e->dir){if(!ar_file_enter(&browser,i))picker_msg("Cannot open folder.");else {if(!picker_save_mode())file_name[0]=0;overwrite_path[0]=0;}return;}browser.selected=(int)i;snprintf(file_name,sizeof file_name,"%s",e->name);overwrite_path[0]=0;if(open&&!picker_save_mode()&&picker_mode!=11)picker_apply();}
 static int picker_mouse(int x,int y,int press,int dbl){if(!press)return 0;ArRect r=picker_box();int l=r.x+12,rr=r.x+r.w-12,b=r.y+r.h;size_t n=list_rows(r);
  if(y>=r.y+33&&y<r.y+56){if(x>=l&&x<l+46){if(ar_file_up(&browser)){if(!picker_save_mode())file_name[0]=0;overwrite_path[0]=0;}else picker_msg("Cannot open parent folder.");}else if(x>=l+50&&x<l+106)picker_folder("/");else if(x>=l+110&&x<l+166)picker_folder(home_path);else if(x>=rr-94&&x<rr-49){browser.first=browser.first>n?browser.first-n:0;}else if(x>=rr-45&&x<rr){if(browser.first+n<browser.count)browser.first+=n;}return 1;}
  if(x>=l&&x<rr&&y>=list_top(r)&&y<list_top(r)+(int)n*21){picker_select(browser.first+(size_t)(y-list_top(r))/21,dbl);return 1;}

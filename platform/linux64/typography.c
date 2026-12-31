@@ -1,6 +1,10 @@
 #include "typography.h"
 #include "fileio.h"
 #include <dlfcn.h>
+#include <dirent.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include <strings.h>
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
@@ -12,8 +16,13 @@ typedef struct {int x,y,width,height;} PRect;
 enum { PU=1024, RGB24=1 };
 static void *pango,*cairo,*font_context;
 static int tried;
+static unsigned long font_generation=1;
+static void font_library_start(void);
 static struct {
  void *(*font_map)(void);
+ void (*list_families)(void *,void ***,int *);
+ const char *(*family_name)(void *);
+ char *(*casefold)(const char *,long);
  void *(*context)(void *);
  void *(*layout)(void *);
  void (*unref)(void *);
@@ -84,6 +93,7 @@ int ar_type_available(void){
  pango=dlopen("libpangocairo-1.0.so.0",RTLD_NOW|RTLD_LOCAL);
  cairo=dlopen("libcairo.so.2",RTLD_NOW|RTLD_LOCAL);
  if(!pango||!cairo)goto fail;
+ P(list_families,"pango_font_map_list_families");P(family_name,"pango_font_family_get_name");P(casefold,"g_utf8_casefold");
  P(font_map,"pango_cairo_font_map_get_default");P(context,"pango_font_map_create_context");P(layout,"pango_layout_new");P(unref,"g_object_unref");P(free_mem,"g_free");P(valid_utf8,"g_utf8_validate");
  P(font_desc,"pango_font_description_from_string");P(font_size,"pango_font_description_set_absolute_size");P(font_weight,"pango_font_description_set_weight");P(font_free,"pango_font_description_free");P(set_font,"pango_layout_set_font_description");P(set_text,"pango_layout_set_text");P(set_width,"pango_layout_set_width");P(set_wrap,"pango_layout_set_wrap");P(set_align,"pango_layout_set_alignment");P(set_ellipsize,"pango_layout_set_ellipsize");P(set_single,"pango_layout_set_single_paragraph_mode");
  P(line_count,"pango_layout_get_line_count");P(line,"pango_layout_get_line_readonly");P(start,"pango_layout_line_get_start_index");P(length,"pango_layout_line_get_length");P(extents,"pango_layout_line_get_extents");P(index_x,"pango_layout_line_index_to_x");P(x_index,"pango_layout_line_x_to_index");P(ranges,"pango_layout_line_get_x_ranges");P(iter,"pango_layout_get_iter");P(iter_extents,"pango_layout_iter_get_line_extents");P(iter_next,"pango_layout_iter_next_line");P(iter_free,"pango_layout_iter_free");P(show,"pango_cairo_show_layout_line");
@@ -92,9 +102,104 @@ int ar_type_available(void){
  P(attr_family,"pango_attr_family_new");P(attr_size,"pango_attr_size_new_absolute");P(attr_weight,"pango_attr_weight_new");P(attr_style,"pango_attr_style_new");P(attr_under,"pango_attr_underline_new");P(attr_color,"pango_attr_foreground_new");
  C(create,"create");C(destroy,"destroy");C(status,"status");C(save,"save");C(restore,"restore");C(translate,"translate");C(scale,"scale");C(rotate,"rotate");C(rectangle,"rectangle");C(clip,"clip");C(fill,"fill");C(rgb,"set_source_rgb");C(move,"move_to");C(arc,"arc");C(show_page,"show_page");C(source_surface,"set_source_surface");C(image,"image_surface_create");C(image_data,"image_surface_create_for_data");C(data,"image_surface_get_data");C(stride,"image_surface_get_stride");C(dirty,"surface_mark_dirty");C(flush,"surface_flush");C(surface_status,"surface_status");C(surface_destroy,"surface_destroy");C(finish,"surface_finish");C(pdf,"pdf_surface_create_for_stream");
  if(!p.font_map()||!(font_context=p.context(p.font_map())))goto fail;
- return 1;
+ font_library_start();return 1;
 fail:
  if(pango)dlclose(pango);if(cairo)dlclose(cairo);pango=cairo=NULL;return 0;
+}
+/* Fontconfig is loaded only for a user library/refresh/import. The Pango map
+ * owns a private configuration, never changes the machine's system font set. */
+static void *fc_lib,*fc_pango;
+static int fc_tried;
+static struct {
+ void *(*load)(void);void (*destroy)(void *);int (*add_dir)(void *,const unsigned char *);
+ void *(*query)(const unsigned char *,unsigned,void *,int *);void (*pattern_free)(void *);
+ void (*set_config)(void *,void *);void (*changed)(void *);
+ uintptr_t (*map_type)(void);int (*is_type)(void *,uintptr_t);
+} fc;
+#define FCS(handle,field,symbol) do{void *q=dlsym(handle,symbol);if(!q||sizeof fc.field!=sizeof q)goto fail;memcpy(&fc.field,&q,sizeof q);}while(0)
+int ar_font_library_available(void){
+ if(!ar_type_available())return 0;if(fc_tried)return fc_lib!=NULL;fc_tried=1;
+ if(getenv("ARDERIUS_DISABLE_FONT_LIBRARY"))return 0;
+ fc_lib=dlopen("libfontconfig.so.1",RTLD_NOW|RTLD_LOCAL);fc_pango=dlopen("libpangoft2-1.0.so.0",RTLD_NOW|RTLD_LOCAL);
+ if(!fc_lib||!fc_pango)goto fail;
+ FCS(fc_lib,load,"FcInitLoadConfigAndFonts");FCS(fc_lib,destroy,"FcConfigDestroy");FCS(fc_lib,add_dir,"FcConfigAppFontAddDir");
+ FCS(fc_lib,query,"FcFreeTypeQuery");FCS(fc_lib,pattern_free,"FcPatternDestroy");
+ FCS(fc_pango,set_config,"pango_fc_font_map_set_config");FCS(fc_pango,changed,"pango_fc_font_map_config_changed");
+ FCS(fc_pango,map_type,"pango_fc_font_map_get_type");FCS(pango,is_type,"g_type_check_instance_is_a");
+ if(!fc.is_type(p.font_map(),fc.map_type()))goto fail;return 1;
+fail:
+ if(fc_lib)dlclose(fc_lib);if(fc_pango)dlclose(fc_pango);fc_lib=fc_pango=NULL;return 0;
+}
+#undef FCS
+static char *join_path(const char *dir,const char *name){size_t n=strlen(dir),m=strlen(name);if(n>SIZE_MAX-m-2)return NULL;char *s=malloc(n+m+2);if(s)snprintf(s,n+m+2,"%s%s%s",dir,n&&dir[n-1]=='/'?"":"/",name);return s;}
+char *ar_font_library_path(void){
+ const char *xdg=getenv("XDG_DATA_HOME"),*home=getenv("HOME");
+ if(xdg&&xdg[0]=='/')return join_path(xdg,"arderius/fonts");
+ if(home&&home[0]=='/')return join_path(home,".local/share/arderius/fonts");
+ return NULL;
+}
+static int is_dir(const char *s){struct stat st;return s&&!stat(s,&st)&&S_ISDIR(st.st_mode);}
+static int mkdir_tree(char *path){
+ for(char *q=path+1;;q++){if(*q!='/'&&*q)continue;char old=*q;*q=0;if(mkdir(path,0700)&&errno!=EEXIST){*q=old;return 0;}if(!is_dir(path)){*q=old;return 0;}*q=old;if(!old)return 1;}
+}
+static int add_extra_dirs(void *config){
+ const char *env=getenv("ARDERIUS_FONT_DIR");if(!env||!*env)return 1;
+ while(*env){const char *end=strchr(env,':');size_t n=end?(size_t)(end-env):strlen(env);if(n){char *dir=malloc(n+1);if(!dir)return 0;memcpy(dir,env,n);dir[n]=0;
+  int ok=dir[0]=='/'&&is_dir(dir)&&fc.add_dir(config,(const unsigned char *)dir);free(dir);if(!ok)return 0;}if(!end)break;env=end+1;}
+ return 1;
+}
+int ar_font_library_refresh(void){
+ ar_io_clear();if(!ar_font_library_available()){ar_io_fail("Font library requires Fontconfig and Pango FT2.");return 0;}
+ void *config=fc.load();if(!config){ar_io_fail("Cannot read system font configuration.");return 0;}
+ char *dir=ar_font_library_path();int ok=1;if(is_dir(dir))ok=fc.add_dir(config,(const unsigned char *)dir);free(dir);
+ if(ok)ok=add_extra_dirs(config);
+ if(!ok){fc.destroy(config);ar_io_fail("Cannot load a font library directory. Check ARDERIUS_FONT_DIR.");return 0;}
+ fc.set_config(p.font_map(),config);fc.destroy(config);fc.changed(p.font_map());font_generation++;return 1;
+}
+static void font_library_start(void){
+ char *dir=ar_font_library_path();const char *extra=getenv("ARDERIUS_FONT_DIR");if(is_dir(dir)||(extra&&*extra))ar_font_library_refresh();free(dir);ar_io_clear();
+}
+static int font_ext(const char *s){const char *e=strrchr(s,'.');return e&&(!strcasecmp(e,".ttf")||!strcasecmp(e,".otf")||!strcasecmp(e,".ttc")||!strcasecmp(e,".otc"));}
+static int valid_font_file(const char *path,void *ctx){
+ (void)ctx;int count=0;void *pattern=fc.query((const unsigned char *)path,0,NULL,&count);if(!pattern){ar_io_fail("Invalid or unsupported font file.");return 0;}fc.pattern_free(pattern);return count>0;
+}
+static int import_font_file(const char *path,const char *dir){
+ const char *name=strrchr(path,'/');name=name?name+1:path;struct stat st;
+ if(!font_ext(name)||stat(path,&st)||!S_ISREG(st.st_mode)){ar_io_fail("Choose a TTF, OTF, TTC or OTC font file.");return 0;}
+ if(!valid_font_file(path,NULL))return 0;char *dest=join_path(dir,name);if(!dest){ar_io_fail("Not enough memory.");return 0;}
+ ArFile *src=ar_fopen(path,"rb");if(!src){free(dest);return 0;}
+ ArFile *out=ar_stage_open(dest,0);if(!out){ar_fclose(src);free(dest);return 0;}
+ unsigned char buf[32768];size_t n;int ok=1;while((n=ar_fread(buf,1,sizeof buf,src))>0)if(ar_fwrite(buf,1,n,out)!=n){ok=0;break;}if(ar_ferror(src))ok=0;if(ar_fclose(src))ok=0;
+ ok=ar_stage_finish_checked(out,dest,ok,0,valid_font_file,NULL);free(dest);return ok;
+}
+static char *prepare_library(void){
+ if(!ar_font_library_available()){ar_io_fail("Font library requires Fontconfig and Pango FT2.");return NULL;}
+ char *dir=ar_font_library_path();if(!dir||!mkdir_tree(dir)){free(dir);ar_io_fail("Cannot create the user font library.");return NULL;}return dir;
+}
+int ar_font_import(const char *path){
+ ar_io_clear();if(!path)return 0;char *dir=prepare_library();if(!dir)return 0;int ok=import_font_file(path,dir);free(dir);
+ if(ok&&!ar_font_library_refresh()){ar_io_fail("Font copied; refresh failed. Check font folders and restart.");return 0;}return ok;
+}
+int ar_font_import_folder(const char *path,size_t *added,size_t *skipped){
+ ar_io_clear();if(!added||!skipped||!path)return 0;*added=*skipped=0;DIR *folder=opendir(path);if(!folder){ar_io_fail("Cannot read font folder.");return 0;}char *dir=prepare_library();if(!dir){closedir(folder);return 0;}
+ struct dirent *e;while((e=readdir(folder))){if(!font_ext(e->d_name))continue;char *source=join_path(path,e->d_name);if(source&&import_font_file(source,dir))(*added)++;else (*skipped)++;free(source);}
+ free(dir);closedir(folder);if(*added&&!ar_font_library_refresh()){ar_io_fail("Fonts copied; refresh failed. Check font folders and restart.");return 0;}
+ if(!*added&&!*skipped){ar_io_fail("Folder contains no supported font files.");return 0;}ar_io_clear();return 1;
+}
+void ar_font_list_free(ArFontList *list){for(size_t i=0;i<list->count;i++)free(list->names[i]);free(list->names);memset(list,0,sizeof *list);}
+static int family_compare(const void *a,const void *b){const char *x=*(char *const *)a,*y=*(char *const *)b;int n=strcasecmp(x,y);return n?n:strcmp(x,y);}
+int ar_font_list(ArFontList *out){
+ if(!out||!ar_type_available())return 0;void **families=NULL;int n=0;p.list_families(p.font_map(),&families,&n);ArFontList t={0};
+ if(n<0||(size_t)n>SIZE_MAX/sizeof(char *)){p.free_mem(families);return 0;}
+ if(n){t.names=calloc((size_t)n,sizeof *t.names);if(!t.names){p.free_mem(families);return 0;}}
+ for(int i=0;i<n;i++){const char *name=p.family_name(families[i]);if(!ar_font_name_valid(name))continue;size_t len=strlen(name)+1;char *copy=malloc(len);if(!copy){p.free_mem(families);ar_font_list_free(&t);return 0;}memcpy(copy,name,len);t.names[t.count++]=copy;}
+ p.free_mem(families);if(t.count)qsort(t.names,t.count,sizeof *t.names,family_compare);
+ size_t keep=0;for(size_t i=0;i<t.count;i++)if(keep&&!strcasecmp(t.names[keep-1],t.names[i]))free(t.names[i]);else t.names[keep++]=t.names[i];t.count=keep;
+ ar_font_list_free(out);*out=t;return 1;
+}
+int ar_font_match(const char *family,const char *query){
+ if(!family||!query)return 0;if(!*query)return 1;if(!ar_type_available()||!p.valid_utf8(family,-1,NULL)||!p.valid_utf8(query,-1,NULL))return 0;
+ char *a=p.casefold(family,-1),*b=p.casefold(query,-1);int ok=a&&b&&strstr(a,b)!=NULL;p.free_mem(a);p.free_mem(b);return ok;
 }
 void ar_type_free(ArTypeLayout *a){if(a->owner_count){for(size_t i=0;i<a->owner_count;i++)p.unref(a->owners[i]);}else if(a->native)p.unref(a->native);free(a->owners);free(a->metrics);ar_rich_free(&a->rich);free(a->text);free(a->origins);ar_story_free(&a->story);memset(a,0,sizeof *a);}
 static void *new_layout(const char *text,int len,int width,ArTextStyle style){
@@ -110,8 +215,8 @@ int ar_type_build(ArTypeLayout *a,const char *text,int width,ArTextStyle style,i
  if(!ar_type_available()||!text||width<1||width>INT_MAX/PU||!ar_style_valid(style)||gap<0)return 0;
  size_t len=strlen(text);
  if(len>INT_MAX||!p.valid_utf8(text,(long)len,NULL))return 0;
- if(a->native&&!a->rich.count&&a->width==width&&a->gap==gap&&!memcmp(&style,&a->style,sizeof style)&&!strcmp(text,a->text))return 1;
- ArTypeLayout t={0};t.native=new_layout(text,(int)len,width,style);if(!t.native)return 0;
+ if(a->native&&a->font_generation==font_generation&&!a->rich.count&&a->width==width&&a->gap==gap&&!memcmp(&style,&a->style,sizeof style)&&!strcmp(text,a->text))return 1;
+ ArTypeLayout t={0};t.font_generation=font_generation;t.native=new_layout(text,(int)len,width,style);if(!t.native)return 0;
  t.text=malloc(len+1);int count=p.line_count(t.native);if(!t.text||count<1||(size_t)count>SIZE_MAX/sizeof(ArStoryLine))goto bad;
  memcpy(t.text,text,len+1);t.story.lines=malloc((size_t)count*sizeof *t.story.lines);if(!t.story.lines)goto bad;
  t.origins=malloc((size_t)count*sizeof *t.origins);if(!t.origins)goto bad;
@@ -135,12 +240,12 @@ static int attr(void *list,void *value,size_t a,size_t b){
  if(!value)return 0;PAttr *v=value;v->start_index=(unsigned)a;v->end_index=(unsigned)b;p.attrs_insert(list,v);return 1;
 }
 static int add_attrs(void *l,const ArRich *rich,size_t begin,size_t end,double scale){
- static const char *fonts[]={"Sans","Serif","Monospace","DejaVu Sans","DejaVu Serif","Liberation Sans"};
+ 
  void *list=p.attrs_new();if(!list)return 0;int ok=1;
  size_t lo=0,hi=rich->count;while(lo<hi){size_t m=lo+(hi-lo)/2;if(rich->runs[m].end<=begin)lo=m+1;else hi=m;}
  for(size_t i=lo;i<rich->count&&ok;i++){ArRichRun q=rich->runs[i];if(q.start>=end)break;size_t a=(q.start>begin?q.start:begin)-begin,b=(q.end<end?q.end:end)-begin;ArFormat f=q.format;
 #define ATTR(bit,expr) if((f.mask&bit)&&!attr(list,(expr),a,b))ok=0
- ATTR(AR_R_FONT,p.attr_family(fonts[f.font]));ATTR(AR_R_SIZE,p.attr_size((int)lround(f.size*scale*PU)));
+ ATTR(AR_R_FONT,p.attr_family(ar_rich_font_name(rich,f.font)));ATTR(AR_R_SIZE,p.attr_size((int)lround(f.size*scale*PU)));
  ATTR(AR_R_BOLD,p.attr_weight(f.bold?700:400));ATTR(AR_R_ITALIC,p.attr_style(f.italic?2:0));ATTR(AR_R_UNDER,p.attr_under(f.under?1:0));
  ATTR(AR_R_COLOR,p.attr_color((unsigned short)(((f.color>>16)&255)*257),(unsigned short)(((f.color>>8)&255)*257),(unsigned short)((f.color&255)*257)));
 #undef ATTR
@@ -159,8 +264,8 @@ int ar_type_build_rich(ArTypeLayout *out,const char *s,size_t off,int width,ArTe
  if(!s||!rich)return 0;size_t len=strlen(s);if(off>len)return 0;
  if(!rich->count)return ar_type_build(out,s+off,width,style,gap);
  if(!ar_type_available()||width<1||width>INT_MAX/PU||gap<0||gap>1000||!ar_style_valid(style)||!isfinite(scale)||scale<=0||scale>4||len>INT_MAX||!p.valid_utf8(s,(long)len,NULL)||!ar_rich_valid(rich,s))return 0;
- if(out->native&&out->width==width&&out->gap==gap&&out->offset==off&&out->point_scale==scale&&!memcmp(&style,&out->style,sizeof style)&&!strcmp(s+off,out->text)&&ar_rich_equal(rich,&out->rich))return 1;
- ArTypeLayout a={0};a.width=width;a.gap=gap;a.style=style;a.offset=off;a.point_scale=scale;a.text=malloc(len-off+1);
+ if(out->native&&out->font_generation==font_generation&&out->width==width&&out->gap==gap&&out->offset==off&&out->point_scale==scale&&!memcmp(&style,&out->style,sizeof style)&&!strcmp(s+off,out->text)&&ar_rich_equal(rich,&out->rich))return 1;
+ ArTypeLayout a={0};a.font_generation=font_generation;a.width=width;a.gap=gap;a.style=style;a.offset=off;a.point_scale=scale;a.text=malloc(len-off+1);
  if(!a.text||!ar_rich_clone(&a.rich,rich))goto bad;memcpy(a.text,s+off,len-off+1);
  size_t pos=off;int64_t y=0;
  for(;;){

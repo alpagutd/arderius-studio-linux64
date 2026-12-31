@@ -10,6 +10,10 @@ static double word_zoom=1.;
 #endif
 static size_t word_cursor,word_anchor,word_top;
 static int word_selecting,word_drag;
+#ifdef ARD_LINUX_TYPOGRAPHY
+static char *word_pending_font;
+static void word_font_clear(void){free(word_pending_font);word_pending_font=NULL;}
+#endif
 static int word_x,word_y,word_width,word_height,word_cw,word_lh,word_paper_x,word_paper_w;
 static char *word_clip;
 static ArRich word_clip_rich;
@@ -18,7 +22,7 @@ static unsigned word_rows;
 static Frame *word_target(void){if(story_edit_id){Frame *f=page_find(&model,story_edit_id);return f&&f->kind==F_TEXT?page_find(&model,f->text_root):NULL;}return page_word(&model);}
 static void word_reset(void){word_cursor=word_anchor=word_top=0;word_selecting=word_drag=0;ar_story_free(&word_legacy_lines);
 #ifdef ARD_LINUX_TYPOGRAPHY
- ar_type_free(&word_type);word_shaped=0;
+ ar_type_free(&word_type);word_shaped=0;word_font_clear();
 #endif
 }
 #ifdef ARD_LINUX_TYPOGRAPHY
@@ -55,9 +59,21 @@ typedef struct {int y,h;} WordSelection;
 static void word_selection_range(void *v,int x,int width){WordSelection *r=v;int left=(int)floor(x*word_zoom),right=(int)ceil((x+width)*word_zoom);rect(word_x+left,r->y,right-left,r->h,SELECT);}
 #endif
 static int word_origin(const Frame *f,ArStoryLine l){int used=(int)(l.end-l.start)*word_cw;return word_x+(f->style.align==AR_TEXT_CENTER?(word_width-used)/2:f->style.align==AR_TEXT_RIGHT?word_width-used:0);}
-static void word_move(size_t pos,int extend){if(extend){if(!word_selecting)word_anchor=word_cursor;word_selecting=1;}else word_selecting=0;word_cursor=pos;}
-static int word_replace(size_t a,size_t b,const char *s,size_t n){Frame *f=word_target();if(!f||b<a)return 0;if(!change_text_range(&model,&history,f->id,a,b-a,s,n)){message("Text update failed.");return 0;}word_cursor=a+n;word_selecting=0;dirty=1;return 1;}
-static void word_undo(int redo){history_action(redo);word_selecting=0;}
+static void word_move(size_t pos,int extend){
+#ifdef ARD_LINUX_TYPOGRAPHY
+ if(pos!=word_cursor||extend)word_font_clear();
+#endif
+if(extend){if(!word_selecting)word_anchor=word_cursor;word_selecting=1;}else word_selecting=0;word_cursor=pos;}
+static int word_replace(size_t a,size_t b,const char *s,size_t n){Frame *f=word_target();if(!f||b<a)return 0;int ok;
+#ifdef ARD_LINUX_TYPOGRAPHY
+ if(n&&word_pending_font){ArRich r={0};ArFormat q={.mask=AR_R_FONT};ok=ar_rich_clone(&r,&f->rich)&&ar_rich_splice(&r,a,b-a,n)&&ar_rich_font_intern(&r,word_pending_font,&q.font)&&ar_rich_apply(&r,a,a+n,q,0)&&change_text_with_rich(&model,&history,f->id,a,b-a,s,n,&r);ar_rich_free(&r);if(ok)word_font_clear();}else
+#endif
+ ok=change_text_range(&model,&history,f->id,a,b-a,s,n);if(!ok){message("Text update failed.");return 0;}word_cursor=a+n;word_selecting=0;dirty=1;return 1;}
+static void word_undo(int redo){
+#ifdef ARD_LINUX_TYPOGRAPHY
+ word_font_clear();
+#endif
+ history_action(redo);word_selecting=0;}
 static void word_legacy_style(int op){Frame *f=word_target();if(!f)return;ArTextStyle before=f->style;if(op==1)f->style.bold^=1;else if(op==2&&f->style.scale>1)f->style.scale--;else if(op==3&&f->style.scale<AR_STYLE_MAX_SCALE)f->style.scale++;else if(op==4)f->style.align=(f->style.align+1)%3;else if(op>=10&&op<=12)f->style.align=(unsigned)(op-10);else if(op==5){unsigned colors[]={INK,0x285F99,0x267D61,WARN};unsigned i=0;while(i<4&&colors[i]!=f->style.color)i++;f->style.color=colors[(i+1)%4];}record_style(&history,f,before);if(memcmp(&before,&f->style,sizeof before))dirty=1;}
 
 #ifdef ARD_LINUX_TYPOGRAPHY
@@ -68,10 +84,20 @@ static ArFormat word_effective(Frame *f,size_t pos){
  return q;
 }
 #endif
+#ifdef ARD_LINUX_TYPOGRAPHY
+static const char *word_current_font(void){Frame *f=word_target();if(word_pending_font)return word_pending_font;if(f){ArFormat q=word_effective(f,word_lo());if(q.mask&AR_R_FONT){const char *name=ar_rich_font_name(&f->rich,q.font);if(name)return name;}}const char *name=getenv("ARDERIUS_TEXT_FONT");return name&&*name?name:"Sans";}
+static void word_apply_font(const char *name){
+ Frame *f=word_target();if(!f||!ar_font_name_valid(name))return;size_t a=word_lo(),b=word_hi(),len=strlen(f->text);if(a>len)a=len;if(b>len)b=len;if(a==b)ar_paragraph_range(f->text,&a,&b);
+ if(a==b){char *copy=malloc(strlen(name)+1);if(!copy){message("Not enough memory.");return;}strcpy(copy,name);word_font_clear();word_pending_font=copy;message("Font selected for next text.");return;}
+ if(change_font(&model,&history,f->id,a,b,name)){word_font_clear();dirty=1;message("Font applied. Undo available.");}else message("Font update failed; document unchanged.");
+}
+#endif
 static void word_style(int op){
  Frame *f=word_target();if(!f)return;
 #ifdef ARD_LINUX_TYPOGRAPHY
  if(ar_type_available()){
+  if(op>=20&&op<=25){word_apply_font(ar_rich_font_name(&f->rich,(unsigned)(op-20)));return;}
+  if(op==26||op==37)word_font_clear();
   size_t a=word_lo(),b=word_hi(),len=strlen(f->text);if(a>len)a=len;if(b>len)b=len;
   int para=op==4||(op>=10&&op<=13)||(op>=30&&op<=35);
   if(para||a==b)ar_paragraph_range(f->text,&a,&b);
@@ -106,10 +132,10 @@ static void word_clip_action(int op){
   if(!word_clip){message("Clipboard is empty.");return;}size_t n=strlen(word_clip);
   if(!word_clip_rich.count){word_replace(a,b,word_clip,n);return;}
   ArRich rich={0};int ok=ar_rich_clone(&rich,&f->rich)&&ar_rich_splice(&rich,a,b-a,n)&&ar_rich_apply(&rich,a,a+n,(ArFormat){0},AR_R_CHAR);
-  for(size_t i=0;i<word_clip_rich.count&&ok;i++){ArRichRun q=word_clip_rich.runs[i];ok=ar_rich_apply(&rich,a+q.start,a+q.end,q.format,0);}
+  for(size_t i=0;i<word_clip_rich.count&&ok;i++){ArRichRun q=word_clip_rich.runs[i];ok=ar_rich_font_remap(&rich,&word_clip_rich,&q.format)&&ar_rich_apply(&rich,a+q.start,a+q.end,q.format,0);}
   if(ok)ok=change_text_with_rich(&model,&history,f->id,a,b-a,word_clip,n,&rich);ar_rich_free(&rich);
   if(ok){word_cursor=a+n;word_selecting=0;dirty=1;}else message("Paste failed; document unchanged.");return;}
- if(a==b){message("Select text first.");return;}char *p=malloc(b-a+1);if(!p){message("Not enough memory.");return;}memcpy(p,page_text(&model,f)+a,b-a);p[b-a]=0;ArRich rich={0};int ok=1;for(size_t i=0;i<f->rich.count&&ok;i++){ArRichRun q=f->rich.runs[i];size_t from=q.start>a?q.start:a,to=q.end<b?q.end:b;if(from<to){q.format.mask&=AR_R_CHAR;ok=ar_rich_apply(&rich,from-a,to-a,q.format,0);}}
+ if(a==b){message("Select text first.");return;}char *p=malloc(b-a+1);if(!p){message("Not enough memory.");return;}memcpy(p,page_text(&model,f)+a,b-a);p[b-a]=0;ArRich rich={0};int ok=1;for(size_t i=0;i<f->rich.count&&ok;i++){ArRichRun q=f->rich.runs[i];size_t from=q.start>a?q.start:a,to=q.end<b?q.end:b;if(from<to){q.format.mask&=AR_R_CHAR;ok=ar_rich_font_remap(&rich,&f->rich,&q.format)&&ar_rich_apply(&rich,from-a,to-a,q.format,0);}}
  if(!ok){free(p);ar_rich_free(&rich);message("Not enough memory.");return;}free(word_clip);ar_rich_free(&word_clip_rich);word_clip_rich=rich;word_clip=p;if(op==1)word_replace(a,b,"",0);message(op==1?"Text cut.":"Text copied.");
 }
 #ifdef ARD_LINUX_OFFICE_LIBS
@@ -154,6 +180,7 @@ static void word_panel(Frame *f){
  if(cols&&rows&&ar_story_build(&printed,page_text(&model,f),cols)){snprintf(b,sizeof b,"Print pages: %lu",(unsigned long)((printed.count-1)/rows+1));label(x+8,322,INK,b);}
  ar_story_free(&printed);ArWordStats st=ar_word_stats(page_text(&model,f));snprintf(b,sizeof b,"Words: %lu",(unsigned long)st.words);label(x+8,347,INK,b);snprintf(b,sizeof b,"Paragraphs: %lu",(unsigned long)st.paragraphs);label(x+8,369,MUTED,b);label(x+8,431,MUTED,"Format: selection / paragraph");
 #ifdef ARD_LINUX_TYPOGRAPHY
+ cliptext(x+8,475,INK,word_current_font(),24);
  label(x+8,452,MUTED,word_shaped?"Pango text layout":f->rich.count?"Rich styles retained (basic view)":"Basic text layout");
 #endif
  side_button(x+8,398,195,"Export PDF",0);

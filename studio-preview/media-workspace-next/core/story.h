@@ -14,7 +14,14 @@ enum { AR_R_FONT=1,AR_R_SIZE=2,AR_R_BOLD=4,AR_R_ITALIC=8,AR_R_UNDER=16,
  AR_R_CHAR=63,AR_R_PARA=960,AR_R_ALL=1023 };
 typedef struct {uint32_t mask,font,size,bold,italic,under,color,align,indent,space,after;} ArFormat;
 typedef struct {uint32_t start,end;ArFormat format;} ArRichRun;
-typedef struct {ArRichRun *runs;size_t count,capacity;} ArRich;
+typedef struct {ArRichRun *runs;size_t count,capacity;char **fonts;size_t font_count,font_capacity;} ArRich;
+/* Six reserved legacy IDs; additional IDs are local to the story, never system font indices. */
+#define AR_FONT_PRESETS 6u
+int ar_font_name_valid(const char *);
+const char *ar_rich_font_name(const ArRich *,uint32_t);
+int ar_rich_font_intern(ArRich *,const char *,uint32_t *);
+int ar_rich_font_remap(ArRich *dst,const ArRich *src,ArFormat *);
+size_t ar_rich_bytes(const ArRich *);
 void ar_rich_free(ArRich *);
 int ar_rich_clone(ArRich *,const ArRich *);
 int ar_rich_equal(const ArRich *,const ArRich *);

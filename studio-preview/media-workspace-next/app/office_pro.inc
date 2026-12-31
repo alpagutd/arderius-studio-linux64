@@ -1,3 +1,4 @@
+#include "font_ui.inc"
 /* Action dialogs use the shared painter and input event loop. */
 static void pro_open(int which){tool_dialog=which;tool_field=0;if(which==2)tool_field=0;menu.open=menu.hover=-1;tool_note[0]=0;}
 static void pro_note(const char *s){snprintf(tool_note,sizeof tool_note,"%s",s);}
@@ -23,15 +24,27 @@ static void pro_word_action(int op){
 static void pro_find_next(void){if(!tool_find[0]){pro_open(1);return;}pro_word_action(1);if(tool_dialog==0&&tool_note[0])message(tool_note);}
 static void pro_go(void){uint32_t r,c;if(!ar_cell_address(tool_address,&r,&c)){pro_note("Enter a valid cell address, for example B25.");return;}row=r;col=c;sheet_anchor_row=r;sheet_anchor_col=c;sheet_multi=0;visible();tool_dialog=0;message("Cell selected.");}
 static ArRect pro_box(void){return (ArRect){(win_w-540)/2,(win_h-282)/2,540,282};}
-static void pro_draw(void){ArRect r=pro_box();int x=r.x+15,y=r.y;rect(r.x-2,y-2,r.w+4,r.h+4,INK);rect(r.x,y,r.w,r.h,PAPER);rect(r.x,y,r.w,32,HEADER);label(x,y+8,INK,tool_dialog==2?"Go to cell":"Find and replace");
+static void pro_draw(void){
+#ifdef ARD_LINUX_TYPOGRAPHY
+ if(tool_dialog==3){font_draw();return;}
+#endif
+ArRect r=pro_box();int x=r.x+15,y=r.y;rect(r.x-2,y-2,r.w+4,r.h+4,INK);rect(r.x,y,r.w,r.h,PAPER);rect(r.x,y,r.w,32,HEADER);label(x,y+8,INK,tool_dialog==2?"Go to cell":"Find and replace");
  label(x,y+50,INK,tool_dialog==2?"Cell":"Find");rect(x+108,y+44,398,27,tool_field==0?SELECT:BG);cliptext(x+115,y+51,INK,tool_dialog==2?tool_address:tool_find,47);
  if(tool_dialog==2){side_button(x,y+112,110,"Go",1);side_button(x+120,y+112,110,"Cancel",0);label(x,y+88,MUTED,"Enter an address such as B25 or AA1000.");}
  else {label(x,y+88,INK,"Replace");rect(x+108,y+82,398,27,tool_field==1?SELECT:BG);cliptext(x+115,y+89,INK,tool_replace,47);side_button(x,y+123,150,tool_case?"Match case: ON":"Match case: OFF",tool_case);side_button(x+160,y+123,175,tool_whole?"Whole words: ON":"Whole words: OFF",tool_whole);
  side_button(x,y+168,118,"Find next",1);side_button(x+124,y+168,118,"Replace",0);side_button(x+248,y+168,118,"Replace all",0);side_button(x+372,y+168,110,"Close",0);label(x,y+208,MUTED,"Tab switches fields. Enter finds next. Esc closes.");}
  cliptext(x,y+248,WARN,tool_note,62);
 }
-static void pro_key(unsigned long k){if(k&255)return;unsigned scan=(k>>16)&255,ch=(k>>8)&255;if(scan==1){tool_dialog=0;return;}if(scan==15&&tool_dialog==1){tool_field^=1;return;}if(scan==28||ch==13){if(tool_dialog==2)pro_go();else pro_word_action(1);return;}char *s=tool_dialog==2?tool_address:tool_field?tool_replace:tool_find;size_t n=strlen(s);if(scan==60){*s=0;}else if(scan==14||ch==8){if(n)s[n-1]=0;}else if(ch>=32&&ch<=126&&n+1<sizeof tool_find){s[n]=(char)ch;s[n+1]=0;}tool_note[0]=0;}
-static int pro_mouse(int x,int y,int press){if(!press)return 0;ArRect r=pro_box();x-=r.x+15;y-=r.y;
+static void pro_key(unsigned long k){
+#ifdef ARD_LINUX_TYPOGRAPHY
+ if(tool_dialog==3){font_key(k);return;}
+#endif
+if(k&255)return;unsigned scan=(k>>16)&255,ch=(k>>8)&255;if(scan==1){tool_dialog=0;return;}if(scan==15&&tool_dialog==1){tool_field^=1;return;}if(scan==28||ch==13){if(tool_dialog==2)pro_go();else pro_word_action(1);return;}char *s=tool_dialog==2?tool_address:tool_field?tool_replace:tool_find;size_t n=strlen(s);if(scan==60){*s=0;}else if(scan==14||ch==8){if(n)s[n-1]=0;}else if(ch>=32&&ch<=126&&n+1<sizeof tool_find){s[n]=(char)ch;s[n+1]=0;}tool_note[0]=0;}
+static int pro_mouse(int x,int y,int press){
+#ifdef ARD_LINUX_TYPOGRAPHY
+ if(tool_dialog==3)return font_mouse(x,y,press);
+#endif
+if(!press)return 0;ArRect r=pro_box();x-=r.x+15;y-=r.y;
  if(x>=108&&x<506&&y>=44&&y<71){tool_field=0;return 1;}
  if(tool_dialog==2){if(y>=112&&y<135){if(x>=0&&x<110)pro_go();else if(x>=120&&x<230)tool_dialog=0;}return 1;}
  if(x>=108&&x<506&&y>=82&&y<109){tool_field=1;return 1;}

@@ -27,8 +27,8 @@ static void format_normalize(ArFormat *f){
  if(!(f->mask&AR_R_ALIGN))f->align=0;if(!(f->mask&AR_R_INDENT))f->indent=0;
  if(!(f->mask&AR_R_SPACE))f->space=0;if(!(f->mask&AR_R_AFTER))f->after=0;
 }
-static int format_valid(ArFormat f){
- return !(f.mask&~AR_R_ALL)&&f.font<=5&&(!(f.mask&AR_R_SIZE)||(f.size>=4&&f.size<=144))
+static int format_valid(const ArRich *r,ArFormat f){
+ return !(f.mask&~AR_R_ALL)&&(!(f.mask&AR_R_FONT)||ar_rich_font_name(r,f.font))&&(!(f.mask&AR_R_SIZE)||(f.size>=4&&f.size<=144))
  &&f.bold<=1&&f.italic<=1&&f.under<=1&&f.color<=0xffffff&&f.align<=3&&f.indent<=120&&f.space<=48&&f.after<=72;
 }
 static ArFormat format_merge(ArFormat f,ArFormat p,unsigned clear){
@@ -39,11 +39,41 @@ static ArFormat format_merge(ArFormat f,ArFormat p,unsigned clear){
 #undef SET
  format_normalize(&f);return f;
 }
-void ar_rich_free(ArRich *r){free(r->runs);memset(r,0,sizeof *r);}
-int ar_rich_clone(ArRich *dst,const ArRich *src){
- if(dst==src)return 1;ArRich t={0};if(src->count){if(src->count>SIZE_MAX/sizeof(ArRichRun))return 0;t.runs=malloc(src->count*sizeof(ArRichRun));if(!t.runs)return 0;t.count=t.capacity=src->count;memcpy(t.runs,src->runs,t.count*sizeof(ArRichRun));}ar_rich_free(dst);*dst=t;return 1;
+static const char *const preset_fonts[AR_FONT_PRESETS]={"Sans","Serif","Monospace","DejaVu Sans","DejaVu Serif","Liberation Sans"};
+int ar_font_name_valid(const char *name){
+ if(!name||!*name)return 0;const unsigned char *p=(const unsigned char *)name;
+ while(*p){unsigned c=*p++,n=0,min=0;if(c<32||c==127)return 0;if(c<128)continue;
+  if(c>=0xc2&&c<=0xdf){c&=31;n=1;min=0x80;}else if(c>=0xe0&&c<=0xef){c&=15;n=2;min=0x800;}else if(c>=0xf0&&c<=0xf4){c&=7;n=3;min=0x10000;}else return 0;
+  while(n--){if((*p&0xc0)!=0x80)return 0;c=(c<<6)|(*p++&63);}
+  if(c<min||c>0x10ffff||(c>=0xd800&&c<=0xdfff)||(c>=0x80&&c<=0x9f))return 0;
+ }return 1;
 }
-int ar_rich_equal(const ArRich *a,const ArRich *b){return a->count==b->count&&(!a->count||!memcmp(a->runs,b->runs,a->count*sizeof(ArRichRun)));}
+const char *ar_rich_font_name(const ArRich *r,uint32_t id){if(id<AR_FONT_PRESETS)return preset_fonts[id];size_t i=id-AR_FONT_PRESETS;return r&&i<r->font_count?r->fonts[i]:NULL;}
+int ar_rich_font_intern(ArRich *r,const char *name,uint32_t *id){
+ if(!r||!id||!ar_font_name_valid(name))return 0;
+ for(uint32_t i=0;i<AR_FONT_PRESETS;i++)if(!strcmp(name,preset_fonts[i])){*id=i;return 1;}
+ for(size_t i=0;i<r->font_count;i++)if(!strcmp(name,r->fonts[i])){*id=(uint32_t)i+AR_FONT_PRESETS;return 1;}
+ if(r->font_count>=UINT32_MAX-AR_FONT_PRESETS)return 0;
+ if(r->font_count==r->font_capacity){size_t n=r->font_capacity?r->font_capacity*2:8;if(n<r->font_capacity||n>SIZE_MAX/sizeof *r->fonts)return 0;char **f=realloc(r->fonts,n*sizeof *f);if(!f)return 0;r->fonts=f;r->font_capacity=n;}
+ size_t n=strlen(name)+1;char *copy=malloc(n);if(!copy)return 0;memcpy(copy,name,n);*id=(uint32_t)r->font_count+AR_FONT_PRESETS;r->fonts[r->font_count++]=copy;return 1;
+}
+int ar_rich_font_remap(ArRich *dst,const ArRich *src,ArFormat *f){if(!(f->mask&AR_R_FONT))return 1;return ar_rich_font_intern(dst,ar_rich_font_name(src,f->font),&f->font);}
+void ar_rich_free(ArRich *r){free(r->runs);for(size_t i=0;i<r->font_count;i++)free(r->fonts[i]);free(r->fonts);memset(r,0,sizeof *r);}
+size_t ar_rich_bytes(const ArRich *r){size_t n=r->capacity*sizeof(ArRichRun)+r->font_capacity*sizeof(char *);for(size_t i=0;i<r->font_count;i++)n+=strlen(r->fonts[i])+1;return n;}
+int ar_rich_clone(ArRich *dst,const ArRich *src){
+ if(dst==src)return 1;ArRich t={0};if(src->count){if(src->count>SIZE_MAX/sizeof(ArRichRun))return 0;t.runs=malloc(src->count*sizeof(ArRichRun));if(!t.runs)return 0;t.count=t.capacity=src->count;memcpy(t.runs,src->runs,t.count*sizeof(ArRichRun));}
+ for(size_t i=0;i<src->font_count;i++){uint32_t id;if(!ar_rich_font_intern(&t,src->fonts[i],&id)||id!=i+AR_FONT_PRESETS){ar_rich_free(&t);return 0;}}
+ ar_rich_free(dst);*dst=t;return 1;
+}
+int ar_rich_equal(const ArRich *a,const ArRich *b){
+ if(a->count!=b->count||a->font_count!=b->font_count||(a->count&&memcmp(a->runs,b->runs,a->count*sizeof(ArRichRun))))return 0;
+ for(size_t i=0;i<a->font_count;i++)if(strcmp(a->fonts[i],b->fonts[i]))return 0;return 1;
+}
+/* Move the unchanged name table with the rebuilt run array. No per-keystroke name allocation. */
+static void replace_runs(ArRich *r,ArRich *t){
+ free(r->runs);r->runs=t->runs;r->count=t->count;r->capacity=t->capacity;
+ if(!r->count)ar_rich_free(r);
+}
 static int add_run(ArRich *r,size_t a,size_t b,ArFormat f){
  if(a==b||!f.mask)return 1;if(a>b||b>UINT32_MAX)return 0;
  if(r->count){ArRichRun *p=r->runs+r->count-1;if(p->end>a)return 0;if(p->end==a&&!memcmp(&p->format,&f,sizeof f)){p->end=(uint32_t)b;return 1;}}
@@ -51,15 +81,16 @@ static int add_run(ArRich *r,size_t a,size_t b,ArFormat f){
  r->runs[r->count++]=(ArRichRun){(uint32_t)a,(uint32_t)b,f};return 1;
 }
 int ar_rich_valid(const ArRich *r,const char *s){
+ if(r->font_count>UINT32_MAX-AR_FONT_PRESETS)return 0;for(size_t i=0;i<r->font_count;i++)if(!ar_font_name_valid(r->fonts[i]))return 0;
  size_t n=strlen(s),last=0;for(size_t i=0;i<r->count;i++){const ArRichRun *p=r->runs+i;ArFormat f=p->format;format_normalize(&f);
-  if(p->start<last||p->start>=p->end||p->end>n||!p->format.mask||!format_valid(p->format)||memcmp(&f,&p->format,sizeof f)||((unsigned char)s[p->start]&0xc0)==0x80||((unsigned char)s[p->end]&0xc0)==0x80)return 0;last=p->end;
+  if(p->start<last||p->start>=p->end||p->end>n||!p->format.mask||!format_valid(r,p->format)||memcmp(&f,&p->format,sizeof f)||((unsigned char)s[p->start]&0xc0)==0x80||((unsigned char)s[p->end]&0xc0)==0x80)return 0;last=p->end;
  }return 1;
 }
 ArFormat ar_rich_at(const ArRich *r,size_t byte){
  size_t lo=0,hi=r->count;while(lo<hi){size_t m=lo+(hi-lo)/2;if(r->runs[m].end<=byte)lo=m+1;else hi=m;}return lo<r->count&&r->runs[lo].start<=byte?r->runs[lo].format:(ArFormat){0};
 }
 int ar_rich_apply(ArRich *r,size_t a,size_t b,ArFormat patch,unsigned clear){
- if(a>b||b>UINT32_MAX||!format_valid(patch)||clear&~AR_R_ALL)return 0;if(a==b)return 1;ArRich t={0};size_t pos=a;
+ if(a>b||b>UINT32_MAX||!format_valid(r,patch)||clear&~AR_R_ALL)return 0;if(a==b)return 1;ArRich t={0};size_t pos=a;
  for(size_t i=0;i<r->count;i++){ArRichRun q=r->runs[i];
   if(q.end<=a){if(!add_run(&t,q.start,q.end,q.format))goto bad;continue;}
   if(q.start>=b){if(pos<b&&!add_run(&t,pos,b,format_merge((ArFormat){0},patch,clear)))goto bad;pos=b;if(!add_run(&t,q.start,q.end,q.format))goto bad;continue;}
@@ -70,7 +101,7 @@ int ar_rich_apply(ArRich *r,size_t a,size_t b,ArFormat patch,unsigned clear){
   if(q.end>b&&!add_run(&t,b,q.end,q.format))goto bad;
  }
  if(pos<b&&!add_run(&t,pos,b,format_merge((ArFormat){0},patch,clear)))goto bad;
- ar_rich_free(r);*r=t;return 1;
+ replace_runs(r,&t);return 1;
 bad:ar_rich_free(&t);return 0;
 }
 int ar_rich_splice(ArRich *r,size_t at,size_t remove,size_t insert){
@@ -85,7 +116,7 @@ int ar_rich_splice(ArRich *r,size_t at,size_t remove,size_t insert){
   if(q.end>tail){size_t a=q.start>tail?q.start:tail;if(q.end-tail>UINT32_MAX-at-insert||!add_run(&t,at+insert+(a-tail),at+insert+(q.end-tail),q.format))goto bad;}
  }
  if(!added&&!add_run(&t,at,at+insert,f))goto bad;
- ar_rich_free(r);*r=t;return 1;
+ replace_runs(r,&t);return 1;
 bad:ar_rich_free(&t);return 0;
 }
 void ar_paragraph_range(const char *s,size_t *a,size_t *b){
