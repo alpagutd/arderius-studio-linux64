@@ -1,0 +1,26 @@
+#include "page.h"
+#include "../core/chart.h"
+#include <stdio.h>
+#include <string.h>
+#define PAPER 0xFFFFFF
+#define INK 0x24343D
+#define MUTED 0x536A77
+#define EDGE 0xBDC9CD
+#define HEADER 0xDCE6E8
+#define ACCENT 0x227C78
+#define WARN 0x9A4337
+static const ArTextStyle normal={INK,1,0,AR_TEXT_LEFT};
+static const ArTextStyle muted={MUTED,1,0,AR_TEXT_LEFT};
+static void fill(ArPainter *p,int x,int y,int w,int h,unsigned color){if(w>0&&h>0)p->fill(p->ctx,(ArRect){x,y,w,h},color);}
+typedef struct{ArPainter *p;const Frame *f;} LineCtx;
+static void story_line(void *ctx,unsigned n,const char *s,size_t len){LineCtx *l=ctx;const Frame *f=l->f;ArRect r=f->transform.rect;ar_text_fit(l->p,r.x+TEXT_PAD,r.y+TEXT_PAD+(int)(n*TEXT_LINE_H*f->style.scale),r.w-2*TEXT_PAD,s,len,f->style);}
+static void table(PageDoc *d,ArPainter *p,const Frame *f,int guides){
+ ArRect r=f->transform.rect;ArTableGrid g;char b[96];fill(p,r.x,r.y,r.w,r.h,PAPER);
+ if(page_table_grid(f,&g))for(int y=0;y<g.rows;y++)for(int x=0;x<g.cols;x++){uint32_t sr=f->row+(uint32_t)y,sc=f->col+(uint32_t)x;ArRect cell;if(!page_table_rect(f,sr,sc,&cell))continue;
+ fill(p,cell.x,cell.y,cell.w-1,cell.h-1,sr==0?HEADER:0xF2F6F6);sheet_format(&d->data.sheet,sr,sc,b,sizeof b);ar_text_fit(p,cell.x+3,cell.y+2,cell.w-5,b,strlen(b),normal);}
+ if(guides)ar_border(p,r,EDGE);
+}
+typedef struct {PageDoc *d;const Frame *f;} ChartCtx;
+static int read_chart(void *ctx,size_t index,double *value,char *name,size_t n){ChartCtx *c=ctx;uint32_t r=c->f->row+(uint32_t)index;if(r>=SHEET_ROWS)return 0;sheet_format(&c->d->data.sheet,r,0,name,n);if(n&&!*name)snprintf(name,n,"%u",r+1);Sv v=sheet_value(&c->d->data.sheet,r,c->f->col);if(v.type!=SV_NUMBER)return 0;*value=v.number;return 1;}
+static void chart(PageDoc *d,ArPainter *p,const Frame *f,int guides){ArRect r=f->transform.rect;fill(p,r.x,r.y,r.w,r.h,0xF7FAFA);if(guides)ar_border(p,r,EDGE);if(r.w<80||r.h<48)return;char cl[12],title[40];sheet_column(f->col,cl,sizeof cl);snprintf(title,sizeof title,"%s%u:%s%u",cl,(unsigned)f->row+1,cl,(unsigned)(f->row+6>SHEET_ROWS?SHEET_ROWS:f->row+6));ar_text_fit(p,r.x+5,r.y+3,r.w-10,title,strlen(title),muted);ChartCtx cc={d,f};ChartPoint points[6];ChartScale scale=chart_collect(read_chart,&cc,points,6);int lw=r.w>135?44:16,left=r.x+lw,right=r.x+r.w-7,space=(r.h-26)/6;if(space<3)return;int zero=left+(int)((right-left)*chart_fraction(scale,0));fill(p,zero,r.y+22,1,space*6,EDGE);for(int i=0;i<6;i++){int y=r.y+22+i*space;if(!points[i].valid)continue;int end=left+(int)((right-left)*chart_fraction(scale,points[i].value));int a=end<zero?end:zero,b=end>zero?end:zero;fill(p,a,y+2,b-a,space>15?12:space-2,points[i].value<0?0xC87961:ACCENT);if(space>=16)ar_text_fit(p,r.x+3,y,lw-4,points[i].label,strlen(points[i].label),muted);}}
+int page_render(PageDoc *d,uint32_t page,ArPainter *p,int guides){if(!d||page>=d->page_count||!p||!p->fill||!p->text||!p->image||!p->shape)return 0;fill(p,0,0,PAGE_W,PAGE_H,PAPER);for(size_t i=0;i<d->count;i++){Frame *f=d->frames+i;if(f->page!=page)continue;ArRect r=f->transform.rect;switch(f->kind){case F_TEXT:{int over=0;LineCtx l={p,f};page_flow(d,f,story_line,&l,&over);if(guides){if(!*page_text(d,f)){fill(p,r.x+1,r.y+1,r.w-2,r.h-2,0xEDF6F6);ArTextStyle hint={0x668184,1,0,AR_TEXT_LEFT};const char *note="Type text / F2";ar_text_fit(p,r.x+TEXT_PAD,r.y+TEXT_PAD,r.w-2*TEXT_PAD,note,strlen(note),hint);}ar_border(p,r,0x708A92);fill(p,r.x+r.w-17,r.y+r.h-10,8,8,over?WARN:f->next?ACCENT:0xA8BCC2);}break;}case F_TABLE:table(d,p,f,guides);break;case F_CHART:chart(d,p,f,guides);break;case F_IMAGE:p->image(p->ctx,&f->image,f->transform);break;case F_RECT:case F_ELLIPSE:p->shape(p->ctx,f->kind==F_ELLIPSE,f->transform,f->color);break;}}return 1;}

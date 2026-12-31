@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Build directly from the existing common source snapshot; no copy or fork.
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ROOT=$(cd "$HERE/../.." && pwd)
+SRC=${ARDERIUS_STUDIO_SRC:-"$ROOT/studio-preview/media-workspace-next"}
+OUT=${ARDERIUS_LINUX_BUILD:-"$ROOT/build/linux64"}
+CC=${CC:-gcc}
+case "${1:---build}" in --build|--test|--smoke);;*) echo "Usage: bash $0 [--build|--test|--smoke]" >&2;exit 2;;esac
+test -f "$SRC/app/main.c" && test -f "$SRC/media/app/main.c" || { echo "Studio source missing: $SRC" >&2;exit 1; }
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+SRC=$(cd "$SRC" && pwd)
+FLAGS=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation)
+"$CC" "${FLAGS[@]}" -Werror "$HERE/input.c" "$HERE/tests/test_input.c" -o "$OUT/test-input"
+"$OUT/test-input"
+if [[ "${1:-}" == --test ]]; then
+    bash "$SRC/build-host.sh"
+    exit
+fi
+if [[ "$(uname -m)" != x86_64 ]];then echo "Linux64 target requires x86_64" >&2;exit 1;fi
+if ! pkg-config --exists x11 cairo cairo-xlib;then
+    echo "Install X11 and Cairo development packages (Arch/Velox: libx11 cairo; Debian: libx11-dev libcairo2-dev)." >&2
+    exit 1
+fi
+read -r -a CFLAGS <<< "$(pkg-config --cflags x11 cairo cairo-xlib)"
+read -r -a LIBS <<< "$(pkg-config --libs x11 cairo cairo-xlib)"
+# AR_HOST_TEST currently selects the existing shared POSIX filesystem adapter.
+# No mock headers or syscall stubs are linked; the X11 bridge supplies UI calls.
+FLAGS+=(-DAR_HOST_TEST -I"$HERE/include" "${CFLAGS[@]}")
+cd "$SRC"
+OFFICE=(core/{fileio,story,filebrowse,dropmenu,viewport,sheet,chart,geometry,raster,flow,render,pdf,history,recipe}.c app/{document,page,pagefile,render_page,export,changes,office_tools,wizard}.c app/main.c)
+MEDIA=(media/core/{timeline,media,framefx,analysis,kit,midi,synth,song,session}.c core/{history,geometry,raster,fileio,filebrowse,timeview}.c)
+PLATFORM=("$HERE/x11.c" "$HERE/input.c")
+"$CC" "${FLAGS[@]}" "${OFFICE[@]}" "${PLATFORM[@]}" "${LIBS[@]}" -lm -o "$OUT/arderius-office"
+"$CC" "${FLAGS[@]}" -DAR_UNIFIED=1 -DAR_LINUX_FIXED_SIZE "${MEDIA[@]}" media/app/main.c "${PLATFORM[@]}" "${LIBS[@]}" -lm -o "$OUT/arderius-media"
+"$CC" "${FLAGS[@]}" "${MEDIA[@]}" media/app/kit_cli.c -lm -o "$OUT/ardmedia"
+"$CC" "${FLAGS[@]}" -Werror "$HERE/tests/test_x11.c" "${PLATFORM[@]}" "${LIBS[@]}" -o "$OUT/test-x11"
+file "$OUT/arderius-office" "$OUT/arderius-media"
+echo "Linux64 executables: $OUT"
+if [[ "${1:-}" == --smoke ]];then
+    bash "$HERE/tests/smoke.sh" "$OUT"
+fi

@@ -1,0 +1,3 @@
+#include "flow.h"
+#include <string.h>
+size_t ar_flow(const char *text,size_t off,unsigned cols,unsigned rows,ArLine draw,void *ctx){size_t len=strlen(text);if(off>len)off=len;if(!cols)return off;for(unsigned row=0;row<rows&&off<len;row++){size_t n=0,last=(size_t)-1;while(n<cols&&off+n<len&&text[off+n]!='\n'){if(text[off+n]==' ')last=n;n++;}size_t advance=n;if(off+n<len&&text[off+n]=='\n')advance++;else if(n==cols&&off+n<len&&text[off+n]!=' '&&last!=(size_t)-1&&last>0){n=last;advance=last+1;}else if(off+n<len&&text[off+n]==' ')advance++;if(draw)draw(ctx,row,text+off,n);off+=advance;if(!advance)break;}return off;}

@@ -1,0 +1,24 @@
+name: Linux64 port
+on:
+  push:
+    branches: [main]
+    paths: ['platform/linux64/**', 'studio-preview/media-workspace-next/**', 'studio-preview/0.01/ide/**', '.github/workflows/linux64.yml']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install X11 and Cairo SDK
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libx11-dev libcairo2-dev xvfb xauth fonts-dejavu-core ffmpeg poppler-utils xdotool espeak-ng fp-compiler lua5.4 libsqlite3-dev
+      - name: Shared engine regression
+        run: bash platform/linux64/build.sh --test
+      - name: Native Linux64 build and real X11 smoke
+        run: xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/build.sh --smoke
+      - name: Real-file acceptance (IDE, Office, media)
+        run: xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/acceptance/run.sh

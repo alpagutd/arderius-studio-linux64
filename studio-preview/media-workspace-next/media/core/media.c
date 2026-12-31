@@ -1,0 +1,74 @@
+#include "../../core/fileio.h"
+#include "media.h"
+#include <stdlib.h>
+#include <string.h>
+#include <limits.h>
+
+static uint32_t le32(const unsigned char *p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
+static unsigned le16(const unsigned char *p){return p[0]|(unsigned)p[1]<<8;}
+static int readn(ArFile *f,void *p,size_t n){return ar_fread(p,1,n,f)==n;}
+static int writeb(ArFile *f,const void *p,size_t n){return ar_fwrite(p,1,n,f)==n;}
+static int w32(ArFile *f,uint32_t x){unsigned char b[4]={x,x>>8,x>>16,x>>24};return writeb(f,b,4);}
+static int w16(ArFile *f,unsigned x){unsigned char b[2]={x,x>>8};return writeb(f,b,2);}
+static int tag(ArFile *f,const char *s){return writeb(f,s,4);}
+static int seekpos(ArFile *f,uint64_t p){return p<=LONG_MAX&&ar_fseek(f,(long)p,SEEK_SET)==0;}
+static int filesize(ArFile *f,uint64_t *size){if(ar_fseek(f,0,SEEK_END))return 0;long v=ar_ftell(f);if(v<0||ar_fseek(f,0,SEEK_SET))return 0;*size=(uint64_t)v;return 1;}
+int ar_source_open(ArSource *s,unsigned kind,const char *path){
+ ar_io_clear();
+ memset(s,0,sizeof *s);s->file=ar_fopen(path,"rb");if(!s->file)return 0;ArFile *f=s->file;uint64_t size;
+ unsigned char b[24];if(!filesize(f,&size))goto bad;
+ if(kind==AR_VIDEO){if(!readn(f,b,16)||memcmp(b,"ARDV01\0\0",8)||le32(b+8)!=AR_VW||le32(b+12)!=AR_VH||size<=16||(size-16)%AR_VBYTES)goto bad;
+  s->offset=16;s->ticks=(size-16)/AR_VBYTES*AR_VSTEP;}
+ else if(kind==AR_AUDIO){if(!readn(f,b,12)||memcmp(b,"RIFF",4)||memcmp(b+8,"WAVE",4))goto bad;uint64_t end=(uint64_t)le32(b+4)+8;if(end>size||end<12)goto bad;
+  uint64_t pos=12;unsigned channels=0;uint32_t databytes=0;long dataoffset=0;
+  while(pos+8<=end){if(!seekpos(f,pos)||!readn(f,b,8))goto bad;uint32_t n=le32(b+4);uint64_t body=pos+8,next=body+n+(n&1u);if(next>end)goto bad;
+   if(!memcmp(b,"fmt ",4)){if(n<16||!readn(f,b,16)||le16(b)!=1||(le16(b+2)!=1&&le16(b+2)!=2)||le32(b+4)!=AR_RATE||le16(b+14)!=16||le16(b+12)!=2*le16(b+2)||le32(b+8)!=AR_RATE*2*le16(b+2))goto bad;channels=le16(b+2);}
+   else if(!memcmp(b,"data",4)&&!dataoffset){if(body>LONG_MAX)goto bad;dataoffset=(long)body;databytes=n;}
+   pos=next;
+  }
+  if(!channels||!dataoffset||!databytes||databytes%(channels*2))goto bad;s->channels=channels;s->offset=dataoffset;s->ticks=databytes/(channels*2);
+ }else goto bad;s->kind=kind;return 1;
+ bad:ar_source_close(s);return 0;
+}
+void ar_source_close(ArSource *s){if(s->file)ar_fclose(s->file);memset(s,0,sizeof *s);}
+int ar_source_audio(ArSource *s,uint64_t at,unsigned n,int16_t *out){if(!s->file||s->kind!=AR_AUDIO||n>AR_BLOCK||at>s->ticks||n>s->ticks-at)return 0;unsigned char b[AR_BLOCK*4];unsigned ch=s->channels;if(!seekpos(s->file,(uint64_t)s->offset+at*ch*2)||!readn(s->file,b,n*ch*2))return 0;for(unsigned i=0;i<n;i++){out[i*2]=(int16_t)le16(b+i*ch*2);out[i*2+1]=ch==2?(int16_t)le16(b+i*4+2):out[i*2];}return 1;}
+int ar_source_video(ArSource *s,uint64_t at,unsigned char *bgr){return s->file&&s->kind==AR_VIDEO&&at<s->ticks&&seekpos(s->file,(uint64_t)s->offset+at/AR_VSTEP*AR_VBYTES)&&readn(s->file,bgr,AR_VBYTES);}
+int ar_media_open(ArMedia *m,const ArTimeline *t){memset(m,0,sizeof *m);if(!ar_timeline_valid(t))return 0;m->timeline=t;m->count=t->count;if(!m->count)return 1;m->sources=calloc(m->count,sizeof *m->sources);if(!m->sources)return 0;for(size_t i=0;i<m->count;i++){const ArClip *c=t->clips+i;if(!ar_source_open(&m->sources[i],c->kind,c->path)||c->in>m->sources[i].ticks||c->len>m->sources[i].ticks-c->in){ar_media_close(m);return 0;}}return 1;}
+void ar_media_close(ArMedia *m){if(m->sources){for(size_t i=0;i<m->count;i++)ar_source_close(m->sources+i);free(m->sources);}memset(m,0,sizeof *m);}
+void ar_media_extra(ArMedia *m,void *ctx,ArExtraMix mix,uint64_t duration){m->extra=ctx;m->extra_mix=mix;m->extra_duration=duration;}
+uint64_t ar_media_duration(const ArMedia *m){uint64_t n=ar_duration(m->timeline);return n<m->extra_duration?m->extra_duration:n;}
+static int16_t clamp(double x){return x>32767?32767:x< -32768?-32768:(int16_t)x;}
+int ar_mix(ArMedia *m,uint64_t at,unsigned n,int16_t *out){
+ if(!m->timeline||n>AR_BLOCK||UINT64_MAX-at<n)return 0;double mix[AR_BLOCK*2]={0};int16_t data[AR_BLOCK*2];
+ for(size_t i=0;i<m->count;i++){const ArClip *c=m->timeline->clips+i;if(c->kind!=AR_AUDIO||!ar_audible(m->timeline,c->track))continue;uint64_t a=at>c->start?at:c->start,b=at+n<c->start+c->len?at+n:c->start+c->len;if(a>=b)continue;unsigned count=(unsigned)(b-a),dest=(unsigned)(a-at);uint64_t off=a-c->start;if(!ar_source_audio(m->sources+i,c->in+off,count,data))return 0;
+  double gl=c->gain/100.0*(c->pan>0?(100-c->pan)/100.0:1),gr=c->gain/100.0*(c->pan<0?(100+c->pan)/100.0:1);
+  for(unsigned k=0;k<count;k++){uint64_t p=off+k;double f=1;if(c->fadein&&p<c->fadein)f=(double)p/c->fadein;if(c->fadeout&&c->len-1-p<c->fadeout){double q=(double)(c->len-1-p)/c->fadeout;if(q<f)f=q;}mix[2*(dest+k)]+=data[2*k]*gl*f;mix[2*(dest+k)+1]+=data[2*k+1]*gr*f;}
+ }if(m->extra_mix&&!m->extra_mix(m->extra,at,n,mix))return 0;for(unsigned i=0;i<n*2;i++)out[i]=clamp(mix[i]);return 1;
+}
+int ar_frame(ArMedia *m,uint64_t at,unsigned char *bgr){if(!m->timeline)return 0;size_t best=SIZE_MAX;for(size_t i=0;i<m->count;i++){const ArClip *c=m->timeline->clips+i;if(c->kind==AR_VIDEO&&ar_audible(m->timeline,c->track)&&at>=c->start&&at-c->start<c->len&&(best==SIZE_MAX||c->track>=m->timeline->clips[best].track))best=i;}if(best==SIZE_MAX){memset(bgr,0,AR_VBYTES);return 1;}const ArClip *c=m->timeline->clips+best;return ar_source_video(m->sources+best,c->in+at-c->start,bgr);}
+int ar_frame_filtered(ArMedia *m,uint64_t at,unsigned char *bgr,const ArFrameFx *fx){return ar_fx_valid(fx)&&ar_frame(m,at,bgr)&&ar_fx_apply(fx,bgr,AR_VW,AR_VH,AR_VBYTES);}
+static int audio_bytes(ArFile *f,const int16_t *p,unsigned n){unsigned char b[AR_BLOCK*4];for(unsigned i=0;i<n*2;i++){unsigned v=(uint16_t)p[i];b[i*2]=v;b[i*2+1]=v>>8;}return writeb(f,b,n*4);}
+static int stream_audio(ArMedia *m,ArFile *f,uint64_t at,uint64_t n){int16_t p[AR_BLOCK*2];while(n){unsigned k=n>AR_BLOCK?AR_BLOCK:(unsigned)n;if(!ar_mix(m,at,k,p)||!audio_bytes(f,p,k))return 0;at+=k;n-=k;}return 1;}
+static ArFile *newout(const char *path){return ar_stage_open(path,0);}
+static int finish(ArFile *f,const char *path,int ok){return ar_stage_finish(f,path,ok,0);}
+static int wavfmt(ArFile *f){return w16(f,1)&&w16(f,2)&&w32(f,AR_RATE)&&w32(f,AR_RATE*4)&&w16(f,4)&&w16(f,16);}
+int ar_export_wav(ArMedia *m,const char *path){uint64_t n=ar_media_duration(m);if(!n||n>((uint64_t)LONG_MAX-44)/4||n>(UINT32_MAX-36u)/4)return 0;ArFile *f=newout(path);if(!f)return 0;uint32_t bytes=(uint32_t)(n*4);int ok=tag(f,"RIFF")&&w32(f,36+bytes)&&tag(f,"WAVE")&&tag(f,"fmt ")&&w32(f,16)&&wavfmt(f)&&tag(f,"data")&&w32(f,bytes)&&stream_audio(m,f,0,n);return finish(f,path,ok);}
+/* AVI 1.0, DIB 24-bit bottom-up + PCM stereo. Fixed block sizes allow
+   streaming index generation without holding frame data or index in memory. */
+#define ABYTES (AR_VSTEP*4)
+#define CHUNK (8+AR_VBYTES+8+ABYTES)
+static int strhdr(ArFile *f,int video,uint32_t frames){return tag(f,"strh")&&w32(f,56)&&tag(f,video?"vids":"auds")&&tag(f,video?"DIB ":"\0\0\0\0")&&w32(f,0)&&w16(f,0)&&w16(f,0)&&w32(f,0)&&w32(f,video?1:4)&&w32(f,video?10:AR_RATE*4)&&w32(f,0)&&w32(f,video?frames:frames*AR_VSTEP)&&w32(f,video?AR_VBYTES:ABYTES)&&w32(f,UINT32_MAX)&&w32(f,video?0:4)&&w16(f,0)&&w16(f,0)&&w16(f,video?AR_VW:0)&&w16(f,video?AR_VH:0);}
+int ar_export_avi_filtered(ArMedia *m,const char *path,const ArFrameFx *fx){
+ if(!ar_fx_valid(fx))return 0;
+ uint64_t n=ar_media_duration(m);uint64_t frames=(n+AR_VSTEP-1)/AR_VSTEP;uint64_t total=332+frames*(CHUNK+32u);if(!frames||total>UINT32_MAX||total>LONG_MAX)return 0;uint32_t k=(uint32_t)frames;
+ ArFile *f=newout(path);if(!f)return 0;unsigned char *buf=malloc(AR_VBYTES);if(!buf)return finish(f,path,0);
+ int ok=tag(f,"RIFF")&&w32(f,(uint32_t)total-8)&&tag(f,"AVI ")&&tag(f,"LIST")&&w32(f,292)&&tag(f,"hdrl")&&tag(f,"avih")&&w32(f,56)&&w32(f,100000)&&w32(f,CHUNK*10)&&w32(f,0)&&w32(f,16)&&w32(f,k)&&w32(f,0)&&w32(f,2)&&w32(f,AR_VBYTES)&&w32(f,AR_VW)&&w32(f,AR_VH)&&w32(f,0)&&w32(f,0)&&w32(f,0)&&w32(f,0);
+ ok=ok&&tag(f,"LIST")&&w32(f,116)&&tag(f,"strl")&&strhdr(f,1,k)&&tag(f,"strf")&&w32(f,40)&&w32(f,40)&&w32(f,AR_VW)&&w32(f,AR_VH)&&w16(f,1)&&w16(f,24)&&w32(f,0)&&w32(f,AR_VBYTES)&&w32(f,0)&&w32(f,0)&&w32(f,0)&&w32(f,0);
+ ok=ok&&tag(f,"LIST")&&w32(f,92)&&tag(f,"strl")&&strhdr(f,0,k)&&tag(f,"strf")&&w32(f,16)&&wavfmt(f);
+ ok=ok&&tag(f,"LIST")&&w32(f,4+k*CHUNK)&&tag(f,"movi");
+ for(uint32_t i=0;ok&&i<k;i++){uint64_t at=(uint64_t)i*AR_VSTEP;ok=ar_frame_filtered(m,at,buf,fx)&&tag(f,"00db")&&w32(f,AR_VBYTES);for(int y=AR_VH-1;ok&&y>=0;y--)ok=writeb(f,buf+y*AR_VW*3,AR_VW*3);ok=ok&&tag(f,"01wb")&&w32(f,ABYTES)&&stream_audio(m,f,at,AR_VSTEP);}
+ ok=ok&&tag(f,"idx1")&&w32(f,k*32);for(uint32_t i=0;ok&&i<k;i++){uint32_t pos=4+i*CHUNK;ok=tag(f,"00db")&&w32(f,16)&&w32(f,pos)&&w32(f,AR_VBYTES)&&tag(f,"01wb")&&w32(f,16)&&w32(f,pos+8+AR_VBYTES)&&w32(f,ABYTES);}
+ free(buf);return finish(f,path,ok);
+}
+
+int ar_export_avi(ArMedia *m,const char *path){return ar_export_avi_filtered(m,path,NULL);}

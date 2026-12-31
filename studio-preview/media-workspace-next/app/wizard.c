@@ -1,0 +1,11 @@
+#include "wizard.h"
+#include "../core/recipe.h"
+#include <stdio.h>
+static int text(PageDoc *d,uint32_t pg,ArRect r,const char *s,unsigned bold,unsigned scale){Frame *f=page_add(d,pg,F_TEXT,r);if(!f)return 0;f->style.bold=bold;f->style.scale=scale;return page_set_text(d,f->id,s);}
+static int group(PageDoc *d,uint32_t pg,uint32_t start,uint32_t col,ArIntent intent){char b[128];Frame *f=page_add(d,pg,F_RECT,(ArRect){10,10,540,46});if(!f)return 0;f->color=0xD4E9E7;if(!text(d,pg,(ArRect){20,14,520,42},intent==AR_INTENT_REPORT?"DATA REPORT":"DATA CATALOG",1,2))return 0;snprintf(b,sizeof b,"Worksheet rows %u to %u - live data",start+1,start+6>SHEET_ROWS?SHEET_ROWS:start+6);if(!text(d,pg,(ArRect){15,63,530,50},b,0,1))return 0;
+ if(intent==AR_INTENT_REPORT){f=page_add(d,pg,F_TABLE,(ArRect){15,118,330,145});if(!f)return 0;f->row=start;f->col=0;f=page_add(d,pg,F_CHART,(ArRect){355,118,190,226});if(!f)return 0;f->row=start;f->col=col;if(!text(d,pg,(ArRect){15,270,330,92},"Notes: edit this text. Changes to the worksheet automatically update the table and chart.",0,1))return 0;}
+ else{for(unsigned i=0;i<6;i++){unsigned r=start+i;if(r>=SHEET_ROWS)break;int x=15+(int)(i%2)*269,y=118+(int)(i/2)*84;f=page_add(d,pg,F_TABLE,(ArRect){x,y,260,38});if(!f)return 0;f->row=r;f->col=0;/* one record per card */if(!text(d,pg,(ArRect){x,y+40,260,32},"Description / image space",0,1))return 0;}}
+ return 1;}
+int page_wizard(PageDoc *d,const char *intent,uint32_t col,uint32_t *first,uint32_t *count){ArIntent kind=ar_intent(intent);if(kind==AR_INTENT_UNKNOWN||col>=SHEET_COLS)return 0;ArRanges r;ar_ranges_init(&r,6);for(size_t i=0;i<d->data.sheet.count;i++)if(!ar_ranges_offer(&r,d->data.sheet.cells[i].row)){ar_ranges_free(&r);return 0;}if(!r.count&&!ar_ranges_offer(&r,1)){ar_ranges_free(&r);return 0;}
+ uint32_t oldpg=d->page_count,oldid=d->next_id;size_t oldcount=d->count;int ok=r.count<=UINT32_MAX-oldpg;if(ok){d->page_count+=(uint32_t)r.count;for(size_t i=0;i<r.count;i++)if(!group(d,oldpg+(uint32_t)i,r.starts[i],col,kind)){ok=0;break;}}
+ if(!ok){while(d->count>oldcount)page_delete(d,d->frames[d->count-1].id);d->page_count=oldpg;d->next_id=oldid;}else{if(first)*first=oldpg;if(count)*count=(uint32_t)r.count;}ar_ranges_free(&r);return ok;}

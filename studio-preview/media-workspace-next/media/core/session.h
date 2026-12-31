@@ -1,0 +1,16 @@
+#ifndef ARD_MEDIA_SESSION_H
+#define ARD_MEDIA_SESSION_H
+#include "media.h"
+#include "song.h"
+#include "synth.h"
+/* A single versioned project stores both note/part data and audio/video clips.
+   Source paths remain external; no rendered intermediate asset is required. */
+int ar_session_save(const ArTimeline *t,const ArSong *s,const char *path,int replace);
+int ar_session_load(ArTimeline *t,ArSong *s,const char *path);
+uint64_t ar_session_duration(const ArTimeline *t,const ArSong *s);
+int ar_session_sample(const ArSong *s,uint32_t tick,uint64_t *sample);
+uint32_t ar_session_tick(const ArSong *s,uint64_t sample);
+/* The media renderer borrows timeline and synth until close. Export and
+   preview use the same combined PCM stream. */
+int ar_session_media(ArMedia *m,ArSynth *synth,const ArTimeline *t,const ArSong *s);
+#endif

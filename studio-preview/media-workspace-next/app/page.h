@@ -1,0 +1,50 @@
+#ifndef ARD_PAGE_H
+#define ARD_PAGE_H
+#include "document.h"
+#include "../core/raster.h"
+#include "../core/flow.h"
+#include "../core/render.h"
+#define PAGE_W 560
+#define PAGE_H 400
+#define FRAME_MIN 24
+#define TEXT_PAD 5
+#define TEXT_CHAR_W AR_GLYPH_W
+#define TEXT_LINE_H AR_GLYPH_H
+#define DTP_FIRST_ID 1u
+typedef enum { F_TEXT=1,F_TABLE,F_CHART,F_IMAGE,F_RECT,F_ELLIPSE } FrameKind;
+typedef struct {
+ uint32_t id,page,next,text_root; FrameKind kind; ArTransform transform;
+ unsigned color; ArTextStyle style; uint32_t row,col; char *text; ArImage image;
+} Frame;
+typedef enum { AR_MODE_DTP=1, AR_MODE_WORD=2, AR_MODE_SHEET=3 } ArOfficeMode;
+typedef struct {uint32_t word_margin,word_landscape,sheet_width,sheet_height,sheet_grid;} ArOfficeLayout;
+typedef struct {OfficeDoc data; ArOfficeLayout layout; ArOfficeMode mode; Frame *frames; size_t count,capacity;uint32_t page_count,next_id;} PageDoc;
+void page_init(PageDoc *d);
+void page_free(PageDoc *d);
+int page_new(PageDoc *d,ArOfficeMode mode);
+int page_layout_valid(ArOfficeLayout value);
+int page_mode_valid(const PageDoc *d);
+Frame *page_word(PageDoc *d);
+int page_splice_text(PageDoc *d,uint32_t id,size_t at,size_t remove,const char *insert,size_t n);
+Frame *page_find(PageDoc *d,uint32_t id);
+Frame *page_add(PageDoc *d,uint32_t page,FrameKind kind,ArRect rect);
+void page_normalize(Frame *f);
+int page_set_text(PageDoc *d,uint32_t id,const char *text);
+const char *page_text(PageDoc *d,const Frame *f);
+int page_link(PageDoc *d,uint32_t from,uint32_t to);
+size_t page_flow(PageDoc *d,const Frame *f,ArLine draw,void *ctx,int *overset);
+int page_delete(PageDoc *d,uint32_t id);
+int page_layer_step(PageDoc *d,uint32_t id,int forward);
+int page_layer(PageDoc *d,uint32_t id,int front);
+uint32_t page_hit(PageDoc *d,uint32_t page,int x,int y);
+int page_demo(PageDoc *d);
+int page_import_image(PageDoc *d,uint32_t page,const char *path,uint32_t *id);
+int page_save(const PageDoc *d,const char *path);
+int page_load(PageDoc *d,const char *path);
+/* Logical table geometry is shared by the renderer and the cell editor. */
+typedef struct {int rows,cols,cw,rh;} ArTableGrid;
+int page_table_grid(const Frame *f,ArTableGrid *g);
+int page_table_rect(const Frame *f,uint32_t row,uint32_t col,ArRect *cell);
+int page_table_hit(const Frame *f,int x,int y,uint32_t *row,uint32_t *col);
+int page_render(PageDoc *d,uint32_t pg,ArPainter *p,int guides);
+#endif

@@ -1,0 +1,100 @@
+#include "song.h"
+#include "../../core/fileio.h"
+#include <stdlib.h>
+#include <string.h>
+#include <limits.h>
+static int reserve(ArSong *s){
+    if(s->count<s->capacity)return 1;
+    size_t n=s->capacity?s->capacity*2:8;if(n<s->capacity||n>SIZE_MAX/sizeof *s->parts)return 0;
+    ArPart *p=realloc(s->parts,n*sizeof *p);if(!p)return 0;s->parts=p;s->capacity=n;return 1;
+}
+void ar_song_init(ArSong *s){memset(s,0,sizeof *s);s->next=1;s->ppqn=480;s->tempo=500000;}
+void ar_song_free(ArSong *s){for(size_t i=0;i<s->count;i++)am_midi_free(&s->parts[i].notes);free(s->parts);ar_song_init(s);}
+ArPart *ar_part(ArSong *s,uint32_t id){for(size_t i=0;i<s->count;i++)if(s->parts[i].id==id)return s->parts+i;return NULL;}
+static int overlaps(const ArSong *s,uint32_t skip,unsigned track,uint32_t start,uint32_t len){
+    for(size_t i=0;i<s->count;i++){const ArPart *p=s->parts+i;if(p->id!=skip&&p->track==track&&start<p->start+p->length&&p->start<start+len)return 1;}return 0;
+}
+static int note_valid(AmNote n,uint32_t length){return n.channel==0&&n.key<128&&n.velocity&&n.velocity<128&&n.length&&n.start<length&&n.length<=length-n.start;}
+int ar_song_valid(const ArSong *s){
+    if(!s||!s->next||!s->ppqn||s->ppqn>32767||!s->tempo||s->tempo>0xffffff||(s->mute|s->solo)>>16)return 0;
+    for(size_t i=0;i<s->count;i++){const ArPart *p=s->parts+i;
+        if(!p->id||p->id>=s->next||p->track>=AR_MIDI_TRACKS||!p->length||p->start>UINT32_MAX-p->length||overlaps(s,p->id,p->track,p->start,p->length))return 0;
+        for(size_t j=0;j<i;j++)if(s->parts[j].id==p->id)return 0;
+        for(size_t j=0;j<p->notes.count;j++){AmNote n=p->notes.notes[j];if(!note_valid(n,p->length))return 0;
+            for(size_t k=0;k<j;k++){AmNote b=p->notes.notes[k];if(n.key==b.key&&n.start<b.start+b.length&&b.start<n.start+n.length)return 0;}}
+    }return 1;
+}
+static int clone_notes(AmMidi *d,const AmMidi *s){
+    am_midi_init(d);d->ppqn=s->ppqn;d->tempo=s->tempo;
+    if(!s->count)return 1;if(s->count>SIZE_MAX/sizeof *s->notes)return 0;
+    d->notes=malloc(s->count*sizeof *s->notes);if(!d->notes)return 0;
+    memcpy(d->notes,s->notes,s->count*sizeof *s->notes);d->count=d->capacity=s->count;return 1;
+}
+int ar_song_clone(ArSong *out,const ArSong *s){
+    ArSong t;ar_song_init(&t);t.next=s->next;t.ppqn=s->ppqn;t.tempo=s->tempo;t.mute=s->mute;t.solo=s->solo;
+    for(size_t i=0;i<s->count;i++){if(!reserve(&t)){ar_song_free(&t);return 0;}ArPart p=s->parts[i];if(!clone_notes(&p.notes,&s->parts[i].notes)){ar_song_free(&t);return 0;}t.parts[t.count++]=p;}
+    ar_song_free(out);*out=t;return 1;
+}
+uint32_t ar_song_add(ArSong *s,unsigned track,uint32_t start,uint32_t len){
+    if(!s||track>=AR_MIDI_TRACKS||!len||start>UINT32_MAX-len||!s->next||s->next==UINT32_MAX||overlaps(s,0,track,start,len)||!reserve(s))return 0;
+    ArPart p={0};p.id=s->next++;p.track=track;p.start=start;p.length=len;am_midi_init(&p.notes);s->parts[s->count++]=p;return p.id;
+}
+int ar_song_remove(ArSong *s,uint32_t id){
+    for(size_t i=0;i<s->count;i++)if(s->parts[i].id==id){am_midi_free(&s->parts[i].notes);memmove(s->parts+i,s->parts+i+1,(s->count-i-1)*sizeof *s->parts);s->count--;return 1;}return 0;
+}
+int ar_song_move(ArSong *s,uint32_t id,unsigned track,uint32_t start){ArPart *p=ar_part(s,id);if(!p||track>=AR_MIDI_TRACKS||start>UINT32_MAX-p->length||overlaps(s,id,track,start,p->length))return 0;p->track=track;p->start=start;return 1;}
+uint32_t ar_song_duplicate(ArSong *s,uint32_t id,unsigned track,uint32_t start){
+    ArPart *p=ar_part(s,id);if(!p)return 0;AmMidi n;if(!clone_notes(&n,&p->notes))return 0;uint32_t len=p->length,newid=ar_song_add(s,track,start,len);if(!newid){am_midi_free(&n);return 0;}
+    ArPart *q=ar_part(s,newid);am_midi_free(&q->notes);q->notes=n;return newid;
+}
+int ar_song_resize(ArSong *s,uint32_t id,uint32_t len){ArPart *p=ar_part(s,id);if(!p||!len||p->start>UINT32_MAX-len||overlaps(s,id,p->track,p->start,len))return 0;for(size_t i=0;i<p->notes.count;i++)if(!note_valid(p->notes.notes[i],len))return 0;p->length=len;return 1;}
+int ar_song_note(ArSong *s,uint32_t id,AmNote n){ArPart *p=ar_part(s,id);return p&&note_valid(n,p->length)&&am_midi_add(&p->notes,n);}
+int ar_song_quantize(ArSong *s,uint32_t id,uint32_t grid){ArPart *p=ar_part(s,id);if(!p)return 0;AmMidi n;if(!clone_notes(&n,&p->notes))return 0;if(!am_midi_quantize(&n,grid)){am_midi_free(&n);return 0;}for(size_t i=0;i<n.count;i++)if(!note_valid(n.notes[i],p->length)){am_midi_free(&n);return 0;}am_midi_free(&p->notes);p->notes=n;return 1;}
+uint32_t ar_song_duration(const ArSong *s){uint32_t end=0;for(size_t i=0;i<s->count;i++){uint32_t n=s->parts[i].start+s->parts[i].length;if(n>end)end=n;}return end;}
+int ar_song_flatten(AmMidi *out,const ArSong *s){
+    if(!ar_song_valid(s))return 0;AmMidi m;am_midi_init(&m);m.ppqn=s->ppqn;m.tempo=s->tempo;
+    for(size_t i=0;i<s->count;i++){const ArPart *p=s->parts+i;unsigned bit=1u<<p->track;if((s->mute&bit)||(s->solo&&!(s->solo&bit)))continue;
+        for(size_t j=0;j<p->notes.count;j++){AmNote n=p->notes.notes[j];n.start+=p->start;n.channel=(uint8_t)p->track;if(!am_midi_add(&m,n)){am_midi_free(&m);return 0;}}}
+    am_midi_free(out);*out=m;return 1;
+}
+int ar_song_import_midi(ArSong *out,const char *path){
+    AmMidi m;am_midi_init(&m);if(!am_midi_load(&m,path))return 0;ArSong s;ar_song_init(&s);s.ppqn=m.ppqn;s.tempo=m.tempo;int ok=1;
+    for(unsigned tr=0;tr<AR_MIDI_TRACKS&&ok;tr++){uint32_t end=0;for(size_t i=0;i<m.count;i++)if(m.notes[i].channel==tr&&m.notes[i].start+m.notes[i].length>end)end=m.notes[i].start+m.notes[i].length;
+        if(!end)continue;uint64_t bar=(uint64_t)s.ppqn*4,rounded=((uint64_t)end+bar-1)/bar*bar;
+        uint32_t id=ar_song_add(&s,tr,0,rounded<=UINT32_MAX?(uint32_t)rounded:end);if(!id){ok=0;break;}
+        for(size_t i=0;i<m.count&&ok;i++){AmNote n=m.notes[i];if(n.channel==tr){n.channel=0;ok=ar_song_note(&s,id,n);}}}
+    am_midi_free(&m);if(ok){ar_song_free(out);*out=s;}else ar_song_free(&s);return ok;
+}
+static int w32(ArFile *f,uint32_t x){unsigned char b[]={x,x>>8,x>>16,x>>24};return ar_fwrite(b,1,4,f)==4;}
+static int r32(ArFile *f,uint32_t *x){unsigned char b[4];if(ar_fread(b,1,4,f)!=4)return 0;*x=(uint32_t)b[0]|(uint32_t)b[1]<<8|(uint32_t)b[2]<<16|(uint32_t)b[3]<<24;return 1;}
+int ar_song_write(ArFile *f,const ArSong *s){
+    if(!ar_song_valid(s)||s->count>UINT32_MAX||ar_fwrite("ARDMID01",1,8,f)!=8||!w32(f,s->ppqn)||!w32(f,s->tempo)||!w32(f,s->next)||!w32(f,s->mute)||!w32(f,s->solo)||!w32(f,(uint32_t)s->count))return 0;
+    for(size_t i=0;i<s->count;i++){const ArPart *p=s->parts+i;if(p->notes.count>UINT32_MAX||!w32(f,p->id)||!w32(f,p->track)||!w32(f,p->start)||!w32(f,p->length)||!w32(f,(uint32_t)p->notes.count))return 0;
+        for(size_t j=0;j<p->notes.count;j++){AmNote n=p->notes.notes[j];if(!w32(f,n.start)||!w32(f,n.length)||!w32(f,n.key)||!w32(f,n.velocity))return 0;}}return 1;
+}
+int ar_song_read(ArSong *out,ArFile *f){
+    if(!out||!f)return 0;ArSong s;ar_song_init(&s);char magic[8];uint32_t ppqn=0,count=0;
+    int ok=ar_fread(magic,1,8,f)==8&&!memcmp(magic,"ARDMID01",8)&&r32(f,&ppqn)&&ppqn&&ppqn<=32767&&r32(f,&s.tempo)&&r32(f,&s.next)&&r32(f,&s.mute)&&r32(f,&s.solo)&&r32(f,&count);
+    s.ppqn=(uint16_t)ppqn;
+    for(uint32_t i=0;ok&&i<count;i++){ArPart p={0};uint32_t nc;am_midi_init(&p.notes);
+        ok=r32(f,&p.id)&&r32(f,&p.track)&&r32(f,&p.start)&&r32(f,&p.length)&&r32(f,&nc)&&reserve(&s);
+        for(uint32_t j=0;ok&&j<nc;j++){uint32_t start,len,key,vel;ok=r32(f,&start)&&r32(f,&len)&&r32(f,&key)&&key<128&&r32(f,&vel)&&vel>0&&vel<128;
+            if(ok){AmNote n={start,len,(uint8_t)key,(uint8_t)vel,0};ok=note_valid(n,p.length)&&am_midi_add(&p.notes,n);}}
+        if(ok)s.parts[s.count++]=p;else am_midi_free(&p.notes);
+    }
+    if(ok)ok=!ar_ferror(f)&&ar_song_valid(&s);
+    if(ok){ar_song_free(out);*out=s;}else{ar_song_free(&s);ar_io_fail("Invalid or unsupported MIDI project");}return ok;
+}
+int ar_song_load(ArSong *out,const char *path){ar_io_clear();ArFile *f=ar_fopen(path,"rb");if(!f)return 0;ArSong s;ar_song_init(&s);int ok=ar_song_read(&s,f)&&ar_fgetc(f)==EOF&&!ar_ferror(f);ar_fclose(f);if(ok){ar_song_free(out);*out=s;}else ar_song_free(&s);return ok;}
+static int validate_save(const char *p,void *ctx){(void)ctx;ArSong s;ar_song_init(&s);int ok=ar_song_load(&s,p);ar_song_free(&s);return ok;}
+int ar_song_save(const ArSong *s,const char *path,int replace){ArFile *f=ar_stage_open(path,replace);if(!f)return 0;return ar_stage_finish_checked(f,path,ar_song_write(f,s),replace,validate_save,NULL);}
+typedef struct {ArSong before,after;} Change;
+static void drop(void *p){Change *c=p;ar_song_free(&c->before);ar_song_free(&c->after);free(c);}
+static int apply(void *ctx,void *p,int forward){Change *c=p;return ar_song_clone(ctx,forward?&c->after:&c->before);}
+static size_t bytes(const ArSong *s){size_t n=sizeof *s;for(size_t i=0;i<s->count;i++){size_t b=sizeof(ArPart)+s->parts[i].notes.count*sizeof(AmNote);if(n>SIZE_MAX-b)return SIZE_MAX;n+=b;}return n;}
+int ar_song_record(ArHistory *h,ArSong *s,ArSong *before){
+    Change *c=malloc(sizeof *c);if(!c)goto rollback;ar_song_init(&c->after);c->before=*before;ar_song_init(before);
+    size_t a=bytes(s),b=bytes(&c->before);
+    if(a>SIZE_MAX-b||!ar_song_clone(&c->after,s)||!ar_history_record(h,(ArChange){c,apply,drop,a+b})){ar_song_free(s);*s=c->before;ar_song_init(&c->before);drop(c);return 0;}return 1;
+rollback:ar_song_free(s);*s=*before;ar_song_init(before);return 0;
+}

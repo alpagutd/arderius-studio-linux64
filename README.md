@@ -1,2 +1,93 @@
-# arderius-studio-linux64
-Arderius Studio for Linux x86-64 — lightweight productivity and creative applications. Apache-2.0.
+# Arderius Studio — Linux64
+
+Compact native productivity and creative software for Linux x86-64, developed
+from the lightweight Arderius Studio architecture. C, X11 and Cairo form the
+current desktop foundation; no Electron, Qt or GTK runtime is required.
+
+**Development preview — not a stable release.** Feedback, native testing and
+code contributions are very welcome.
+
+## What's included
+
+- **Office:** word processing, spreadsheets, DTP pages, tables, simple charts,
+  vector/raster objects, document history, find/replace, PDF and text/CSV export.
+- **Media Workspace:** Audio/DAW, MIDI arrangement and Piano Roll, Video Maker
+  and Media Kit share one editor and editable project. Offline WAV/AVI
+  rendering, basic frame filters and media analysis.
+- **IDE:** editor, Pascal/C/Lua RAD and Wizard/SQL core source and acceptance
+  fixtures. The complete native Linux IDE GUI is not yet ported; the acceptance
+  suite exercises generated C/SQLite forms and real Pascal/Lua programs.
+- **Media CLI:** inspection, scanning, trimming and basic conversion/render.
+- The shared source modules and Linux adapter are compiled directly, with
+  bounded data structures and platform-specific code kept separate.
+
+The Linux64 UI uses native X11/Cairo and the portable shared core. Live audio
+and MIDI I/O, wider codecs, full rich text and Unicode text layout, advanced
+DTP layers, and a persistent per-clip 2D/Lua effects graph remain development
+targets. The media preview is currently silent and audio is rendered offline.
+See [current Linux platform notes](platform/linux64/README.md) for details.
+
+## Build
+
+On Debian/Ubuntu:
+
+```sh
+sudo apt-get update
+sudo apt-get install build-essential pkg-config libx11-dev libcairo2-dev fonts-dejavu-core
+bash platform/linux64/build.sh
+```
+
+On Arch/Velox:
+
+```sh
+sudo pacman -S --needed gcc make pkgconf libx11 cairo ttf-dejavu
+bash platform/linux64/build.sh
+```
+
+Run `build/linux64/arderius-office` or `build/linux64/arderius-media`
+from a suitable working directory. CLI: `build/linux64/ardmedia`.
+A complete Linux graphical IDE is not yet included in these binaries.
+
+## Test
+
+```sh
+bash platform/linux64/build.sh --test
+xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/build.sh --smoke
+xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/acceptance/run.sh
+```
+
+See the [CI workflow](.github/workflows/linux64.yml) for all test tool
+dependencies, including Xvfb, FFmpeg, Free Pascal, Lua, SQLite, eSpeak NG
+and Poppler. CI results are the validation gate for this public snapshot.
+
+## Contributors wanted
+
+We would welcome practical help from C, X11/Cairo, Linux desktop, audio/MIDI,
+DTP and compiler developers, as well as users who can reproduce bugs and
+test real workflows. High-impact opportunities:
+
+- Native Linux IDE (clipboard, compiler processes, SQL and GUI adapter).
+- Professional word processing/spreadsheet/DTP features with a compact core.
+- ALSA device/timing, MIDI and audio export interoperability.
+- Demand-driven video frame server, 2D effects and optional Lua scripting.
+- Tests on different distributions, window managers, HiDPI and accessibility.
+
+Start with [CONTRIBUTING.md](CONTRIBUTING.md), open an issue with a small
+reproduction or proposal, or send a focused pull request. Contributions
+should be portable, testable, economical and preserve copyright notices.
+No runtime LLM is required.
+
+## License and transparency
+
+Original Arderius source in this repository is distributed under
+[Apache License 2.0](LICENSE), copyright 2026 Alpagut Develioglu.
+See [NOTICE](NOTICE), [licensing scope](LICENSE-SCOPE.md) and
+[third-party components](THIRD_PARTY_LICENSES.md). Independent dependencies
+retain their own terms. No bundled external toolchains, user data, private
+development history or separately licensed KolibriOS distribution.
+
+Development has received substantial LLM assistance, including ChatGPT,
+for architecture, code, debugging, tests and documentation. The maintainer
+directs design and release decisions. Generated code is reviewed and tested;
+the applications and rule-based Wizard are designed to run locally without
+an external LLM.
