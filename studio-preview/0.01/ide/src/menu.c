@@ -244,6 +244,15 @@ static const MenuItem tools_items[] = {
     DISABLED("Locale")
 };
 
+#ifdef ARD_LINUX_IDE
+static const MenuItem database_items[] = {
+    ITEM("Database Palette",ACT_SQL_WORKSPACE),
+    ITEM("New Database...",ACT_SQL_NEW), ITEM("Open Database...",ACT_SQL_OPEN),
+    ITEM("Close Database",ACT_SQL_CLOSE),SEPARATOR,
+    ITEM("Edit SQL...",ACT_SQL_EDIT),ITEM("Execute SQL",ACT_SQL_RUN),
+    ITEM("Tables / Views",ACT_SQL_TABLES),ITEM("Table Fields...",ACT_SQL_FIELDS)
+};
+#endif
 static const MenuItem help_items[] = {
     DISABLED("IDE Documentation"),
     DISABLED("Pascal Reference"),
@@ -271,6 +280,9 @@ static const MenuGroup groups[] = {
 
     GROUP("Build", build_items),
     GROUP("Tools", tools_items),
+#ifdef ARD_LINUX_IDE
+    GROUP("Database", database_items),
+#endif
     GROUP("Help", help_items)
 };
 

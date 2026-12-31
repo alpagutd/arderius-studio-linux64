@@ -17,6 +17,7 @@ FLAGS=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation)
 if [[ "${1:-}" == --test ]]; then
     bash "$HERE/tests/shared-ide-fileio.sh"
     bash "$HERE/ide-build.sh" --test
+    bash "$HERE/tests/db-office.sh"
     bash "$HERE/tests/media-ffmpeg.sh"
     bash "$SRC/build-host.sh"
     exit
@@ -35,7 +36,9 @@ cd "$SRC"
 OFFICE=(core/{fileio,story,filebrowse,dropmenu,viewport,sheet,chart,geometry,raster,flow,render,pdf,history,recipe}.c app/{document,page,pagefile,render_page,export,changes,office_tools,wizard}.c app/main.c)
 MEDIA=(-DAR_LINUX_FFMPEG -I"$SRC/media/core" "$HERE/media_ffmpeg.c" media/core/{timeline,media,framefx,analysis,kit,midi,synth,song,session}.c core/{history,geometry,raster,fileio,filebrowse,timeview}.c)
 PLATFORM=("$HERE/x11.c" "$HERE/input.c")
-"$CC" "${FLAGS[@]}" "${OFFICE[@]}" "${PLATFORM[@]}" "${LIBS[@]}" -lm -o "$OUT/arderius-office"
+IDE="$ROOT/studio-preview/0.01/ide/src"
+DB=("$HERE/db_model.c" "$HERE/db_workspace.c" "$IDE/sql/engine.c")
+"$CC" "${FLAGS[@]}" -DARD_LINUX_DATABASE -DARTSQL_HOST -DARTSQL_DYNAMIC -I"$HERE" -I"$IDE" "${OFFICE[@]}" "${DB[@]}" "${PLATFORM[@]}" "${LIBS[@]}" -ldl -lm -o "$OUT/arderius-office"
 "$CC" "${FLAGS[@]}" -DAR_UNIFIED=1 -DAR_LINUX_FIXED_SIZE "${MEDIA[@]}" media/app/main.c "${PLATFORM[@]}" "${LIBS[@]}" -lm -o "$OUT/arderius-media"
 "$CC" "${FLAGS[@]}" "${MEDIA[@]}" media/app/kit_cli.c -lm -o "$OUT/ardmedia"
 "$CC" "${FLAGS[@]}" -Werror "$HERE/tests/test_x11.c" "${PLATFORM[@]}" "${LIBS[@]}" -o "$OUT/test-x11"

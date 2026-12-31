@@ -10,11 +10,11 @@ code contributions are very welcome.
 ## What's included
 
 - **Office:** word processing, spreadsheets, DTP pages, tables, simple charts,
-  vector/raster objects, document history, find/replace, PDF and text/CSV export.
+  vector/raster objects, document history, find/replace, PDF and text/CSV export. Linux64 Spreadsheet also has a Database palette, SQL result import and bounded Pivot Table summaries.
 - **Media Workspace:** Audio/DAW, MIDI arrangement and Piano Roll, Video Maker
   and Media Kit share one editor and editable project. Offline WAV/AVI rendering through system FFmpeg on Linux64, basic frame filters and media analysis.
 - **IDE:** editor, Pascal/C/Lua RAD and Wizard/SQL core source and acceptance
-  fixtures. Native Linux64 IDE menu preview connects the existing editor, RAD, project, Wizard and GCC/Free Pascal/Lua workflows. Not all planned features are available.
+  fixtures. Native Linux64 IDE menu preview connects the existing editor, RAD, project, Wizard and GCC/Free Pascal/Lua workflows. A Database palette and catalog-driven C/SQLite data-app generator are included. Not all planned features are available.
 - **Media CLI:** inspection, scanning, trimming and basic conversion/render.
 - The shared source modules and Linux adapter are compiled directly, with
   bounded data structures and platform-specific code kept separate.
@@ -89,3 +89,24 @@ for architecture, code, debugging, tests and documentation. The maintainer
 directs design and release decisions. Generated code is reviewed and tested;
 the applications and rule-based Wizard are designed to run locally without
 an external LLM.
+
+
+### Shared Database palette (Linux64 source preview)
+
+The Database toolbar button opens a right-hand palette in the IDE and
+Spreadsheet. Use a separate SQLite user database, not the IDE project or
+Wizard catalog. Create/open databases, inspect tables/fields, edit and
+explicitly execute a single SQL statement; query previews are bounded.
+Spreadsheet can import complete results into an empty cell range in a
+single Undo operation, or build a grouped/cross-tab Pivot Table from a
+table, row/column/value fields, optional filter, and SUM/COUNT/AVG/MIN/MAX.
+The first version imports a snapshot, not a saved auto-refresh connection.
+
+The IDE Wizard's Data toggle combines a database schema, category, palette,
+layout, two/all fields and CRUD/Add/Browse operation modes. Eleven catalog
+categories contain typed profiles. It generates a real editable C source
+application using a shared parameterized SQLite model and GUI runtime.
+The generated application can add, update, find, list and confirm deletion
+according to its selected mode. Native C is the initial data-bound GUI
+backend; Pascal/Lua retain their existing compile/run and normal Wizard
+features. See [Database details](platform/linux64/DATABASE.md).

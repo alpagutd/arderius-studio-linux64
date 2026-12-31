@@ -4,6 +4,19 @@
 #include "engine.h"
 #include <string.h>
 #include <stdio.h>
+#include <ctype.h>
+#ifdef ARTSQL_HOST
+#define HOST_SQL_API(X) \
+ X(int,column_count,(ArtStmt *)) \
+ X(const char *,column_name,(ArtStmt *,int)) \
+ X(int,stmt_readonly,(ArtStmt *)) \
+ X(int,bind_parameter_count,(ArtStmt *)) \
+ X(int,total_changes,(ArtDb *)) \
+ X(int,set_authorizer,(ArtDb *,int(*)(void *,int,const char *,const char *,const char *,const char *),void *)) \
+ X(void,progress_handler,(ArtDb *,int,int(*)(void *),void *))
+#else
+#define HOST_SQL_API(X)
+#endif
 /* The SQLite C API is stable. Keep declarations local so the small
    KolibriOS SDK does not need host sqlite development headers. */
 typedef int (*SqlCallback)(void *,int,char **,char **);
@@ -20,7 +33,8 @@ typedef void (*SqlDestructor)(void *);
  X(const unsigned char *,column_text,(ArtStmt *,int)) \
  X(int,finalize,(ArtStmt *)) \
  X(const char *,errmsg,(ArtDb *)) \
- X(const char *,libversion,(void))
+ X(const char *,libversion,(void)) \
+ HOST_SQL_API(X)
 #define FIELD(ret,name,args) ret (*name) args;
 static struct { SQL_API(FIELD) } api;
 #undef FIELD
@@ -142,5 +156,61 @@ int art_sql_col_int(ArtStmt *s,int i){return api.column_int(s,i);}
 const char *art_sql_col_text(ArtStmt *s,int i){return (const char *)api.column_text(s,i);}
 void art_sql_finish(ArtStmt *s){if(s)api.finalize(s);}
 const char *art_sql_error(ArtDb *db){return db?api.errmsg(db):"SQLite unavailable";}
+#ifdef ARTSQL_HOST
+int art_sql_open_existing(const char *path,ArtDb **db)
+{
+    if(!db)return 0;*db=NULL;
+    if(!path||!art_sql_ready())return 0;
+    if(api.open_v2(path,db,2,NULL)!=0){if(*db)api.close(*db);*db=NULL;return 0;}
+    if(!art_sql_exec(*db,"PRAGMA foreign_keys=ON")){art_sql_close(*db);*db=NULL;return 0;}
+    return 1;
+}
+static int user_authorize(void *ctx,int action,const char *a,const char *b,const char *c,const char *d)
+{
+    (void)ctx;(void)c;(void)d;
+    /* No cross-database operations, transaction control or dangerous pragmas.
+       Workbench runs individual statements; SQL views with SELECT remain valid. */
+    if(action==24||action==25||action==22||action==32)return 1;
+    if(action==19 && (!a||strcmp(a,"table_info")))return 1;
+    if(action==31 && b && (!strcmp(b,"load_extension")||!strcmp(b,"writefile")||!strcmp(b,"readfile")))return 1;
+    return 0;
+}
+static int user_progress(void *p){int *count=p;return --*count<=0;}
+static int user_cell(char out[ARTSQL_USER_CELL],const char *in){
+    if(!in){strcpy(out,"NULL");return 0;}unsigned i=0;
+    for(;i<ARTSQL_USER_CELL-1&&in[i];++i){unsigned char c=(unsigned char)in[i];out[i]=(c<32||c==127)?' ':c;}
+    out[i]=0;return in[i]!=0;
+}
+int art_sql_user_query(ArtDb *db,const char *sql,ArtSqlGrid *grid)
+{
+    if(!grid)return 0;memset(grid,0,sizeof *grid);
+    if(!db||!sql||!*sql){strcpy(grid->error,"Open a user database and enter SQL");return 0;}
+    ArtStmt *st=NULL;const char *tail=NULL;int budget=2000,ok=0,before=api.total_changes(db);
+    if(api.set_authorizer(db,user_authorize,NULL)!=0){strcpy(grid->error,"Cannot protect query");return 0;}
+    api.progress_handler(db,1000,user_progress,&budget);
+    if(api.prepare_v2(db,sql,-1,&st,&tail)!=0||!st){snprintf(grid->error,sizeof grid->error,"%s",art_sql_error(db));goto done;}
+    while(tail&&isspace((unsigned char)*tail))++tail;
+    if(tail&&*tail){strcpy(grid->error,"Execute one SQL statement at a time");goto done;}
+    if(api.bind_parameter_count(st)){strcpy(grid->error,"Use literal values in the query console");goto done;}
+    int columns=api.column_count(st);grid->columns=columns>ARTSQL_USER_COLS?ARTSQL_USER_COLS:columns;
+    grid->readonly=api.stmt_readonly(st);
+    if(columns>ARTSQL_USER_COLS)grid->more=1;
+    for(int i=0;i<grid->columns;++i)if(user_cell(grid->headers[i],api.column_name(st,i)))grid->more=1;
+    int rc;
+    while((rc=api.step(st))==ARTSQL_ROW){
+        if(grid->rows<ARTSQL_USER_ROWS){
+            for(int i=0;i<grid->columns;++i)if(user_cell(grid->cells[grid->rows][i],(const char *)api.column_text(st,i)))grid->more=1;
+            ++grid->rows;
+        }else {grid->more=1;if(grid->readonly){rc=ARTSQL_DONE;break;}}
+    }
+    if(rc!=ARTSQL_DONE){snprintf(grid->error,sizeof grid->error,"%s",art_sql_error(db));goto done;}
+    if(!grid->readonly)grid->changes=api.total_changes(db)-before;ok=1;
+done:
+    if(st)api.finalize(st);
+    api.progress_handler(db,0,NULL,NULL);api.set_authorizer(db,NULL,NULL);
+    return ok;
+}
+#endif
+
 
 #endif

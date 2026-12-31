@@ -1,6 +1,6 @@
 /* Application binding for shared directory browser and dropdown geometry. */
 enum{M_NEW=1,M_OPEN,M_SAVE,M_SAVE_AS,M_PDF,M_EXIT,M_UNDO,M_REDO,M_EDIT_TEXT,M_DELETE,
- M_PAGE,M_SHEET,M_TEXT,M_DRAW_TEXT,M_TABLE,M_CHART,M_IMAGE,M_RECT,M_ELLIPSE,M_FRONT,M_BACK,M_LINK,M_PREV,M_NEXT,M_ADD_PAGE,M_WIZARD,M_DEMO,M_IMPORT_SHEET,M_ABOUT,M_WORD_NEW,M_SHEET_NEW,M_DTP_NEW,M_WORD_BOLD,M_WORD_SMALLER,M_WORD_LARGER,M_WORD_ALIGN,M_SELECT_ALL,M_CHART_TOGGLE,M_BIND_CHART,M_EDIT_CELL,M_FIND,M_REPLACE,M_FIND_NEXT,M_WORD_CUT,M_WORD_COPY,M_WORD_PASTE,M_WORD_COLOR,M_WORD_LEFT,M_WORD_CENTER,M_WORD_RIGHT,M_WORD_PORTRAIT,M_WORD_LANDSCAPE,M_WORD_MARGIN_LESS,M_WORD_MARGIN_MORE,M_SHEET_COPY,M_SHEET_PASTE,M_SHEET_CLEAR,M_SHEET_FILL_DOWN,M_SHEET_FILL_RIGHT,M_SHEET_GO,M_SHEET_SUM,M_SHEET_AVG,M_SHEET_MIN,M_SHEET_MAX,M_SHEET_COUNT,M_OPEN_TEXT,M_EXPORT_TEXT,M_OPEN_CSV,M_EXPORT_CSV};
+ M_PAGE,M_SHEET,M_TEXT,M_DRAW_TEXT,M_TABLE,M_CHART,M_IMAGE,M_RECT,M_ELLIPSE,M_FRONT,M_BACK,M_LINK,M_PREV,M_NEXT,M_ADD_PAGE,M_WIZARD,M_DEMO,M_IMPORT_SHEET,M_ABOUT,M_WORD_NEW,M_SHEET_NEW,M_DTP_NEW,M_WORD_BOLD,M_WORD_SMALLER,M_WORD_LARGER,M_WORD_ALIGN,M_SELECT_ALL,M_CHART_TOGGLE,M_BIND_CHART,M_EDIT_CELL,M_FIND,M_REPLACE,M_FIND_NEXT,M_WORD_CUT,M_WORD_COPY,M_WORD_PASTE,M_WORD_COLOR,M_WORD_LEFT,M_WORD_CENTER,M_WORD_RIGHT,M_WORD_PORTRAIT,M_WORD_LANDSCAPE,M_WORD_MARGIN_LESS,M_WORD_MARGIN_MORE,M_SHEET_COPY,M_SHEET_PASTE,M_SHEET_CLEAR,M_SHEET_FILL_DOWN,M_SHEET_FILL_RIGHT,M_SHEET_GO,M_SHEET_SUM,M_SHEET_AVG,M_SHEET_MIN,M_SHEET_MAX,M_SHEET_COUNT,M_OPEN_TEXT,M_EXPORT_TEXT,M_OPEN_CSV,M_EXPORT_CSV,M_DATABASE};
 #define MI(l,c) {l,c}
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 static const ArMenuItem fm[]={MI("New",M_NEW),MI("Open...",M_OPEN),MI("Save",M_SAVE),MI("Save As...",M_SAVE_AS),MI("Export PDF...",M_PDF),MI("Exit",M_EXIT)};
@@ -20,7 +20,11 @@ static const ArMenuItem word_layout_menu[]={MI("Portrait",M_WORD_PORTRAIT),MI("L
 static const ArMenuItem word_view[]={MI("Larger text",M_WORD_LARGER),MI("Smaller text",M_WORD_SMALLER)};
 static const ArMenuItem sheet_edit[]={MI("Undo  F7",M_UNDO),MI("Redo  F8",M_REDO),MI("Copy Range  Ctrl+C",M_SHEET_COPY),MI("Paste Range  Ctrl+V",M_SHEET_PASTE),MI("Clear Range  Del",M_SHEET_CLEAR),MI("Fill Down  Ctrl+D",M_SHEET_FILL_DOWN),MI("Fill Right  Ctrl+R",M_SHEET_FILL_RIGHT),MI("Go to Cell...  Ctrl+G",M_SHEET_GO)};
 static const ArMenuItem sheet_view[]={MI("Show / Hide Chart",M_CHART_TOGGLE)};
-static const ArMenuItem sheet_data[]={MI("Bind Chart to Cell",M_BIND_CHART),MI("Import Worksheet...",M_IMPORT_SHEET)};
+static const ArMenuItem sheet_data[]={MI("Bind Chart to Cell",M_BIND_CHART),MI("Import Worksheet...",M_IMPORT_SHEET)
+#ifdef ARD_LINUX_DATABASE
+,MI("Database Palette",M_DATABASE)
+#endif
+};
 static const ArMenuItem sheet_formula[]={MI("SUM",M_SHEET_SUM),MI("AVERAGE",M_SHEET_AVG),MI("MIN",M_SHEET_MIN),MI("MAX",M_SHEET_MAX),MI("COUNT",M_SHEET_COUNT),MI("Edit Formula  F2",M_EDIT_CELL)};
 static const ArMenuItem sheet_tools[]={MI("Load Spreadsheet Demo",M_DEMO)};
 static const ArMenuItem home_file[]={MI("Open Document...",M_OPEN),MI("Load DTP Demo",M_DEMO),MI("Exit",M_EXIT)};
@@ -51,6 +55,9 @@ static void run_menu(int a){inline_edit=0;place_kind=placing=0;if(!commit())retu
  case M_WORD_PORTRAIT:case M_WORD_LANDSCAPE:case M_WORD_MARGIN_LESS:case M_WORD_MARGIN_MORE:{ArOfficeLayout l=model.layout;if(a==M_WORD_PORTRAIT||a==M_WORD_LANDSCAPE)l.word_landscape=a==M_WORD_LANDSCAPE;else if(a==M_WORD_MARGIN_LESS)l.word_margin=l.word_margin>25?l.word_margin-10:15;else l.word_margin=l.word_margin<65?l.word_margin+10:75;layout_apply(l);break;}
  case M_SHEET_COPY:case M_SHEET_PASTE:case M_SHEET_CLEAR:case M_SHEET_FILL_DOWN:case M_SHEET_FILL_RIGHT:sheet_cmd(a-M_SHEET_COPY+1);break;case M_SHEET_GO:tool_address[0]=0;pro_open(2);break;
  case M_SHEET_SUM:case M_SHEET_AVG:case M_SHEET_MIN:case M_SHEET_MAX:case M_SHEET_COUNT:{const char *fn[]={"SUM","AVERAGE","MIN","MAX","COUNT"};sheet_calc(fn[a-M_SHEET_SUM]);break;}
+ #ifdef ARD_LINUX_DATABASE
+ case M_DATABASE:office_db_toggle();break;
+#endif
  case M_CHART_TOGGLE:sheet_chart=!sheet_chart;visible();break;case M_BIND_CHART:action(5);break;
  case M_PAGE:table_focus=0;page_mode=1;break;case M_SHEET:table_focus=0;page_mode=0;visible();break;
  case M_TEXT:page_mode=1;add_frame(F_TEXT);break;case M_DRAW_TEXT:page_mode=1;draw_tool(F_TEXT);break;case M_TABLE:page_mode=1;add_frame(F_TABLE);break;case M_CHART:page_mode=1;add_frame(F_CHART);break;case M_IMAGE:page_mode=1;add_frame(F_IMAGE);break;case M_RECT:page_mode=1;add_frame(F_RECT);break;case M_ELLIPSE:page_mode=1;add_frame(F_ELLIPSE);break;
@@ -137,11 +144,18 @@ static int picker_mouse(int x,int y,int press,int dbl){if(!press)return 0;ArRect
  if(y>=b-58&&y<b-35){if(x>=l&&x<l+100)picker_apply();else if(x>=l+106&&x<l+206)picker_cancel();}return 1;
 }
 static void picker_key(unsigned long k){if(k&255)return;unsigned ch=(k>>8)&255,scan=(k>>16)&255;size_t n=strlen(file_name);if(scan==1){picker_cancel();return;}if(scan==28||ch==13){picker_apply();return;}if(scan==60){file_name[0]=0;overwrite_path[0]=0;return;}if(scan==14||ch==8){if(n)file_name[n-1]=0;overwrite_path[0]=0;return;}if(ch>=32&&ch<=126&&n+1<sizeof file_name){file_name[n]=(char)ch;file_name[n+1]=0;overwrite_path[0]=0;}}
-static void ui_overlay(void){if(picker_mode)picker_draw();else if(tool_dialog)pro_draw();else if(!modal){menu_draw();if(pending)confirm_draw();}}
+static void ui_overlay(void){
+#ifdef ARD_LINUX_DATABASE
+ if(office_db_dialog){office_db_dialog_draw();return;}
+#endif
+ if(picker_mode)picker_draw();else if(tool_dialog)pro_draw();else if(!modal){menu_draw();if(pending)confirm_draw();}}
 static int ui_dispatch_mouse(void){
  if(TOO_SMALL)return 0;ui_pos=_ksys1(SF_MOUSE_GET,SSF_WINDOW_POSITION);ui_event=_ksys1(SF_MOUSE_GET,SSF_BUTTON_EXT);
  int left=!!(_ksys1(SF_MOUSE_GET,2)&1)||!!(ui_event&1);if(left&&!mouse_was_left)ui_event|=1UL<<8;if(!left&&mouse_was_left)ui_event|=1UL<<16;if(left)ui_event|=1;mouse_was_left=left;
  int x=(int16_t)(ui_pos>>16),y=(int16_t)ui_pos,press=!!(ui_event&(1UL<<8)),cmd=0;
+ #ifdef ARD_LINUX_DATABASE
+ if(office_db_dialog)return office_db_dialog_mouse(x,y,press);
+#endif
  if(picker_mode)return picker_mouse(x,y,press,!!(ui_event&(1UL<<24)));
  if(tool_dialog)return pro_mouse(x,y,press);
  if(pending)return confirm_mouse(x,y,press);

@@ -16,6 +16,10 @@
 #include "../core/filebrowse.h"
 #include "../core/dropmenu.h"
 #include "../core/story.h"
+#ifdef ARD_LINUX_DATABASE
+#include "db_workspace.h"
+#include <sys/stat.h>
+#endif
 #define BG 0xEDF1F3
 #define PAPER 0xFFFFFF
 #define INK 0x24343D
@@ -145,7 +149,13 @@ static void sheet_calc(const char *fn){
  char l[16],rr[16],formula[96];sheet_column(c0,l,sizeof l);sheet_column(c1,rr,sizeof rr);snprintf(formula,sizeof formula,"=%s(%s%u:%s%u)",fn,l,r0+1,rr,r1+1);
  if(change_cell(&model,&history,target_r,target_c,formula)){dirty=1;sheet_select(target_r,target_c,0);message("Formula inserted; recalculates with source cells.");}
 }
+#ifdef ARD_LINUX_DATABASE
+#include "office_db.inc"
+#endif
 static void sheet_panel(void){
+#ifdef ARD_LINUX_DATABASE
+ if(office_db_panel){office_db_draw();return;}
+#endif
  int x=CHART_X;char b[64],cl[16];rect(x,94,211,win_h-160,HEADER);label(x+8,103,INK,"TABLE LAYOUT");sheet_column(col,cl,sizeof cl);snprintf(b,sizeof b,"Cell %s%u",cl,row+1);label(x+8,126,MUTED,b);
  snprintf(b,sizeof b,"Column width: %u",model.layout.sheet_width);label(x+8,151,INK,b);side_button(x+8,172,95,"Narrower",0);side_button(x+108,172,95,"Wider",0);
  snprintf(b,sizeof b,"Row height: %u",model.layout.sheet_height);label(x+8,201,INK,b);side_button(x+8,222,95,"Shorter",0);side_button(x+108,222,95,"Taller",0);
@@ -155,7 +165,11 @@ static void sheet_panel(void){
  else{ArCellRange q=sheet_range();ArRangeStats t=ar_sheet_stats(&doc.sheet,q);char first[16],last[16];sheet_column(q.c0,first,sizeof first);sheet_column(q.c1,last,sizeof last);label(x+8,315,INK,"SELECTION");snprintf(b,sizeof b,"%s%u : %s%u",first,q.r0+1,last,q.r1+1);cliptext(x+8,335,MUTED,b,24);snprintf(b,sizeof b,"Count: %lu",(unsigned long)t.filled);label(x+8,353,INK,b);snprintf(b,sizeof b,"Sum: %.10g",t.total);cliptext(x+8,371,INK,b,24);snprintf(b,sizeof b,"Avg: %.10g",t.numbers?t.total/t.numbers:0.0);cliptext(x+8,389,INK,b,24);side_button(x+8,414,95,"Copy",0);side_button(x+108,414,95,"Paste",0);side_button(x+8,443,95,"Fill down",0);side_button(x+108,443,95,"Fill right",0);side_button(x+8,472,195,"Go to cell...",0);}
 }
 static int sheet_panel_click(int x,int y){
- if(!commit())return 1;int rx=x-CHART_X;ArOfficeLayout a=model.layout;
+ if(!commit())return 1;
+#ifdef ARD_LINUX_DATABASE
+ if(office_db_panel)return office_db_click(x,y);
+#endif
+int rx=x-CHART_X;ArOfficeLayout a=model.layout;
  if(y>=172&&y<195){if(rx<108&&a.sheet_width>48)a.sheet_width-=8;else if(rx>=108&&a.sheet_width<160)a.sheet_width+=8;}
  else if(y>=222&&y<245){if(rx<108&&a.sheet_height>18)a.sheet_height=a.sheet_height>=22?a.sheet_height-4:18;else if(rx>=108&&a.sheet_height<44)a.sheet_height+=4;}
  else if(y>=251&&y<274)a.sheet_grid^=1;
@@ -168,12 +182,22 @@ static int sheet_panel_click(int x,int y){
 static void draw_sheet(void){char b[80],cl[16],cell[128];if(!start_draw())return;visible();ArCellRange selection=sheet_range();
  rect(8,28,win_w-20,52,HEADER);button(12,64,"Demo",0);button(81,64,"New",0);button(150,64,"Open",0);button(219,64,"Save",0);palette_rule(285);
  if(model.mode==AR_MODE_DTP){button(288,112,"Bind chart",1);button(417,100,"Page view",0);button(525,125,"Import .ars",0);}
- else{button(288,52,"Undo",0);button(345,52,"Redo",0);palette_rule(399);button(403,52,"Sum",0);button(460,52,"Avg",0);button(517,52,"fx Edit",0);button(574,69,"Chart",sheet_chart);button(648,66,"PDF",0);button(719,64,"Clear",0);label(CHART_X+8,78,MUTED,"SPREADSHEET");}
+ else{button(288,52,"Undo",0);button(345,52,"Redo",0);palette_rule(399);button(403,52,"Sum",0);button(460,52,"Avg",0);button(517,52,"fx Edit",0);button(574,69,"Chart",sheet_chart);button(648,66,"PDF",0); 
+#ifdef ARD_LINUX_DATABASE
+button(719,76,"Database",office_db_panel);
+#else
+button(719,64,"Clear",0);
+#endif
+label(CHART_X+8,78,MUTED,"SPREADSHEET");}
  sheet_column(col,cl,sizeof cl);snprintf(b,sizeof b,"%s%u",cl,row+1);rect(8,77,92,28,PAPER);label(15,85,INK,b);rect(108,77,CHART_X-120,28,editing?SELECT:PAPER);label(115,85,ACCENT,"fx");const char *s=editing?input:sheet_input(&doc.sheet,row,col);size_t n=strlen(s);size_t max=(size_t)(CHART_X-186)/8;const char *v=editing&&n>max?s+n-max:s;cliptext(141,85,INK,v,max);if(editing){size_t vis=strlen(v);if(vis>max)vis=max;rect(141+(int)vis*8,83,1,16,ACCENT);}
  rect(8,GY,40,RH,HEADER);for(unsigned c=0;c<COLS&&left+c<SHEET_COLS;c++){int x=GX+(int)c*CW;sheet_column(left+c,cl,sizeof cl);rect(x,GY,CW-1,RH-1,left+c>=selection.c0&&left+c<=selection.c1?SELECT:HEADER);label(x+7,GY+8,INK,cl);}
  for(unsigned r=0;r<ROWS&&top+r<SHEET_ROWS;r++){int y=GY+RH+(int)r*RH;snprintf(b,sizeof b,"%u",top+r+1);rect(8,y,39,RH-1,top+r>=selection.r0&&top+r<=selection.r1?SELECT:HEADER);cliptext(11,y+8,MUTED,b,5);for(unsigned c=0;c<COLS&&left+c<SHEET_COLS;c++){int x=GX+(int)c*CW;int selected=row==top+r&&col==left+c;int inrange=model.mode==AR_MODE_SHEET&&top+r>=selection.r0&&top+r<=selection.r1&&left+c>=selection.c0&&left+c<=selection.c1;rect(x,y,CW-(model.mode==AR_MODE_SHEET&&!model.layout.sheet_grid?0:1),RH-(model.mode==AR_MODE_SHEET&&!model.layout.sheet_grid?0:1),(selected||inrange)?SELECT:PAPER);sheet_format(&doc.sheet,top+r,left+c,cell,sizeof cell);cliptext(x+4,y+(RH-14)/2,cell[0]=='#'?WARN:INK,cell,(size_t)(CW-8)/8);if(selected){rect(x,y,CW-1,1,ACCENT);rect(x,y+RH-2,CW-1,1,ACCENT);rect(x,y,1,RH-1,ACCENT);rect(x+CW-2,y,1,RH-1,ACCENT);}}}
  if(model.mode==AR_MODE_SHEET)sheet_panel();else if(sheet_chart_visible())draw_chart();rect(8,STATUS_Y,win_w-20,1,EDGE);cliptext(12,STATUS_Y+9,pending?WARN:MUTED,status,(size_t)(win_w-40)/8);label(12,win_h-20,INK,"Shift+arrows select | Ctrl+C / V | Ctrl+G go to | F2 edit");if(dirty)label(win_w-96,win_h-20,WARN,"Modified");ui_overlay();_ksys1(SF_REDRAW,SSF_END_DRAW);}
-static void reset_selection(void){sheet_multi=sheet_drag=tool_dialog=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;inline_edit=place_kind=placing=dragging=modal=editing=0;word_reset();}
+static void reset_selection(void){
+#ifdef ARD_LINUX_DATABASE
+ office_db_reset();
+#endif
+ sheet_multi=sheet_drag=tool_dialog=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;inline_edit=place_kind=placing=dragging=modal=editing=0;word_reset();}
 static void activate_document(void){has_doc=1;page_mode=model.mode==AR_MODE_DTP;sheet_chart=0;if(model.mode!=AR_MODE_DTP)free_page_preview();mode_refresh();}
 /* execute_action never prompts. Call only after a clean document or an explicit
    Discard / successful Save choice. Open/import remain transactional. */
@@ -217,7 +241,13 @@ static int mouse(void){if(TOO_SMALL)return 0;unsigned long pos=ui_pos,e=ui_event
  sheet_drag=0;
  if(y>=52&&y<78){if(x>=12&&x<76)action(1);else if(x>=81&&x<145)action(2);else if(x>=150&&x<214)action(3);else if(x>=219&&x<283)action(4);
  else if(model.mode==AR_MODE_DTP){if(x>=288&&x<400)action(5);else if(x>=417&&x<517&&commit()){page_mode=1;pending=0;message("Page view: select or add an object.");}else if(x>=525&&x<650)action(7);}
- else if(commit()){if(x>=288&&x<340)history_action(0);else if(x>=345&&x<397)history_action(1);else if(x>=403&&x<455)sheet_calc("SUM");else if(x>=460&&x<512)sheet_calc("AVERAGE");else if(x>=517&&x<569){sheet_multi=0;begin(1);}else if(x>=574&&x<643)sheet_chart=!sheet_chart;else if(x>=648&&x<714)picker_open(4);else if(x>=719&&x<783)sheet_cmd(3);}return 1;}
+ else if(commit()){if(x>=288&&x<340)history_action(0);else if(x>=345&&x<397)history_action(1);else if(x>=403&&x<455)sheet_calc("SUM");else if(x>=460&&x<512)sheet_calc("AVERAGE");else if(x>=517&&x<569){sheet_multi=0;begin(1);}else if(x>=574&&x<643)sheet_chart=!sheet_chart;else if(x>=648&&x<714)picker_open(4);else if(x>=719&&x<795){
+#ifdef ARD_LINUX_DATABASE
+ office_db_toggle();
+#else
+ if(x<783)sheet_cmd(3);
+#endif
+}}return 1;}
  if(model.mode==AR_MODE_SHEET&&x>=CHART_X&&y>=94&&y<STATUS_Y)return sheet_panel_click(x,y);
  pending=0;if(y>=77&&y<105&&x>=8&&x<100&&model.mode==AR_MODE_SHEET){if(commit()){tool_address[0]=0;pro_open(2);}return 1;}
  if(y>=77&&y<105&&x>=108&&x<CHART_X-12){if(!editing){sheet_multi=0;begin(1);}return 1;}if(grid&&commit()){uint32_t nr=top+(unsigned)(y-GY-RH)/RH,nc=left+(unsigned)(x-GX)/CW;if(nr<SHEET_ROWS&&nc<SHEET_COLS){sheet_select(nr,nc,model.mode==AR_MODE_SHEET&&!!(_ksys1(66,3)&3));sheet_drag=model.mode==AR_MODE_SHEET&&held;}return 1;}return 0;}
@@ -227,4 +257,16 @@ static int mouse(void){if(TOO_SMALL)return 0;unsigned long pos=ui_pos,e=ui_event
 #include "office_pro.inc"
 #include "ui_common.inc"
 static void draw_active(void){if(!has_doc)draw_home();else if(model.mode==AR_MODE_WORD)draw_word();else if(page_mode)draw_page();else draw_sheet();}
-int main(void){ar_history_init(&history,4u*1024u*1024u);page_init(&model);ui_initialize();mode_refresh();message("Choose a workspace or open an existing document.");_ksys2(66,1,0);_ksys1(SF_SET_EVENTS_MASK,0xC0000027UL);draw_active();while(!quit){unsigned long event=_ksys0(SF_WAIT_EVENT);int redraw=0;if(event==1)redraw=1;else if(event==2){unsigned long k=_ksys0(SF_GET_KEY);if(picker_mode)picker_key(k);else if(tool_dialog)pro_key(k);else if(pending)confirm_key(k);else if(menu.open>=0||((k>>16)&255)==68){int cmd=0;ar_menu_key(&menu,(unsigned)((k>>16)&255),(unsigned)((k>>8)&255),enabled,&cmd);if(cmd)run_menu(cmd);}else if(!has_doc){if(((k>>16)&255)==1){pending=0;}}else if(model.mode==AR_MODE_WORD)word_key(k);else if(page_mode)page_key(k);else key(k);redraw=1;}else if(event==3){if((_ksys0(SF_GET_BUTTON)>>8)==1){if(picker_mode){picker_cancel();}else if(tool_dialog){tool_dialog=0;}else if(pending){confirm_cancel();}else if(modal){modal=0;message("Cancelled.");}else action(6);redraw=1;}}else if(event==6)redraw=ui_dispatch_mouse();if(redraw&&!quit)draw_active();}free(input);ar_sheet_clip_free(&sheet_clip);free_page_preview();word_reset();word_clip_free();ui_cleanup();barrier();page_free(&model);return 0;}
+int main(void){ar_history_init(&history,4u*1024u*1024u);page_init(&model);ui_initialize();mode_refresh();message("Choose a workspace or open an existing document.");_ksys2(66,1,0);_ksys1(SF_SET_EVENTS_MASK,0xC0000027UL);draw_active();while(!quit){unsigned long event=_ksys0(SF_WAIT_EVENT);int redraw=0;if(event==1)redraw=1;else if(event==2){unsigned long k=_ksys0(SF_GET_KEY);
+#ifdef ARD_LINUX_DATABASE
+if(office_db_dialog)office_db_dialog_key(k);else
+#endif
+if(picker_mode)picker_key(k);else if(tool_dialog)pro_key(k);else if(pending)confirm_key(k);else if(menu.open>=0||((k>>16)&255)==68){int cmd=0;ar_menu_key(&menu,(unsigned)((k>>16)&255),(unsigned)((k>>8)&255),enabled,&cmd);if(cmd)run_menu(cmd);}else if(!has_doc){if(((k>>16)&255)==1){pending=0;}}else if(model.mode==AR_MODE_WORD)word_key(k);else if(page_mode)page_key(k);else key(k);redraw=1;}else if(event==3){if((_ksys0(SF_GET_BUTTON)>>8)==1){
+#ifdef ARD_LINUX_DATABASE
+ if(office_db_dialog)office_db_dialog=0;else
+#endif
+ if(picker_mode){picker_cancel();}else if(tool_dialog){tool_dialog=0;}else if(pending){confirm_cancel();}else if(modal){modal=0;message("Cancelled.");}else action(6);redraw=1;}}else if(event==6)redraw=ui_dispatch_mouse();if(redraw&&!quit)draw_active();} 
+#ifdef ARD_LINUX_DATABASE
+office_db_reset();
+#endif
+free(input);ar_sheet_clip_free(&sheet_clip);free_page_preview();word_reset();word_clip_free();ui_cleanup();barrier();page_free(&model);return 0;}

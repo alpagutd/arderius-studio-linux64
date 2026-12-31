@@ -66,10 +66,10 @@ static int launch_binary(void){
  if(!start(argv,0))return 0;
  setmsg("Program running (Build > Stop to stop)");return 1;
 }
-static int generated_gui(const char *path){
+static int source_contains(const char *path,const char *needle){
  FILE *f=fopen(path,"r");if(!f)return 0;
  char buf[512];int gui=0;while(fgets(buf,sizeof buf,f)){
-  if(strstr(buf,"<kolibrios/syscall.h>")){gui=1;break;}
+  if(strstr(buf,needle)){gui=1;break;}
  }fclose(f);return gui;
 }
 int compiler_compile_file(int language,const char *source_path){
@@ -79,18 +79,21 @@ int compiler_compile_file(int language,const char *source_path){
  struct stat st;if(stat(child_source,&st)||!S_ISREG(st.st_mode))return COMPILER_SOURCE_ERROR;
  char out[PATH_MAX+4];if(snprintf(out,sizeof out,"-o%s",binary)>=(int)sizeof out)return COMPILER_ARGUMENT_ERROR;
  char units[PATH_MAX+4];if(snprintf(units,sizeof units,"-FU%s",tmp)>=(int)sizeof units)return COMPILER_ARGUMENT_ERROR;
- char inc[PATH_MAX],x11[PATH_MAX],input[PATH_MAX],sql[PATH_MAX],idi[PATH_MAX];
+ char inc[PATH_MAX],x11[PATH_MAX],input[PATH_MAX],sql[PATH_MAX],idi[PATH_MAX],plat[PATH_MAX],dbapp[PATH_MAX],dbmodel[PATH_MAX];
  if(!join(inc,sizeof inc,root,"platform/linux64/include")||
     !join(x11,sizeof x11,root,"platform/linux64/x11.c")||
     !join(input,sizeof input,root,"platform/linux64/input.c")||
     !join(sql,sizeof sql,root,"studio-preview/0.01/ide/src/sql/engine.c")||
-    !join(idi,sizeof idi,root,"studio-preview/0.01/ide/src"))return COMPILER_ARGUMENT_ERROR;
+    !join(idi,sizeof idi,root,"studio-preview/0.01/ide/src")||
+    !join(plat,sizeof plat,root,"platform/linux64")||!join(dbapp,sizeof dbapp,plat,"db_app.c")||!join(dbmodel,sizeof dbmodel,plat,"db_model.c"))return COMPILER_ARGUMENT_ERROR;
  char *c[]={"gcc","-std=c11","-Wall","-Wextra","-O2",child_source,"-o",binary,"-lm",NULL};
  char *gui[]={"gcc","-std=c11","-O2","-Wall","-DARTSQL_HOST","-DARTSQL_DYNAMIC","-DAR_LINUX_FIXED_SIZE",
               "-I",inc,"-I",idi,"-I","/usr/include/cairo",child_source,x11,input,sql,"-o",binary,"-lX11","-lcairo","-ldl","-lm",NULL};
+ char *dbgui[]={"gcc","-std=c11","-O2","-Wall","-DARTSQL_HOST","-DARTSQL_DYNAMIC","-DAR_LINUX_FIXED_SIZE",
+              "-I",inc,"-I",idi,"-I",plat,child_source,x11,input,sql,dbapp,dbmodel,"-o",binary,"-lX11","-lcairo","-ldl","-lm",NULL};
  char *pas[]={"fpc","-O2",out,units,child_source,NULL};
  unlink(binary);
- if(!start(language==0?pas:generated_gui(child_source)?gui:c,1))return COMPILER_LAUNCH_ERROR;
+ if(!start(language==0?pas:source_contains(child_source,"db_app.h")?dbgui:source_contains(child_source,"<kolibrios/syscall.h>")?gui:c,1))return COMPILER_LAUNCH_ERROR;
  setmsg("Compiling (Build > Compiler Messages)");return COMPILER_OK;
 }
 int ard_ide_run_file(int lang,const char *path){

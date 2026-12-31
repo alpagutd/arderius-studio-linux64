@@ -162,3 +162,10 @@ benchmarked before enabling. Never require AVX2/AVX-512 globally. For a future
 32-bit Kolibri build, retain Pentium II/x87 as the minimum target; SSE is not a
 Pentium II requirement. Do not apply 32-bit compiler flags to Linux64.
 No speedup is claimed until measured.
+
+## Database palette and Data Wizard
+
+See [DATABASE.md](DATABASE.md) for the shared SQLite workspace, Data Wizard
+profile combinations, generated native C application and Spreadsheet query
+result/pivot import. The IDE and Office use the same bounded user-query
+adapter and catalog/model rather than separate SQL engines.
