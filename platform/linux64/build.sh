@@ -20,6 +20,7 @@ if [[ "${1:-}" == --test ]]; then
     bash "$HERE/tests/db-office.sh"
     bash "$HERE/tests/office-libraries.sh"
     bash "$HERE/tests/sheet-math.sh"
+    bash "$HERE/tests/typography.sh"
     bash "$HERE/tests/media-ffmpeg.sh"
     bash "$HERE/tests/media-menu.sh"
     bash "$HERE/tests/soundfonts.sh"
@@ -42,7 +43,7 @@ MEDIA=(-DAR_LINUX_FFMPEG -DAR_LINUX_SOUNDFONTS -I"$HERE" -I"$SRC/media/core" "$H
 PLATFORM=("$HERE/x11.c" "$HERE/input.c")
 IDE="$ROOT/studio-preview/0.01/ide/src"
 DB=("$HERE/db_model.c" "$HERE/db_workspace.c" "$IDE/sql/engine.c")
-"$CC" "${FLAGS[@]}" -DARD_LINUX_DATABASE -DARD_LINUX_OFFICE_LIBS -DARD_LINUX_MATH -I"$SRC/core" -DARTSQL_HOST -DARTSQL_DYNAMIC -I"$HERE" -I"$IDE" "${OFFICE[@]}" "$HERE/office_libraries.c" "$HERE/sheet_lapack.c" "${DB[@]}" "${PLATFORM[@]}" "${LIBS[@]}" -ldl -lm -o "$OUT/arderius-office"
+"$CC" "${FLAGS[@]}" -DARD_LINUX_DATABASE -DARD_LINUX_OFFICE_LIBS -DARD_LINUX_MATH -DARD_LINUX_TYPOGRAPHY -I"$SRC/core" -DARTSQL_HOST -DARTSQL_DYNAMIC -I"$HERE" -I"$IDE" "${OFFICE[@]}" "$HERE/office_libraries.c" "$HERE/sheet_lapack.c" "$HERE/typography.c" "${DB[@]}" "${PLATFORM[@]}" "${LIBS[@]}" -ldl -lm -o "$OUT/arderius-office"
 "$CC" "${FLAGS[@]}" -DAR_UNIFIED=1 -DAR_MEDIA_MENUS -DAR_LINUX_FIXED_SIZE "${MEDIA[@]}" core/dropmenu.c media/app/main.c "${PLATFORM[@]}" "${LIBS[@]}" -lm -o "$OUT/arderius-media"
 "$CC" "${FLAGS[@]}" "${MEDIA[@]}" media/app/kit_cli.c -lm -o "$OUT/ardmedia"
 "$CC" "${FLAGS[@]}" -Werror "$HERE/tests/test_x11.c" "${PLATFORM[@]}" "${LIBS[@]}" -o "$OUT/test-x11"

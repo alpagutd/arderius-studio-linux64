@@ -294,3 +294,6 @@ unsigned long _ksys5(unsigned long a,unsigned long b,unsigned long c,unsigned lo
     if(a==SF_DRAW_TEXT){draw_text(b,c,(const char *)(uintptr_t)d,e,f);return 0;}
     unsupported(a,b);return 0;
 }
+
+/* Native Office typography target, valid inside a redraw. */
+void *ar_linux_cairo_context(void){return ui.cr;}

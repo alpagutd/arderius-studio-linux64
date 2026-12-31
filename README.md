@@ -20,7 +20,7 @@ code contributions are very welcome.
   bounded data structures and platform-specific code kept separate.
 
 The Linux64 UI uses native X11/Cairo and the portable shared core. Live audio
-and MIDI I/O, wider codecs, full rich text and Unicode text layout, advanced
+and MIDI I/O, wider codecs, full rich text and Unicode keyboard/input, advanced
 DTP layers, and a persistent per-clip 2D/Lua effects graph remain development
 targets. The media preview is currently silent and audio is rendered offline.
 See [current Linux platform notes](platform/linux64/README.md) for details.
@@ -44,9 +44,9 @@ bash platform/linux64/build.sh
 
 Optional Office services (Arch/Velox):
 ```sh
-sudo pacman -S --needed gdk-pixbuf2 enchant hunspell-en_us
+sudo pacman -S --needed gdk-pixbuf2 enchant hunspell-en_us pango
 ```
-Debian/Ubuntu: `libgdk-pixbuf-2.0-0 libenchant-2-2 hunspell-en-us`.
+Debian/Ubuntu: `libgdk-pixbuf-2.0-0 libenchant-2-2 hunspell-en-us libpangocairo-1.0-0`.
 For advanced matrix formulas install optional `lapack` (Arch/Velox) or
 `liblapack3` (Debian/Ubuntu). Daily spreadsheet calculations, statistics,
 small matrices and standard distributions remain in the portable formula
@@ -54,8 +54,10 @@ engine and system libm; only larger matrix operations load LAPACK/BLAS.
 
 With these distribution libraries, DTP imports PNG/JPEG in addition to BMP,
 and Word Processor > Tools checks spelling and applies a selected suggestion
-with undo. Neither service is required for the base build. See the platform
-notes for limitations.
+with undo. The optional shared Pango/Cairo typography service supplies proportional
+Word/DTP layout, measured caret/selection, linked story flow, spreadsheet
+cell rendering and Unicode vector PDF. Missing optional packages leave
+basic rendering and editing available. See the platform notes for limitations.
 
 Run `build/linux64/arderius-office` or `build/linux64/arderius-media`
 from a suitable working directory. CLI: `build/linux64/ardmedia`.

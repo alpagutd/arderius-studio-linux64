@@ -53,7 +53,22 @@ static void present_viewport(void){
  _ksys3(SF_PUT_IMAGE,(unsigned long)preview_line,((unsigned long)r.w<<16)|1,((unsigned long)r.x<<16)|(unsigned)(r.y+y));}
  render_to_buffer=0;
 }
-static ArPainter native_painter={NULL,native_fill,native_text,native_image,native_shape};
+#ifdef ARD_LINUX_TYPOGRAPHY
+static int native_fit(void *ctx,int x,int y,int w,const char *s,size_t n,ArTextStyle style){
+ (void)ctx;int h=(int)(AR_GLYPH_H*style.scale);if(y<0||y+h>PAGE_H)return 0;
+ if(render_to_buffer)return ar_type_cell_buffer(page_buffer+2,PAGE_W,PAGE_H,s,n,x,y,w,h,style);
+ return ar_type_cell_n(ar_linux_cairo_context(),s,n,viewport.screen.x+x,viewport.screen.y+y,w,h,style);
+}
+static void native_shaped(void *ctx,int x,int y,const ArTypeLayout *a,size_t line){
+ (void)ctx;if(render_to_buffer)ar_type_paint_buffer(page_buffer+2,PAGE_W,PAGE_H,a,line,x,y);
+ else ar_type_paint(ar_linux_cairo_context(),a,line,viewport.screen.x+x,viewport.screen.y+y,1);
+}
+#endif
+static ArPainter native_painter={NULL,native_fill,native_text,native_image,native_shape
+#ifdef ARD_LINUX_TYPOGRAPHY
+,native_shaped,native_fit
+#endif
+};
 static void small_button(int x,int y,int w,const char *s,int on){rect(x,y,w,23,on?ACCENT:PAPER);rect(x,y+22,w,1,EDGE);cliptext(x+5,y+5,on?PAPER:INK,s,(size_t)(w-8)/8);}
 #include "table_ui.inc"
 static size_t layer_count(void){size_t n=0;for(size_t i=0;i<model.count;i++)if(model.frames[i].page==current_page)n++;return n;}
@@ -91,18 +106,38 @@ static void modal_draw(void){
  rect(mx,my,field_w,field_h,0xEEF3F4);
  if(input){size_t n=strlen(input),cols=(size_t)(field_w-16)/8;int rows=(field_h-14)/16;if(rows<1)rows=1;
  if(modal!=2){size_t skip=n>cols?n-cols:0;cliptext(mx+8,my+10,INK,input+skip,cols);}
- else{size_t skip=0;/* Scroll to the last visible wrapped lines, without altering stored text. */
+ else{
+#ifdef ARD_LINUX_TYPOGRAPHY
+  ArTypeLayout a={0};Frame *f=page_find(&model,selected);
+  if(f&&ar_type_build(&a,input,field_w-16,f->style,4)){
+   size_t visible=(size_t)(field_h-14)/(unsigned)a.height,first=a.story.count>visible?a.story.count-visible:0;
+   for(size_t i=first;i<a.story.count;i++)ar_type_paint(ar_linux_cairo_context(),&a,i,mx+8,my+10+(int)(i-first)*a.height,1);
+   ar_type_free(&a);
+  }else
+#endif
+  {size_t skip=0;/* Scroll to the last visible wrapped lines, without altering stored text. */
    size_t line_count=1,run=0;
    for(size_t i=0;i<n;i++){if(input[i]=='\n'){line_count++;run=0;}else{if(run==cols){line_count++;run=0;}run++;}}
    size_t discard=line_count>(size_t)rows?line_count-(size_t)rows:0;run=0;
    while(discard&&skip<n){if(input[skip]=='\n'){discard--;run=0;skip++;}else if(run==cols){discard--;run=0;}else {run++;skip++;}}
    for(int i=0;i<rows&&skip<n;i++){size_t t=0;while(skip+t<n&&t<cols&&input[skip+t]!='\n')t++;txt(mx+8,my+10+i*16,INK,input+skip,t);skip+=t;if(skip<n&&input[skip]=='\n')skip++;}
- }}
+ }}}
  small_button(mx,by,110,"Apply",1);small_button(mx+118,by,110,"Cancel",0);cliptext(mx+244,by+6,MUTED,modal==1?IMAGE_HINT:modal==3?"Builds pages from populated rows":"Edits all linked text frames",(size_t)(field_w-244)/8);
 }
 typedef struct {unsigned row;size_t len;int seen;} Caret;
 static void last_line(void *ctx,unsigned row,const char *s,size_t n){(void)s;Caret *c=ctx;c->row=row;c->len=n;c->seen=1;}
-static void draw_text_caret(Frame *f){if(!inline_edit||!f||f->kind!=F_TEXT)return;const char *s=page_text(&model,f);Caret c={0};int over=0;size_t end=page_flow(&model,f,last_line,&c,&over);if(end!=strlen(s)||over)return;ArRect r=f->transform.rect;unsigned scale=f->style.scale;int cw=AR_GLYPH_W*scale,lh=TEXT_LINE_H*scale,w=r.w-2*TEXT_PAD;if(w<cw)return;int col=(int)c.len,row=(int)c.row;if(col>=w/cw){row++;col=0;}if(c.seen&&s[0]&&s[strlen(s)-1]=='\n'){row=(int)c.row+1;col=0;}if(row*lh+(int)AR_GLYPH_H*(int)scale>r.h-2*TEXT_PAD)return;int used=col*cw,x=r.x+TEXT_PAD+used;if(f->style.align==AR_TEXT_CENTER)x+=(w-used)/2;else if(f->style.align==AR_TEXT_RIGHT)x+=w-used;if(x>=r.x+r.w-1)x=r.x+r.w-2;frame_rect(x,r.y+TEXT_PAD+row*lh,2,AR_GLYPH_H*scale,ACCENT);}
+static void draw_text_caret(Frame *f){if(!inline_edit||!f||f->kind!=F_TEXT)return;const char *s=page_text(&model,f);
+#ifdef ARD_LINUX_TYPOGRAPHY
+ ArTypeLayout a={0};size_t from=0,rows=0;int excess=0;
+ if(page_type_frame(&model,f,&a,&from,&rows,&excess)){
+  size_t n=strlen(a.text),line=ar_story_line_at(&a.story,n);
+  if(!excess&&line<rows){ArRect r=f->transform.rect;int x=ar_type_x(&a,line,n);if(x>=a.width)x=a.width-1;
+   ArRect q=ar_viewport_rect(&viewport,(ArRect){r.x+TEXT_PAD+x,r.y+TEXT_PAD+(int)line*a.height,2,a.height});
+   rect(q.x,q.y,q.w?q.w:1,q.h?q.h:1,ACCENT);}
+  ar_type_free(&a);return;
+ }
+#endif
+ Caret c={0};int over=0;size_t end=page_flow_basic(&model,f,last_line,&c,&over);if(end!=strlen(s)||over)return;ArRect r=f->transform.rect;unsigned scale=f->style.scale;int cw=AR_GLYPH_W*scale,lh=TEXT_LINE_H*scale,w=r.w-2*TEXT_PAD;if(w<cw)return;int col=(int)c.len,row=(int)c.row;if(col>=w/cw){row++;col=0;}if(c.seen&&s[0]&&s[strlen(s)-1]=='\n'){row=(int)c.row+1;col=0;}if(row*lh+(int)AR_GLYPH_H*(int)scale>r.h-2*TEXT_PAD)return;int used=col*cw,x=r.x+TEXT_PAD+used;if(f->style.align==AR_TEXT_CENTER)x+=(w-used)/2;else if(f->style.align==AR_TEXT_RIGHT)x+=w-used;if(x>=r.x+r.w-1)x=r.x+r.w-2;frame_rect(x,r.y+TEXT_PAD+row*lh,2,AR_GLYPH_H*scale,ACCENT);}
 static void draw_page(void){if(!start_draw())return;prepare_viewport();rect(8,28,win_w-20,52,HEADER);
  button(10,65,"Sheet",1);button(80,55,"New",0);button(140,58,"Open",0);button(203,58,"Save",0);palette_rule(263);button(266,60,"Text+",0);button(331,64,"Table+",0);button(400,64,"Chart+",0);button(469,64,"Image+",0);palette_rule(535);button(538,64,"Rect+",0);button(607,75,"Ellipse+",0);palette_rule(684);button(687,96,"PDF out",0);
  if(place_kind)label(12,79,ACCENT,"Drag on page to draw frame | Esc cancels");else if(inline_edit)label(12,79,ACCENT,"Type in selected text | Esc finishes");else if(focused_table())label(12,79,ACCENT,"TABLE EDIT   Type / F2 | Enter | Tab | Esc");else {char zb[64];snprintf(zb,sizeof zb,"PAGE DESIGN   Fit %d%%   F7 Undo / F8 Redo",viewport.screen.w*100/PAGE_W);label(12,79,MUTED,zb);}ArRect v=viewport.screen;rect(v.x-1,v.y-1,v.w+2,v.h+2,EDGE);rect(v.x,v.y,v.w,v.h,PAPER);
@@ -118,7 +153,13 @@ static ArRect default_box(FrameKind kind){ArRect r={30,40,170,90};if(kind==F_TAB
 static void create_frame(FrameKind kind,ArRect r){Frame *f=page_add(&model,current_page,kind,r);if(!f){message("Cannot allocate object.");return;}barrier();selected=f->id;layer_view=0;table_focus=0;dirty=1;link_from=0;inline_edit=kind==F_TEXT;if(kind==F_TABLE||kind==F_CHART){f->row=row;f->col=col;}if(kind==F_TABLE){focus_table(f,f->row,f->col);return;}char b[100];snprintf(b,sizeof b,"%s #%u added%s",kind_names[kind],(unsigned)f->id,kind==F_TEXT?". Type directly, Esc finishes.":". Selected; drag or resize with corner.");message(b);}
 static void add_frame(FrameKind kind){pending=0;inline_edit=0;place_kind=placing=0;if(kind==F_IMAGE){picker_open(1);return;}ArRect r=default_box(kind);/* Offset repeated identical boxes so a new one cannot hide behind the previous. */for(size_t i=0;i<model.count;i++){Frame *f=model.frames+i;if(f->page==current_page&&f->transform.rect.x==r.x&&f->transform.rect.y==r.y){r.x+=12;r.y+=12;if(r.x+r.w>PAGE_W||r.y+r.h>PAGE_H){r=default_box(kind);break;}}}create_frame(kind,r);}
 static void draw_tool(FrameKind kind){inline_edit=0;selected=0;link_from=0;place_kind=kind;placing=0;message("Drag on the page to set object position and size. Esc cancels.");}
-static int inline_key(unsigned scan,unsigned ch){Frame *f=page_find(&model,selected);if(!inline_edit||!f||f->kind!=F_TEXT){inline_edit=0;return 0;}if(scan==60){inline_edit=0;edit_text();return 1;}if(scan==1){inline_edit=0;message("Text editing finished.");return 1;}if(scan==65||scan==66){history_action(scan==66);return 1;}const char *s=page_text(&model,f);size_t n=strlen(s);if(scan==28||ch==13)ch='\n';if(scan==14||ch==8){if(!n)return 1;if(!reserve(n+1))return 1;memcpy(input,s,n+1);input[n-1]=0;}else if((ch>=32&&ch<=126)||ch=='\n'){if(!reserve(n+2))return 1;memcpy(input,s,n);input[n]=(char)ch;input[n+1]=0;}else return 0;if(change_text(&model,&history,selected,input)){dirty=1;message("Text updated in page. Esc finishes; F2 full editor.");}return 1;}
+static int inline_key(unsigned scan,unsigned ch){Frame *f=page_find(&model,selected);if(!inline_edit||!f||f->kind!=F_TEXT){inline_edit=0;return 0;}if(scan==60){inline_edit=0;edit_text();return 1;}if(scan==1){inline_edit=0;message("Text editing finished.");return 1;}if(scan==65||scan==66){history_action(scan==66);return 1;}const char *s=page_text(&model,f);size_t n=strlen(s);if(scan==28||ch==13)ch='\n';if(scan==14||ch==8){if(!n)return 1;if(!reserve(n+1))return 1;memcpy(input,s,n+1);
+#ifdef ARD_LINUX_TYPOGRAPHY
+ input[ar_type_prev(input,n)]=0;
+#else
+ input[n-1]=0;
+#endif
+}else if((ch>=32&&ch<=126)||ch=='\n'){if(!reserve(n+2))return 1;memcpy(input,s,n);input[n]=(char)ch;input[n+1]=0;}else return 0;if(change_text(&model,&history,selected,input)){dirty=1;message("Text updated in page. Esc finishes; F2 full editor.");}return 1;}
 static void resize_frame(Frame *f,int w,int h,int proportional){ArRect *r=&f->transform.rect;if(proportional&&r->w>0&&r->h>0){double factor;if(abs(w-r->w)>=abs(h-r->h))factor=(double)w/r->w;else factor=(double)h/r->h;double max=fmin((PAGE_W-r->x)/(double)r->w,(PAGE_H-r->y)/(double)r->h),min=fmax((double)FRAME_MIN/r->w,(double)FRAME_MIN/r->h);if(factor>max)factor=max;if(factor<min)factor=min;w=(int)(r->w*factor+.5);h=(int)(r->h*factor+.5);}r->w=w>PAGE_W-r->x?PAGE_W-r->x:w;r->h=h>PAGE_H-r->y?PAGE_H-r->y:h;page_normalize(f);dirty=1;}
 static void switch_page(int dir){table_focus=0;if(dir<0&&current_page)current_page--;else if(dir>0&&current_page+1<model.page_count)current_page++;selected=0;layer_view=1;layer_first=0;dragging=0;}
 static void inspector_click(int x,int y){int rx=x-IX;Frame *f=page_find(&model,selected);if(y>=98&&y<121){layer_view=rx<108;return;}if(y>=145&&y<168){if(rx<58)switch_page(-1);else if(rx<113)switch_page(1);else if(model.page_count<UINT32_MAX){barrier();current_page=model.page_count++;selected=0;layer_view=1;layer_first=0;dirty=1;}return;}if(layer_view){layer_list_click(x,y);return;}if(!f)return;ArTransform prev_t=f->transform;ArTextStyle prev_s=f->style;
@@ -133,7 +174,14 @@ static void inspector_click(int x,int y){int rx=x-IX;Frame *f=page_find(&model,s
  else if(y>=361&&y<384){barrier();page_layer(&model,selected,rx>=104);dirty=1;return;}
  else if(y>=389&&y<412){barrier();page_delete(&model,selected);if(link_from==selected)link_from=0;selected=0;dirty=1;message("Object removed.");return;}
  record_transform(&history,f,prev_t);record_style(&history,f,prev_s); }
-static void page_key(unsigned long k){if(k&255)return;unsigned ch=(k>>8)&255,scan=(k>>16)&255;if(!modal&&table_key(k))return;if(!modal&&inline_key(scan,ch))return;if(scan==1){place_kind=placing=0;if(dragging){Frame *f=page_find(&model,selected);if(f)f->transform=drag_before;}modal=0;pending=0;link_from=0;dragging=0;message("Cancelled.");return;}if(modal){if(scan==60||(modal!=2&&(scan==28||ch==13))){modal_apply();return;}if(scan==14||ch==8){if(length)input[--length]=0;return;}if(modal==2&&(scan==28||ch==13))ch='\n';if((ch>=32&&ch<=126)||ch=='\n'){if(reserve(length+2)){input[length++]=(char)ch;input[length]=0;}}return;}
+static void page_key(unsigned long k){if(k&255)return;unsigned ch=(k>>8)&255,scan=(k>>16)&255;if(!modal&&table_key(k))return;if(!modal&&inline_key(scan,ch))return;if(scan==1){place_kind=placing=0;if(dragging){Frame *f=page_find(&model,selected);if(f)f->transform=drag_before;}modal=0;pending=0;link_from=0;dragging=0;message("Cancelled.");return;}if(modal){if(scan==60||(modal!=2&&(scan==28||ch==13))){modal_apply();return;}if(scan==14||ch==8){if(length){
+#ifdef ARD_LINUX_TYPOGRAPHY
+ if(modal==2)length=ar_type_prev(input,length);else length--;
+ input[length]=0;
+#else
+ input[--length]=0;
+#endif
+ }return;}if(modal==2&&(scan==28||ch==13))ch='\n';if((ch>=32&&ch<=126)||ch=='\n'){if(reserve(length+2)){input[length++]=(char)ch;input[length]=0;}}return;}
  pending=0;if(scan==65||scan==66){history_action(scan==66);return;}Frame *f=page_find(&model,selected);if(!f)return;ArTransform prev_t=f->transform;ArRect *r=&f->transform.rect;if(scan==83){barrier();page_delete(&model,selected);if(link_from==selected)link_from=0;selected=0;dirty=1;return;}else if(scan==60){if(f->kind==F_TABLE){focus_table(f,f->row,f->col);begin(1);}else edit_text();}else if(scan==75||scan==77||scan==72||scan==80){r->x+=(scan==75?-4:scan==77?4:0);r->y+=(scan==72?-4:scan==80?4:0);page_normalize(f);dirty=1;}else if((ch=='r'||ch=='R')&&f->kind>=F_IMAGE){f->transform.angle=ar_angle(f->transform.angle+15);dirty=1;}else if(ch=='+'||ch=='-'){int delta=ch=='+'?8:-8;resize_frame(f,r->w+delta,r->h+delta,ratio_lock&&f->kind==F_IMAGE);}record_transform(&history,f,prev_t);}
 static void export_pdf(void){picker_open(4);}
 static int page_mouse(void){if(TOO_SMALL)return 0;unsigned long pos=ui_pos,e=ui_event;int x=(int16_t)(pos>>16),y=(int16_t)pos;if(y<0)return 0;int pressed=(e&(1UL<<8))!=0,held=(e&1)!=0;

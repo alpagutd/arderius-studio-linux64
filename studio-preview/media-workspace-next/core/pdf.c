@@ -32,7 +32,11 @@ int ar_pdf_write(const char *path,unsigned w,unsigned h,unsigned pages,double pw
  Pdf p={0};p.offset=calloc(objects+1,sizeof *p.offset);p.f=p.offset?ar_stage_open(path,0):NULL;if(!p.f){free(p.offset);return 0;}p.ok=1;p.objects=objects;p.image_first=5+(size_t)pages*3;p.image_count=count;p.images=images;p.width=w;p.height=h;
  emit(&p,"%%PDF-1.4\n%%\xE2\xE3\xCF\xD3\n");obj(&p,1);emit(&p,"<< /Type /Catalog /Pages 2 0 R >>\n");end(&p);obj(&p,2);emit(&p,"<< /Type /Pages /Count %u /Kids [",pages);for(size_t i=0;i<pages;i++)emit(&p," %lu 0 R",(unsigned long)(5+3*i));emit(&p," ] >>\n");end(&p);
  obj(&p,3);emit(&p,"<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>\n");end(&p);obj(&p,4);emit(&p,"<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>\n");end(&p);
- double scale=fmin(pw/w,ph/h),tx=(pw-w*scale)/2,ty=(ph-h*scale)/2;ArPainter painter={&p,pdf_fill,pdf_text,pdf_image,pdf_shape};
+ double scale=fmin(pw/w,ph/h),tx=(pw-w*scale)/2,ty=(ph-h*scale)/2;ArPainter painter={&p,pdf_fill,pdf_text,pdf_image,pdf_shape
+#ifdef ARD_LINUX_TYPOGRAPHY
+,NULL,NULL
+#endif
+};
  for(size_t i=0;i<pages&&p.ok;i++){size_t id=5+3*i;obj(&p,id);emit(&p,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.4f %.4f] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject <<",pw,ph);for(size_t j=0;j<count;j++)emit(&p," /Im%lu %lu 0 R",(unsigned long)j+1,(unsigned long)(p.image_first+j));emit(&p," >> >> /Contents %lu 0 R >>\n",(unsigned long)id+1);end(&p);obj(&p,id+1);emit(&p,"<< /Length %lu 0 R >>\nstream\n",(unsigned long)id+2);long start=pos(&p);emit(&p,"q %.8f 0 0 %.8f %.4f %.4f cm 0 0 %u %u re W n\n",scale,scale,tx,ty,w,h);if(!draw(ctx,(uint32_t)i,&painter))p.ok=0;emit(&p,"Q\n");long stop=pos(&p);emit(&p,"endstream\n");end(&p);obj(&p,id+2);emit(&p,"%ld\n",stop-start);end(&p);}
  /* Image data streams directly in RGB chunks; no second full-sized image copy. */
  for(size_t i=0;i<count&&p.ok;i++){const ArImage *im=images[i];size_t len=ar_image_bytes(im->w,im->h);obj(&p,p.image_first+i);emit(&p,"<< /Type /XObject /Subtype /Image /Width %u /Height %u /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length %lu >>\nstream\n",im->w,im->h,(unsigned long)len);unsigned char chunk[3072];for(size_t j=0;j<len&&p.ok;){size_t k=len-j<sizeof chunk?len-j:sizeof chunk;for(size_t a=0;a<k;a+=3){chunk[a]=im->bgr[j+a+2];chunk[a+1]=im->bgr[j+a+1];chunk[a+2]=im->bgr[j+a];}bytes(&p,chunk,k);j+=k;}emit(&p,"\nendstream\n");end(&p);}

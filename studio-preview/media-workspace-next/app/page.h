@@ -32,7 +32,14 @@ void page_normalize(Frame *f);
 int page_set_text(PageDoc *d,uint32_t id,const char *text);
 const char *page_text(PageDoc *d,const Frame *f);
 int page_link(PageDoc *d,uint32_t from,uint32_t to);
+size_t page_flow_basic(PageDoc *d,const Frame *f,ArLine draw,void *ctx,int *overset);
 size_t page_flow(PageDoc *d,const Frame *f,ArLine draw,void *ctx,int *overset);
+#ifdef ARD_LINUX_TYPOGRAPHY
+#include "typography.h"
+/* Layout the target frame after all its linked predecessors; offsets are
+ * relative to its substring. Returns 0 for the unchanged portable fallback. */
+int page_type_frame(PageDoc *,const Frame *,ArTypeLayout *,size_t *start,size_t *rows,int *overset);
+#endif
 int page_delete(PageDoc *d,uint32_t id);
 int page_layer_step(PageDoc *d,uint32_t id,int forward);
 int page_layer(PageDoc *d,uint32_t id,int front);

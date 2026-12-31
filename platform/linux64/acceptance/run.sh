@@ -123,6 +123,15 @@ grep -F "Reviewed by workshop supervisor." inspection-reviewed.txt
 grep -F "END OF REPORT." inspection-reviewed.txt
 pdftotext -layout inventory-reviewed.pdf inventory-reviewed.txt
 grep -F "1772" inventory-reviewed.txt
+# CI installs the optional shaping service; verify actual native exports
+# preserve Unicode in all three workspaces, not just the host-unit painter.
+if [[ "${CI:-}" == true && -z "${ARDERIUS_DISABLE_TYPOGRAPHY:-}" ]];then
+    grep -F "Café İstanbul" inspection-reviewed.txt
+    grep -F "Café" inventory-reviewed.txt
+    pdftotext -layout stock-layout.pdf stock-layout.txt
+    grep -F "Café İstanbul" stock-layout.txt
+    echo "PASS: real X11 Office exports preserve Unicode in Word, Sheet and DTP"
+fi
 echo "PASS: real Office find/replace, text export, formula range copy/fill, conditional formula, CSV values, save/PDF and independent verification"
 
 echo "===== Real media: original GUI video + spoken narration ====="

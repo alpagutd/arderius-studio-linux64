@@ -15,7 +15,26 @@ static int print_word(void *ctx,uint32_t page,ArPainter *p){
  }
  char b[32];snprintf(b,sizeof b,"%u",page+1);p->text(p->ctx,(int)w->width/2-10,(int)w->height-25,b,strlen(b),(ArTextStyle){0x536A77,1,0,0});return 1;
 }
-static int word_pdf(PageDoc *d,const char *path){Frame *f=page_word(d);if(!f)return 0;WordPrint w={0};w.doc=d;w.style=f->style;w.text=page_text(d,f);w.width=d->layout.word_landscape?790:560;w.height=d->layout.word_landscape?560:790;w.margin=d->layout.word_margin;w.columns=(w.width-2*w.margin)/(AR_GLYPH_W*f->style.scale);w.rows=(w.height-2*w.margin-20)/(AR_GLYPH_H*f->style.scale+4);
+#ifdef ARD_LINUX_TYPOGRAPHY
+typedef struct {ArTypeLayout text;unsigned width,height,margin,rows;} TypedPrint;
+static int print_typed_word(void *ctx,uint32_t page,ArPainter *p){
+ TypedPrint *w=ctx;size_t start=(size_t)page*w->rows;
+ for(unsigned i=0;i<w->rows&&start+i<w->text.story.count;i++)p->shaped(p->ctx,w->margin,w->margin+(int)i*w->text.height,&w->text,start+i);
+ char b[32];snprintf(b,sizeof b,"%u",page+1);p->text(p->ctx,(int)w->width/2-10,(int)w->height-25,b,strlen(b),(ArTextStyle){0x536A77,1,0,0});return 1;
+}
+static int typed_word_pdf(PageDoc *d,const char *path,Frame *f){
+ TypedPrint w={0};w.width=d->layout.word_landscape?790:560;w.height=d->layout.word_landscape?560:790;w.margin=d->layout.word_margin;
+ if(!ar_type_build(&w.text,page_text(d,f),(int)(w.width-2*w.margin),f->style,4))return 0;
+ w.rows=(w.height-2*w.margin-20)/(unsigned)w.text.height;
+ size_t n=w.rows?(w.text.story.count-1)/w.rows+1:0;
+ int ok=n&&n<=UINT32_MAX&&ar_type_pdf(path,w.width,w.height,(uint32_t)n,d->layout.word_landscape?841.8898:595.2756,d->layout.word_landscape?595.2756:841.8898,print_typed_word,&w);ar_type_free(&w.text);return ok;
+}
+#endif
+static int word_pdf(PageDoc *d,const char *path){Frame *f=page_word(d);if(!f)return 0;
+#ifdef ARD_LINUX_TYPOGRAPHY
+ if(ar_type_available())return typed_word_pdf(d,path,f);
+#endif
+ WordPrint w={0};w.doc=d;w.style=f->style;w.text=page_text(d,f);w.width=d->layout.word_landscape?790:560;w.height=d->layout.word_landscape?560:790;w.margin=d->layout.word_margin;w.columns=(w.width-2*w.margin)/(AR_GLYPH_W*f->style.scale);w.rows=(w.height-2*w.margin-20)/(AR_GLYPH_H*f->style.scale+4);
  if(!ar_story_build(&w.lines,w.text,w.columns)){ar_story_free(&w.lines);return 0;}size_t n=(w.lines.count-1)/w.rows+1;int ok=n<=UINT32_MAX&&ar_pdf_write(path,w.width,w.height,(uint32_t)n,d->layout.word_landscape?841.8898:595.2756,d->layout.word_landscape?595.2756:841.8898,NULL,0,print_word,&w);ar_story_free(&w.lines);return ok;
 }
 typedef struct {uint32_t row,col;} Tile;
@@ -32,6 +51,14 @@ static int sheet_pdf(PageDoc *d,const char *path){
  unsigned cw=d->layout.sheet_width,rh=d->layout.sheet_height,cols=510/cw,rows=365/rh;size_t n=d->data.sheet.count;if(n>SIZE_MAX/sizeof(Tile))return 0;Tile *tiles=malloc((n?n:1)*sizeof *tiles);if(!tiles)return 0;
  for(size_t i=0;i<n;i++){const SheetCell *c=d->data.sheet.cells+i;tiles[i]=(Tile){c->row/rows*rows,c->col/cols*cols};}
  if(!n){tiles[0]=(Tile){0,0};n=1;}qsort(tiles,n,sizeof *tiles,cmp_tile);size_t distinct=1;for(size_t i=1;i<n;i++)if(cmp_tile(tiles+i,tiles+distinct-1))tiles[distinct++]=tiles[i];
- SheetPrint s={d,tiles,cols,rows,cw,rh};int ok=distinct<=UINT32_MAX&&ar_pdf_write(path,560,400,(uint32_t)distinct,841.8898,595.2756,NULL,0,print_sheet,&s);free(tiles);return ok;
+ SheetPrint s={d,tiles,cols,rows,cw,rh};int ok;
+#ifdef ARD_LINUX_TYPOGRAPHY
+ if(ar_type_available())ok=distinct<=UINT32_MAX&&ar_type_pdf(path,560,400,(uint32_t)distinct,841.8898,595.2756,print_sheet,&s);else
+#endif
+ ok=distinct<=UINT32_MAX&&ar_pdf_write(path,560,400,(uint32_t)distinct,841.8898,595.2756,NULL,0,print_sheet,&s);free(tiles);return ok;
 }
-int page_pdf(PageDoc *d,const char *path){if(d->mode==AR_MODE_WORD)return word_pdf(d,path);if(d->mode==AR_MODE_SHEET)return sheet_pdf(d,path);size_t count=0;for(size_t i=0;i<d->count;i++)if(d->frames[i].kind==F_IMAGE)count++;if(count>SIZE_MAX/sizeof(ArImage *))return 0;const ArImage **im=count?malloc(count*sizeof *im):NULL;if(count&&!im)return 0;size_t j=0;for(size_t i=0;i<d->count;i++)if(d->frames[i].kind==F_IMAGE)im[j++]=&d->frames[i].image;int ok=ar_pdf_write(path,PAGE_W,PAGE_H,d->page_count,841.8898,595.2756,im,count,print_page,d);free(im);return ok;}
+int page_pdf(PageDoc *d,const char *path){if(d->mode==AR_MODE_WORD)return word_pdf(d,path);if(d->mode==AR_MODE_SHEET)return sheet_pdf(d,path);
+#ifdef ARD_LINUX_TYPOGRAPHY
+ if(ar_type_available())return ar_type_pdf(path,PAGE_W,PAGE_H,d->page_count,841.8898,595.2756,print_page,d);
+#endif
+ size_t count=0;for(size_t i=0;i<d->count;i++)if(d->frames[i].kind==F_IMAGE)count++;if(count>SIZE_MAX/sizeof(ArImage *))return 0;const ArImage **im=count?malloc(count*sizeof *im):NULL;if(count&&!im)return 0;size_t j=0;for(size_t i=0;i<d->count;i++)if(d->frames[i].kind==F_IMAGE)im[j++]=&d->frames[i].image;int ok=ar_pdf_write(path,PAGE_W,PAGE_H,d->page_count,841.8898,595.2756,im,count,print_page,d);free(im);return ok;}

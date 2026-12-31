@@ -57,9 +57,10 @@ Electron nor an emulator participates in Linux runtime.
   format/size constraints remain unchanged, including the FAT-sized writer.
 - Office is resizable. Media uses a fixed 800x614 layout; the
   fixed-size window hint avoids pretending that the media layout is adaptive.
-- Cairo's monospace text path preserves the current 8x14 byte-cell layout.
-  FreeType/fontconfig are used through the usual Linux Cairo font backend;
-  a complete Unicode/HarfBuzz/IME text pipeline is not yet implemented.
+- Menus, source editor, formula input and other fixed-cell controls retain the
+  original 8x14 geometry. Office document content uses the optional shared
+  Pango/Cairo typography service described below. Full IME/Unicode input
+  and rich text runs are not yet implemented.
 - IDE uses the same X11/Cairo window and native input bridge, with its existing editor, RAD, project, menu and Wizard model; direct 32-bit clipboard and process syscalls are replaced by a Linux adapter. Clipboard is IDE-local in this preview.
 - Linux64 exports WAV and AVI via installed FFmpeg; shared timeline still supplies the edited PCM and frames. Standard compressed media import, realtime ALSA sound, MIDI ports and per-clip Lua/frame-server remain later stages. Existing media preview remains silent.
 - A production Linux FileIO backend still needs durable writes, atomic
@@ -319,3 +320,52 @@ and singular matrices, dependency updates, and verify that the real LAPACK
 library is not loaded before heavy calculations. A separate native fault-injection run blocks dlopen for LAPACK and verifies #N/A while ordinary formulas still work. The Office menu command handlers are also exercised with drawing stubs. CI requires LAPACK; local
 missing backend is reported explicitly. The native KolibriOS cross-build
 is not part of this Linux64 revision.
+
+
+## Shared Office typography (Linux64)
+
+Install the distribution Pango 1.50+ runtime (Arch/Velox: `pango`;
+Debian/Ubuntu: `libpangocairo-1.0-0`). Cairo, Fontconfig, FreeType and
+HarfBuzz supply rendering, system fonts and shaping through Pango. The
+shared layout adapter is loaded only when document text is measured or
+drawn. It requires no GTK toolkit, bundles no fonts or libraries and uses
+the stable Pango/Cairo C APIs. Missing runtime or missing required symbols
+leave the existing fixed-cell renderer and portable PDF writer available;
+`ARDERIUS_DISABLE_TYPOGRAPHY=1` explicitly selects basic rendering.
+
+- Word: proportional glyphs, system font fallback, Unicode layout and
+  wrapping, geometric caret/hit testing and visual selection ranges.
+  The logical print width is constant when resizing: the screen scales
+  the same line breaks used for PDF, and the page count uses its actual
+  line height. Bold, color, current size levels and whole-document
+  alignment work as before. UTF-8 code-point movement/delete preserve
+  multibyte imported text; keyboard input, word search/statistics and
+  complete grapheme/bidi caret navigation still require development.
+- DTP: consecutive linked frames consume the same measured story offsets
+  during painting and export; text caret and Edit Story dialog use the
+  shared engine, and tables/chart labels use the proportional fit service.
+  Existing style changes are undoable. The raster preview still uses
+  logical-page resolution when zoomed.
+- Sheet: proportional, clipped/ellipsized displayed cells and PDF cell
+  labels share the typography adapter; formula parsing, numeric values,
+  editing and grid coordinates are not changed.
+- Word, DTP and Spreadsheet PDF export uses Cairo's streaming PDF surface
+  when the typography backend is available, including selectable Unicode
+  text, system font embedding/subsetting, vector shapes and embedded
+  images. Staged file publishing uses the existing no-overwrite FileIO
+  service. Export failure does not silently switch to another backend.
+- Default font family is Sans. `ARDERIUS_TEXT_FONT` may select an installed
+  family (e.g. Serif or DejaVu Sans). This is an environment preference,
+  not yet a stored per-document or per-run font choice. Existing ARDPG
+  documents therefore open unchanged but may reflow in the advanced
+  backend. No file-format migration was needed. Per-range rich text,
+  editable physical pages, headers/footnotes and a font/style picker
+  remain separate development steps.
+
+Tests: `bash platform/linux64/tests/typography.sh`. Actual runtime Pango
+shaping, proportional metrics, selection/hit-testing, linked stories,
+raster paint, embedded images and extractable Unicode PDFs are tested,
+as are Word handlers and resize geometry with drawing stubs. Separate
+disabled and dlopen-failure runs exercise portable PDF and calculation
+fallback. CI installs Pango and runs the real X11 acceptance workflow.
+No resource/speed measurement is claimed.

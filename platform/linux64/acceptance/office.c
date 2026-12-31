@@ -38,7 +38,7 @@ static void make_word(void){
     char report[8192];size_t n=0;
     n+=(size_t)snprintf(report+n,sizeof report-n,
         "WORKSHOP INVENTORY AND SAFETY REPORT\n31 December 2026\n"
-        "Prepared for a fictional maintenance workshop.\n\n"
+        "Prepared for a fictional maintenance workshop.\nInternational supplier note: Café İstanbul.\n\n"
         "Executive summary\nThe winter stock audit identifies six spare-part categories. "
         "Current inventory is valued at %.2f currency units before tax.\n\n",total());
     const char *sections[]={
@@ -66,6 +66,7 @@ static void make_word(void){
 static void make_sheet(void){
     PageDoc d;page_init(&d);assert(page_new(&d,AR_MODE_SHEET));inventory(&d);
     d.data.chart_row=1;d.data.chart_col=3;
+    assert(sheet_set(&d.data.sheet,11,0,"Café"));
     assert(page_save(&d,"inventory.arp"));page_free(&d);
 }
 static void make_dtp(void){
@@ -73,7 +74,7 @@ static void make_dtp(void){
     d.page_count=2;
     uint32_t heading=text(&d,0,(ArRect){20,16,520,44},"WORKSHOP STOCK SUMMARY");
     page_find(&d,heading)->style=(ArTextStyle){0x245B79,2,1,AR_TEXT_LEFT};
-    text(&d,0,(ArRect){20,66,520,42},"31 December 2026 | Inventory report | Internal working copy");
+    text(&d,0,(ArRect){20,66,520,42},"31 December 2026 | Inventory report | Café İstanbul");
     Frame *table=page_add(&d,0,F_TABLE,(ArRect){20,120,300,244});assert(table);table->row=0;table->col=0;
     Frame *chart=page_add(&d,0,F_CHART,(ArRect){330,120,210,244});assert(chart);chart->row=1;chart->col=3;
     text(&d,1,(ArRect){20,20,520,44},"INSPECTION AND FOLLOW-UP");

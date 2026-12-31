@@ -12,12 +12,17 @@ typedef struct { unsigned color; unsigned scale; unsigned bold; unsigned align; 
 #define AR_GLYPH_W 8u
 #define AR_GLYPH_H 16u
 #define AR_STYLE_MAX_SCALE 3u
+struct ArTypeLayout;
 typedef struct {
  void *ctx;
  void (*fill)(void *,ArRect,unsigned);
  void (*text)(void *,int,int,const char *,size_t,ArTextStyle);
  void (*image)(void *,const ArImage *,ArTransform);
  void (*shape)(void *,int ellipse,ArTransform,unsigned);
+#ifdef ARD_LINUX_TYPOGRAPHY
+ void (*shaped)(void *,int,int,const struct ArTypeLayout *,size_t);
+ int (*fit)(void *,int,int,int,const char *,size_t,ArTextStyle);
+#endif
 } ArPainter;
 void ar_border(ArPainter *p,ArRect r,unsigned color);
 void ar_text_fit(ArPainter *p,int x,int y,int width,const char *s,size_t n,ArTextStyle style);

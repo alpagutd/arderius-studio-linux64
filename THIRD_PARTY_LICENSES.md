@@ -17,6 +17,7 @@ their source or binaries under the Arderius license.
 | LAPACK and system BLAS | Optional on-demand Linux64 dense matrix factorization/solve | [Reference LAPACK modified BSD](https://www.netlib.org/lapack/); installed BLAS implementation has its own distributor notices |
 | GdkPixbuf | Optional Linux64 PNG/JPEG decoder (loaded at runtime); no GTK widget dependency | See [upstream project](https://gitlab.gnome.org/GNOME/gdk-pixbuf) and exact distributor notices |
 | Enchant 2 and installed spelling providers/dictionaries | Optional on-demand word checking and suggestions | Independent engine, providers and dictionary licenses; see [Enchant](https://abiword.github.io/enchant/) and distributor notices |
+| Pango, GLib and HarfBuzz | Optional on-demand shared Linux64 text shaping, layout and PDF font services | See upstream [Pango](https://gitlab.gnome.org/GNOME/pango), [GLib](https://gitlab.gnome.org/GNOME/glib), [HarfBuzz](https://harfbuzz.github.io/) and installed distributor notices |
 | DejaVu or other system fonts | Font selection/rendering | Individual font licenses; [DejaVu project](https://dejavu-fonts.github.io/License.html) |
 
 GCC/binutils, Free Pascal, Python, FFmpeg, eSpeak NG, Xvfb, xdotool and
