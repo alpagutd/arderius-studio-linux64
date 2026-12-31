@@ -21,4 +21,18 @@ int art_sql_col_int(ArtStmt *stmt, int index);
 const char *art_sql_col_text(ArtStmt *stmt, int index);
 void art_sql_finish(ArtStmt *stmt);
 const char *art_sql_error(ArtDb *db);
+#ifdef ARTSQL_HOST
+/* User-data workbench: bounded single-statement execution, separate from projects. */
+#define ARTSQL_USER_COLS 8
+#define ARTSQL_USER_ROWS 14
+#define ARTSQL_USER_CELL 80
+typedef struct {
+    int columns, rows, more, changes, readonly;
+    char headers[ARTSQL_USER_COLS][ARTSQL_USER_CELL];
+    char cells[ARTSQL_USER_ROWS][ARTSQL_USER_COLS][ARTSQL_USER_CELL];
+    char error[160];
+} ArtSqlGrid;
+int art_sql_open_existing(const char *path, ArtDb **db);
+int art_sql_user_query(ArtDb *db,const char *sql,ArtSqlGrid *grid);
+#endif
 #endif

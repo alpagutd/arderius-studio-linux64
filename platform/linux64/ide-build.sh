@@ -15,7 +15,7 @@ trap 'rm -rf "$CAT"' EXIT
 python3 "$I/tools/build_wizard_catalog.py" "$CAT" >/dev/null
 mv -f "$CAT/catalog.db" "$CAT/catalog.pack" "$B/ide-assets/library/"
 CFLAGS=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation -DARD_LINUX_IDE -DARDERIUS_SHARED_FILEIO -DAR_HOST_TEST -DARTSQL_HOST -DARTSQL_DYNAMIC -I"$HERE" -I"$HERE/include" -I"$I/src" -I"$S/core")
-CORE=("$I"/src/{editor,config,pascal,menu,sourcefile}.c "$I"/src/components/component.c "$I"/src/rad/{form,document,events}.c "$I"/src/sql/{engine,project}.c "$I"/src/wizard/catalog.c "$S/core/fileio.c" "$HERE/ide_host.c")
+CORE=("$I"/src/{editor,config,pascal,menu,sourcefile}.c "$I"/src/components/component.c "$I"/src/rad/{form,document,events}.c "$I"/src/sql/{engine,project}.c "$I"/src/wizard/catalog.c "$S/core/fileio.c" "$HERE/ide_host.c" "$HERE/db_model.c" "$HERE/db_workspace.c")
 LUAFLAGS=();LUALIB=();LUA_SRC=()
 if pkg-config --exists lua5.4;then
  read -r -a LUAFLAGS <<< "$(pkg-config --cflags lua5.4)"
@@ -31,6 +31,9 @@ if [[ "${1:-}" == --test ]];then
  "$CC" "${CFLAGS[@]}" "${LUAFLAGS[@]}" "$HERE/tests/test_ide_menu.c" "${CORE[@]}" "${LUA_SRC[@]}" "${LUALIB[@]}" -ldl -lm -o "$B/test-ide-menus"
  T=$(mktemp -d "$B/ide-test.XXXXXX")
  (cd "$T" && "$B/test-ide-menus")
+ "$CC" "${CFLAGS[@]}" "$HERE/tests/test_db_model.c" "$HERE/db_model.c" "$HERE/db_workspace.c" "$I/src/sql/engine.c" -ldl -o "$B/test-db-model"
+ U=$(mktemp -d "$B/db-test.XXXXXX")
+ (cd "$U" && "$B/test-db-model" "$B/ide-assets/library/catalog.db")
  exit
 fi
 read -r -a XFLAGS <<< "$(pkg-config --cflags x11 cairo cairo-xlib)"

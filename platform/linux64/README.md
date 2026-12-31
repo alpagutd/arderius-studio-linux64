@@ -125,3 +125,10 @@ execution, form save/generation, SQL project reopen and Wizard. CI requires
 Free Pascal and embedded Lua tests as well, and runs real X11 Open/Run
 receipts from both languages. Locally absent optional toolchains are reported
 as skipped, never counted as passing.
+
+## Database palette and Data Wizard
+
+See [DATABASE.md](DATABASE.md) for the shared SQLite workspace, Data Wizard
+profile combinations, generated native C application and Spreadsheet query
+result/pivot import. The IDE and Office use the same bounded user-query
+adapter and catalog/model rather than separate SQL engines.

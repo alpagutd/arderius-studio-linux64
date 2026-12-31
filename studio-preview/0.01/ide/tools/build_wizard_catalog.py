@@ -13,6 +13,8 @@ CREATE TABLE category(id INTEGER PRIMARY KEY,name TEXT NOT NULL,hint TEXT NOT NU
 CREATE TABLE palette(id INTEGER PRIMARY KEY,name TEXT NOT NULL,background INTEGER NOT NULL,accent INTEGER NOT NULL,button INTEGER NOT NULL,text INTEGER NOT NULL);
 CREATE TABLE layout(id INTEGER PRIMARY KEY,name TEXT NOT NULL,hint TEXT NOT NULL);
 CREATE TABLE recipe(category INTEGER NOT NULL REFERENCES category(id),ordinal INTEGER NOT NULL,kind INTEGER NOT NULL,ident TEXT NOT NULL,caption TEXT NOT NULL,x INTEGER NOT NULL,y INTEGER NOT NULL,w INTEGER NOT NULL,h INTEGER NOT NULL,optional INTEGER NOT NULL,PRIMARY KEY(category,ordinal));
+CREATE TABLE data_schema(category INTEGER PRIMARY KEY REFERENCES category(id),table_name TEXT NOT NULL,title TEXT NOT NULL);
+CREATE TABLE data_field(category INTEGER NOT NULL REFERENCES data_schema(category),ordinal INTEGER NOT NULL,ident TEXT NOT NULL,label TEXT NOT NULL,type INTEGER NOT NULL CHECK(type IN(0,1)),PRIMARY KEY(category,ordinal));
 CREATE TABLE intent(kind TEXT NOT NULL,target INTEGER NOT NULL,phrase TEXT NOT NULL,weight INTEGER NOT NULL,PRIMARY KEY(kind,target,phrase));
 CREATE TABLE locale(id TEXT PRIMARY KEY,name TEXT NOT NULL);
 CREATE TABLE programming_language(id INTEGER PRIMARY KEY,name TEXT NOT NULL,extension TEXT NOT NULL,template_directory TEXT NOT NULL,execution TEXT NOT NULL);
@@ -69,6 +71,22 @@ for cid,(name,hint,palette,layout,fields,actions,display,aliases) in enumerate(c
     db.executemany('INSERT INTO recipe VALUES(?,?,?,?,?,?,?,?,?,?)',rows)
     for a in aliases.split(','):
         db.execute('INSERT INTO intent VALUES(?,?,?,?)',('C',cid,a,10+len(a)))
+# User-data profiles. Types: 0 = TEXT, 1 = INTEGER. Money uses minor units.
+data_profiles=[
+(1,"invoices","Accounting", [("customer","Customer",0),("invoice_no","Invoice No.",0),("amount_cents","Amount (cents)",1),("date","Date",0)]),
+(2,"inventory","Inventory", [("item_code","Item Code",0),("item_name","Item Name",0),("quantity","Quantity",1),("warehouse","Warehouse",0)]),
+(3,"sales","Sales", [("customer","Customer",0),("product","Product",0),("quantity","Quantity",1),("price_cents","Price (cents)",1)]),
+(4,"billing","Invoicing", [("invoice_no","Invoice No.",0),("customer","Customer",0),("subtotal_cents","Subtotal (cents)",1),("tax_cents","Tax (cents)",1)]),
+(5,"contacts","CRM", [("name","Name",0),("company","Company",0),("phone","Phone",0),("email","Email",0)]),
+(6,"employees","Personnel", [("employee","Employee",0),("department","Department",0),("role","Role",0),("start_date","Start Date",0)]),
+(7,"books","Library", [("title","Book Title",0),("author","Author",0),("member","Loan Member",0),("loan_date","Loan Date",0)]),
+(8,"courses","Education", [("student","Student",0),("course","Course",0),("teacher","Teacher",0),("term","Term",0)]),
+(12,"records","Data Editor", [("name","Field Name",0),("value","Value",0),("note","Note",0)]),
+(13,"reports","Reporting", [("name","Report",0),("from_date","From Date",0),("to_date","To Date",0),("note","Note",0)]),
+(18,"entries","General Application", [("name","Name",0),("value","Value",0)])]
+for cid,t,title,fields in data_profiles:
+    db.execute("INSERT INTO data_schema VALUES(?,?,?)",(cid,t,title))
+    db.executemany("INSERT INTO data_field VALUES(?,?,?,?,?)",[(cid,i+1,*f) for i,f in enumerate(fields)])
 for pid, aliases in [(1,'red blue,kirmizi mavi'),(2,'blue gray,mavi gri'),(3,'green white,yesil beyaz'),(4,'dark,koyu'),(5,'system theme,sistem temasi')]:
     for a in aliases.split(','): db.execute('INSERT INTO intent VALUES(?,?,?,?)',('P',pid,a,10+len(a)))
 for lid,aliases in [(1,'form list,form tablo'),(2,'compact,tek form'),(3,'dashboard,wide dashboard,genis panel'),(4,'empty,blank,bos tuval')]:
@@ -98,6 +116,7 @@ for kind,entries in [("C",tr_categories),("P",tr_palettes),("L",tr_layouts)]:
 db.commit()
 assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 assert db.execute('SELECT COUNT(*) FROM category').fetchone()[0]==18
+assert db.execute('SELECT COUNT(*) FROM data_schema').fetchone()[0]==11
 # The pack is a generated projection, not a second editable catalog.
 with (out/'catalog.pack').open('w',encoding='ascii',newline='\n') as f:
     f.write('ACW1\n')
