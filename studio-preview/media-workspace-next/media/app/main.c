@@ -1,6 +1,10 @@
 #if defined(AR_MEDIA_MENUS)
 #define _POSIX_C_SOURCE 200809L
 #endif
+#ifdef ARD_LINUX_LUA
+#include "media_lua.h"
+#include "midi_lua.h"
+#endif
 #include <kolibrios/syscall.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -127,7 +131,7 @@ static void draw(void){
 #endif
  if(modal){
   rect(50,90,700,410,INK);rect(52,92,696,406,WHITE);rect(52,92,696,25,PANEL);
-  const char *title=modal==1?"Import 48 kHz PCM16 WAV":modal==2?"Import ARV video":modal==3?"Open timeline project":modal==4?"Save timeline project":modal==5?"Export WAV":modal==6?"Export AVI":modal==7?"Open MIDI project":modal==8?"Save MIDI project":modal==9?"Import note-only SMF0":modal==10?"Export MIDI":modal==11?"Render WAV":modal==12?"Open shared media project":modal==13?"Save shared media project":"Export source range";
+  const char *title=modal==15?"Run Lua Macro":modal==1?"Import 48 kHz PCM16 WAV":modal==2?"Import ARV video":modal==3?"Open timeline project":modal==4?"Save timeline project":modal==5?"Export WAV":modal==6?"Export AVI":modal==7?"Open MIDI project":modal==8?"Save MIDI project":modal==9?"Import note-only SMF0":modal==10?"Export MIDI":modal==11?"Render WAV":modal==12?"Open shared media project":modal==13?"Save shared media project":"Export source range";
   txt(63,96,INK,title);button(62,123,46,"Up",0);button(112,123,56,"Disks",0);button(172,123,56,"Home",0);button(644,123,45,"Prev",0);button(693,123,45,"Next",0);text(236,128,MUTED,browser.folder,50);
   rect(62,158,676,210,PANEL);
   for(size_t i=0;i<10&&browser.first+i<browser.count;i++){size_t j=browser.first+i;ArFileEntry *e=browser.items+j;int y=158+(int)i*21;rect(63,y,674,20,browser.selected==(int)j?0xD5E6E4:WHITE);txt(67,y+3,e->dir?ACCENT:MUTED,e->dir?"DIR":"FILE");text(112,y+3,INK,e->name,76);}
@@ -138,7 +142,7 @@ static void draw(void){
  _ksys1(SF_REDRAW,SSF_END_DRAW);
 }
 static int save_action(int m){return m==4||m==5||m==6||m==8||m==10||m==11||m==13||m==14;}
-static const char *filter(int m){if(m==12||m==13)return ".arm";if(m==14)return kit_info.kind==AR_VIDEO?".avi":".wav";return m==1||m==5||m==11?".wav":m==2?".arv":m==6?".avi":m==7||m==8?".ams":m==9||m==10?".mid":".atl";}
+static const char *filter(int m){if(m==15)return ".lua";if(m==12||m==13)return ".arm";if(m==14)return kit_info.kind==AR_VIDEO?".avi":".wav";return m==1||m==5||m==11?".wav":m==2?".arv":m==6?".avi":m==7||m==8?".ams":m==9||m==10?".mid":".atl";}
 static void prompt(int which,const char *def){playing=midi_playing=0;mdrag=0;modal=which;approved[0]=0;snprintf(input,sizeof input,"%s",def);confirm=0;
  char folder[AR_FILE_PATH];snprintf(folder,sizeof folder,"%s",browser.folder[0]?browser.folder:home);
  if(!ar_file_scan(&browser,folder,filter(which))&&!ar_file_scan(&browser,"/",filter(which))){msg("Cannot list directories.");modal=0;return;}msg("Select a file or enter name; F2 clears. Enter confirms.");
@@ -147,6 +151,9 @@ static void reset(void){ar_timeline_free(&tl);ar_history_clear(&history);cursor=
 static void openprompt(void){if(dirty&&confirm!=2){confirm=2;msg("Unsaved edits. Open again to discard, or Save.");return;}prompt(3,project);}
 static void newproject(void){if(dirty&&confirm!=1){confirm=1;msg("Unsaved edits. New again to discard, or Save.");return;}reset();confirm=0;msg("New timeline.");}
 static void modal_apply(void){int action=modal;char path[AR_PATH];if(!ar_file_resolve(&browser,input,save_action(action),path,sizeof path)){msg(ar_io_error());return;}
+#ifdef ARD_LINUX_LUA
+ if(action==15){char note[512];int changed=0;ArFrameFx *fx=unified_mode==3?&kit_fx:NULL;int ok=midi_mode?ar_midi_macro(&song,&mh,mpart,path,note,sizeof note,&changed):ar_media_macro(&tl,&history,fx,fx?kit_selected:selected,fx?kit_cursor:cursor,path,note,sizeof note,&changed);if(!ok){msg(note);return;}if(changed&&!fx){if(midi_mode){midi_dirty=1;session_synth_stale=1;}else{dirty=1;wave_ok=0;}}modal=0;msg(note[0]?note:changed?"Lua macro applied.":"Lua macro completed.");return;}
+#endif
  if(AR_UNIFIED&&action>=12){if(!session_file(action,path))return;modal=0;approved[0]=0;return;}
  if(action>=7){if(!mfile(action,path))return;modal=0;approved[0]=0;return;}
  if(action==1||action==2){ArSource s;unsigned kind=action==1?AR_AUDIO:AR_VIDEO;if(!ar_source_open(&s,kind,path)){msg(ar_io_error());return;}uint64_t len=s.ticks;ar_source_close(&s);ArTimeline b;if(!snapshot(&b))return;uint32_t id=ar_add(&tl,kind,track,cursor,len,path);int paired=0,ok=id!=0;

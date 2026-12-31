@@ -6,6 +6,8 @@ int ard_ide_host_init(const char *argv0);
 int ard_ide_tool_available(int lang);
 const char *ard_ide_build_message(void);
 size_t ard_ide_read_log(char *out,size_t cap);
+int ard_ide_check_lua(const char *source,size_t length);
+int ard_ide_run_lua(const char *source,size_t length);
 int ard_ide_run_file(int lang,const char *path);
 int ard_ide_poll(void); /* 1: new completion message */
 int ard_ide_stop(void);

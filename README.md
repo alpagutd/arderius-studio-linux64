@@ -31,7 +31,7 @@ On Debian/Ubuntu:
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential pkg-config libx11-dev libcairo2-dev fonts-dejavu-core liblua5.4-dev fp-compiler python3 ffmpeg
+sudo apt-get install build-essential pkg-config libx11-dev libcairo2-dev fonts-dejavu-core curl fp-compiler python3 ffmpeg
 bash platform/linux64/build.sh
 ```
 
@@ -130,3 +130,13 @@ The generated application can add, update, find, list and confirm deletion
 according to its selected mode. Native C is the initial data-bound GUI
 backend; Pascal/Lua retain their existing compile/run and normal Wizard
 features. See [Database details](platform/linux64/DATABASE.md).
+
+
+### Lua 5.5 and Studio automation
+
+Linux64 prefers the installed Lua 5.5 SDK; if unavailable, the build downloads
+the verified upstream Lua 5.5.1 release and builds one shared local runtime.
+For older distributions explicitly set `ARDERIUS_LUA_SERIES=5.4` and install
+the Lua 5.4 development package. `build/linux64/arderius-lua --version` shows
+the actual selected runtime. Office and Media expose native Lua macro actions.
+See [Studio Lua guide](platform/linux64/LUA.md) for APIs, examples and limits.

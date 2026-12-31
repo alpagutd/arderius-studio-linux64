@@ -121,7 +121,8 @@ int main(int argc,char **argv){
  }else puts("SKIP local Free Pascal: compiler not installed (required by CI)");
 #ifndef ARD_TEST_NO_LUA
  menu("File","New File");top("Project");item("Language");item("Lua");
- assert(editor_init(&editor,"print('IDE_LUA_OK')"));menu("Build","Run");assert(strstr(status_message,"IDE_LUA_OK"));
+ assert(editor_init(&editor,"print('IDE_LUA_OK')"));menu("Build","Compile");until_done();assert(strstr(ard_ide_build_message(),"Lua syntax OK"));menu("Build","Run");until_done();assert(strstr(ard_ide_build_message(),"IDE_LUA_OK"));
+ assert(editor_init(&editor,"while true do end"));menu("Build","Run");assert(ard_ide_running());assert(ard_ide_stop());until_done();
 #else
  puts("SKIP local embedded Lua: headers unavailable (required by CI)");
 #endif

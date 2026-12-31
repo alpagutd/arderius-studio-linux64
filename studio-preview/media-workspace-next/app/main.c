@@ -1,3 +1,6 @@
+#ifdef ARD_LINUX_LUA
+#include "office_lua.h"
+#endif
 #include "../core/fileio.h"
 #include <kolibrios/syscall.h>
 #include <stdint.h>

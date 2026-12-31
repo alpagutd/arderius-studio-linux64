@@ -17,8 +17,9 @@
 #include <time.h>
 #include <unistd.h>
 #include <limits.h>
+#include <lua.h>
 static char assets[PATH_MAX], root[PATH_MAX], tmp[PATH_MAX], binary[PATH_MAX];
-static char logpath[PATH_MAX], message[256];
+static char logpath[PATH_MAX], message[256], lua_exe[PATH_MAX], lua_temp[PATH_MAX];
 static pid_t child=-1;
 static int child_compiling;
 static char child_source[PATH_MAX];
@@ -44,13 +45,13 @@ static int join(char *out,size_t n,const char *a,const char *b){
 static void setmsg(const char *s){snprintf(message,sizeof message,"%s",s);}
 const char *ard_ide_assets(void){return assets;}
 const char *ard_ide_build_message(void){return message;}
-int ard_ide_tool_available(int lang){char x[PATH_MAX];return lang==0?tool_path("fpc",x,sizeof x):lang==1?tool_path("gcc",x,sizeof x):lang==2;}
+int ard_ide_tool_available(int lang){char x[PATH_MAX];return lang==0?tool_path("fpc",x,sizeof x):lang==1?tool_path("gcc",x,sizeof x):lang==2&&access(lua_exe,X_OK)==0;}
 int ard_ide_debug_available(void){char p[PATH_MAX];return tool_path("gdb",p,sizeof p);}
 int ard_ide_host_init(const char *argv0){
  (void)argv0;char exe[PATH_MAX];ssize_t n=readlink("/proc/self/exe",exe,sizeof exe-1);
  if(n<1||n>=(ssize_t)sizeof exe-1)return 0;exe[n]=0;
  char *slash=strrchr(exe,'/');if(!slash)return 0;*slash=0;
- if(!join(assets,sizeof assets,exe,"ide-assets"))return 0;
+ if(!join(lua_exe,sizeof lua_exe,exe,"arderius-lua")||!join(assets,sizeof assets,exe,"ide-assets"))return 0;
  const char *env=getenv("ARDERIUS_IDE_ASSETS");if(env&&*env&&!realpath(env,assets))return 0;
  if(!join(root,sizeof root,exe,"../.."))return 0;
  const char *base=getenv("TMPDIR");if(!base||!*base)base="/tmp";
@@ -138,9 +139,24 @@ int compiler_compile_file(int language,const char *source_path){
  if(!start(language==0?(native_rad?pasrad:pas):native_rad?crad:source_contains(child_source,"db_app.h")?dbgui:source_contains(child_source,"<kolibrios/syscall.h>")?gui:c,1))return COMPILER_LAUNCH_ERROR;
  setmsg("Compiling (Build > Compiler Messages)");return COMPILER_OK;
 }
+static int launch_lua(const char *path,int check){
+ if(!ard_ide_tool_available(2)){setmsg("Lua runner missing; rebuild Studio");return 0;}
+ char *argv[]={lua_exe,(char *)path,NULL};char *check_argv[]={lua_exe,"--check",(char *)path,NULL};run_after_compile=0;
+ if(!start(check?check_argv:argv,0))return 0;setmsg(check?"Checking Lua syntax":"Lua " LUA_RELEASE " running (Build > Stop)");return 1;
+}
+static int stage_lua(const char *source,size_t length,int check){
+ if(child>0){setmsg("A build or program is already running");return 0;}
+ if(!join(lua_temp,sizeof lua_temp,tmp,"editor.lua"))return 0;
+ FILE *f=fopen(lua_temp,"wb");if(!f){setmsg("Cannot stage Lua source");return 0;}
+ int ok=fwrite(source,1,length,f)==length;if(fclose(f))ok=0;
+ if(!ok){setmsg("Cannot stage Lua source");return 0;}return launch_lua(lua_temp,check);
+}
+int ard_ide_run_lua(const char *source,size_t length){return stage_lua(source,length,0);}
+int ard_ide_check_lua(const char *source,size_t length){return stage_lua(source,length,1);}
 int ard_ide_run_file(int lang,const char *path){
  if(child>0){setmsg("A build or program is already running");return 0;}
  run_after_compile=0;
+ if(lang==2){char real[PATH_MAX];if(!path||!realpath(path,real)){setmsg("Lua source not found");return 0;}return launch_lua(real,0);}
  int code=compiler_compile_file(lang,path);
  if(code!=COMPILER_OK){if(code==COMPILER_SOURCE_ERROR)setmsg("Save a valid source file first");return 0;}
  run_after_compile=1;return 1;
@@ -196,11 +212,11 @@ int ard_ide_poll(void){
 void ard_ide_shutdown(void){
  if(child>0){kill(-child,SIGKILL);while(waitpid(child,NULL,0)<0&&errno==EINTR){}child=-1;}
  if(debug_fd>=0){close(debug_fd);debug_fd=-1;}
- if(tmp[0]){unlink(binary);unlink(logpath);/* FPC object/unit files are inside the private temp directory. */
+ if(tmp[0]){unlink(binary);unlink(logpath);if(lua_temp[0])unlink(lua_temp);/* FPC object/unit files are inside the private temp directory. */
   /* Keep only if compiler produced additional artifacts; never recursively delete user paths. */
   rmdir(tmp);}
 }
 /* Linux-native compiler discovery uses PATH, not Kolibri KEX headers. */
 void ard_tools_report(char *s,size_t n,int refresh){
- (void)refresh;snprintf(s,n,"FPC:%s GCC:%s SQL:%s Lua:embedded GDB:%s",ard_ide_tool_available(0)?"OK":"-",ard_ide_tool_available(1)?"OK":"-",art_sql_ready()?"OK":"-",ard_ide_debug_available()?"OK":"-");
+ (void)refresh;snprintf(s,n,"FPC:%s GCC:%s SQL:%s Lua:%s GDB:%s",ard_ide_tool_available(0)?"OK":"-",ard_ide_tool_available(1)?"OK":"-",art_sql_ready()?"OK":"-",ard_ide_tool_available(2)?LUA_RELEASE:"-",ard_ide_debug_available()?"OK":"-");
 }

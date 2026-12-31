@@ -16,7 +16,7 @@ bash platform/linux64/build.sh
 ```
 
 Debian/Ubuntu dependencies: build-essential, pkg-config, libx11-dev,
-libcairo2-dev, fonts-dejavu-core, liblua5.4-dev, fp-compiler, python3, ffmpeg. For real display tests also install Xvfb/xauth.
+libcairo2-dev, fonts-dejavu-core, curl, fp-compiler, python3, ffmpeg. For real display tests also install Xvfb/xauth.
 The build creates `build/linux64/arderius-office`,
 `build/linux64/arderius-media` `build/linux64/ardmedia` and `build/linux64/arderius-ide` (native ELF64).
 Run from the folder containing your documents so the shared picker starts there:
@@ -103,7 +103,7 @@ loads the generated SQLite/offline Wizard catalog, templates and Pascal lexer
 assets from its sibling `ide-assets/` folder. C and Pascal compile natively
 via GCC and Free Pascal (PATH), and Run builds and launches the program with
 bounded captured output; Stop terminates only the active IDE child process
-group. Lua uses the embedded 5.4 runtime. Compile and Run are asynchronous,
+group. Lua 5.5 runs in a separate stoppable process; Compile checks Lua syntax. Compile and Run are asynchronous,
 and the message panel reads the actual process log. Menu entries for features
 not implemented are disabled, not success placeholders. The open/save, edit,
 form, project and Wizard handlers continue to use the existing common models.
@@ -137,7 +137,7 @@ Newly functional:
 Tests: `bash platform/linux64/ide-build.sh --test` exercises actual menu
 dispatch, source file protection and history, native C compilation and
 execution, form geometry/history, native widget event dispatch, file-browser clicks, native template generation, SQL project reopen and Wizard. CI requires
-Free Pascal and embedded Lua tests as well, and runs real X11 Open/Run
+Free Pascal and native Lua tests as well, and runs real X11 Open/Run
 receipts from both languages. Locally absent optional toolchains are reported
 as skipped, never counted as passing.
 
@@ -186,7 +186,7 @@ File, Edit, View, Transport, Clip, Audio, Video, MIDI and Tools. Use F10 and
 arrow keys, Enter to activate, Escape to dismiss, or click the headings and
 rows. Actions are enabled only where they have a working implementation and
 the appropriate selection. Planned frame-server, audio device, JACK,
-VST3, Lua and per-clip effects commands are visibly disabled.
+VST3 and per-clip effects commands are visibly disabled. Lua macros are available through Tools and Video.
 
 Mixer is a shared view of the eight audio/video tracks and sixteen MIDI
 channels in the current `.arm` project. Mute/solo is stored in the existing
@@ -420,3 +420,5 @@ fallback. New rich-story coverage verifies per-run layout, formats across
 linked stories, corrupt ARDPG06 rejection, undo/redo, text edits, clipboard
 and menu actions, and actual PDF font embedding and text extraction. CI installs Pango and runs the real X11 acceptance workflow.
 No resource/speed measurement is claimed.
+
+Lua macro APIs, runtime selection and current limitations: [LUA.md](LUA.md).

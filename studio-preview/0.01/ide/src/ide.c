@@ -135,7 +135,9 @@ static int ide_path_save(int mode){
 static RadProperty rad_edit_property;
 static int rad_edit_target = -1;
 static IDEConfig ide_config;
+#ifndef ARD_LINUX_IDE
 static char lua_output[256];
+#endif
 static size_t editor_top_line = 0;
 static PascalLibrary pascal_lib;
 static int pascal_lib_ready = 0;
@@ -1807,12 +1809,16 @@ static void project_build_main(void)
     if((lang==0&&!ide_config.language_pascal)||(lang==1&&!ide_config.language_c)||
        (lang==2&&!ide_config.language_lua)){set_status("Main language disabled");return;}
     if(lang==2){
+#ifdef ARD_LINUX_IDE
+        ard_ide_run_file(2,main->path);set_status(ard_ide_build_message());
+#else
         char *code=sourcefile_read(main->path,EDITOR_CAPACITY);
         if(!code){set_status("Cannot read Lua main source");return;}
         lua_output[0]=0;
         int rc=lua_runtime_run(code,strlen(code),lua_output,sizeof(lua_output));
         free(code);
         set_status(lua_output[0]?lua_output:rc?"Lua execution failed":"Lua main executed");
+#endif
     } else {
         #ifdef ARD_LINUX_IDE
         ard_ide_run_file(lang,main->path);set_status(ard_ide_build_message());
@@ -3264,7 +3270,7 @@ static int menu_action_enabled(int action)
 #endif
     case ACT_COMPILE:
 #ifdef ARD_LINUX_IDE
-        return active_language!=2&&!ard_ide_running();
+        return !ard_ide_running();
 #else
         return active_language != 2;
 #endif
@@ -3596,7 +3602,11 @@ static void execute_menu_action(int action)
         int result;
 
         if (active_language == 2) {
+#ifdef ARD_LINUX_IDE
+            ard_ide_check_lua(editor.data,editor.length);set_status(ard_ide_build_message());
+#else
             set_status("Lua uses Run, not Compile");
+#endif
             break;
         }
 
@@ -3627,6 +3637,11 @@ static void execute_menu_action(int action)
     }
     case ACT_RUN:
         if (active_language == 2) {
+#ifdef ARD_LINUX_IDE
+            if(source_path&&!source_dirty())ard_ide_run_file(2,source_path);
+            else ard_ide_run_lua(editor.data,editor.length);
+            set_status(ard_ide_build_message());
+#else
             int result = lua_runtime_run(
                 editor.data, editor.length,
                 lua_output, sizeof(lua_output)
@@ -3639,6 +3654,7 @@ static void execute_menu_action(int action)
                 set_status(lua_output[0] ? lua_output :
                            "Lua execution failed");
             }
+#endif
         } else {
             #ifdef ARD_LINUX_IDE
             if(!source_path||source_dirty())set_status("Save source before Run");

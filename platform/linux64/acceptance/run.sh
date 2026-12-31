@@ -10,7 +10,7 @@ B=${ARDERIUS_LINUX_BUILD:-"$ROOT/build/linux64"}
 S=$(realpath "$S"); I=$(realpath "$I"); B=$(realpath "$B")
 W=$(mktemp -d "$B/acceptance.XXXXXX")
 echo "Acceptance outputs: $W"
-for tool in gcc fpc lua5.4 python3 ffmpeg ffprobe espeak-ng xdotool pdfinfo pdftotext;do command -v "$tool" >/dev/null || { echo "Missing $tool";exit 1; };done
+for tool in gcc fpc python3 ffmpeg ffprobe espeak-ng xdotool pdfinfo pdftotext;do command -v "$tool" >/dev/null || { echo "Missing $tool";exit 1; };done
 test -n "${DISPLAY:-}" || { echo "Run under X11 or xvfb-run";exit 1; }
 export ARDERIUS_STUDIO_SRC="$S" ARDERIUS_LINUX_BUILD="$B"
 bash "$ROOT/platform/linux64/build.sh"
@@ -30,8 +30,8 @@ read -r -a XLIBS <<< "$(pkg-config --libs x11 cairo cairo-xlib)"
 gcc "${CFLAGS[@]}" -DARTSQL_HOST -DARTSQL_DYNAMIC -DAR_LINUX_FIXED_SIZE -I"$I/src" -I"$ROOT/platform/linux64/include" "${XFLAGS[@]}" stock.c "$I/src/sql/engine.c" "$ROOT/platform/linux64"/{x11,input}.c "${XLIBS[@]}" -ldl -o stock-form
 fpc -O2 -ostock-pascal stock.pas > fpc.log
 test "$(./stock-pascal)" = 1492
-test "$(lua5.4 stock.lua)" = 1492
-lua5.4 run-form.lua
+test "$("$B/arderius-lua" stock.lua)" = 1492
+"$B/arderius-lua" run-form.lua
 test "$(cat lua-receipt.txt)" = 1492
 echo "PASS: actual Free Pascal and Lua inventory programs return 1492; generated Lua form event returns 1492"
 pid=; capture=

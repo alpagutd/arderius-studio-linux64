@@ -16,16 +16,9 @@ python3 "$I/tools/build_wizard_catalog.py" "$CAT" >/dev/null
 mv -f "$CAT/catalog.db" "$CAT/catalog.pack" "$B/ide-assets/library/"
 CFLAGS=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation -DARD_LINUX_IDE -DARDERIUS_SHARED_FILEIO -DAR_HOST_TEST -DARTSQL_HOST -DARTSQL_DYNAMIC -I"$HERE" -I"$HERE/include" -I"$I/src" -I"$S/core")
 CORE=("$I"/src/{editor,config,pascal,menu,sourcefile}.c "$I"/src/components/component.c "$I"/src/rad/{form,document,events,design}.c "$I"/src/sql/{engine,project}.c "$I"/src/wizard/catalog.c "$S/core/fileio.c" "$S/core/filebrowse.c" "$S/core/history.c" "$HERE/ide_host.c" "$HERE/db_model.c" "$HERE/db_workspace.c")
-LUAFLAGS=();LUALIB=();LUA_SRC=()
-if pkg-config --exists lua5.4;then
- read -r -a LUAFLAGS <<< "$(pkg-config --cflags lua5.4)"
- read -r -a LUALIB <<< "$(pkg-config --libs lua5.4)"
- LUA_SRC=("$I/src/lua/runtime.c")
-elif [[ "${1:-}" == --test && "${CI:-}" != true ]];then
- LUAFLAGS=(-DARD_TEST_NO_LUA)
-else
- echo "Missing Lua 5.4 development package (liblua5.4-dev on Debian/Ubuntu)." >&2;exit 1
-fi
+source "$HERE/lua-sdk.sh"
+"$CC" -std=c11 -O2 -Wall -Wextra "${LUAFLAGS[@]}" "$HERE/lua_cli.c" "${LUALIB[@]}" -lm -ldl -o "$B/arderius-lua"
+LUA_SRC=("$I/src/lua/runtime.c")
 if [[ "${1:-}" == --test ]];then
  if [[ "${CI:-}" == true ]];then command -v fpc >/dev/null || { echo "Free Pascal missing";exit 1; };command -v gdb >/dev/null || { echo "GDB missing";exit 1; };fi
  "$CC" "${CFLAGS[@]}" "${LUAFLAGS[@]}" "$HERE/tests/test_ide_menu.c" "${CORE[@]}" "${LUA_SRC[@]}" "${LUALIB[@]}" -ldl -lm -o "$B/test-ide-menus"

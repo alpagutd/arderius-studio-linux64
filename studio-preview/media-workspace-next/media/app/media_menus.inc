@@ -11,7 +11,7 @@ enum {
     MM_GAIN_UP,MM_GAIN_DOWN,MM_PAN_LEFT,MM_PAN_RIGHT,MM_FADE,MM_MUTE,MM_SOLO,
     MM_ADD_PART,MM_PIANO,MM_DUP_PART,MM_QUANTIZE,MM_VEL_UP,MM_VEL_DOWN,
     MM_INSPECT,MM_RANGE_A,MM_RANGE_B,MM_RANGE_ALL,MM_SOURCE_OUT,MM_GRAY,MM_BRIGHT,MM_CONTRAST,MM_INVERT,MM_FLIP,MM_UNDO_FX,MM_CLEAR_FX,
-    MM_DELETE_CLIP,MM_BENCH,MM_SOUNDFONTS,MM_UNAVAILABLE
+    MM_DELETE_CLIP,MM_BENCH,MM_SOUNDFONTS,MM_LUA_MACRO,MM_UNAVAILABLE
 };
 #define MM_ITEM(s,c) {s,MM_##c}
 #define MM_SEP {NULL,0}
@@ -48,7 +48,13 @@ static const ArMenuItem mm_video[]={
     MM_ITEM("Import video...",IMPORT_VIDEO),MM_ITEM("Export AVI...",AVI),MM_SEP,MM_ITEM("Inspect selected source",INSPECT),
     MM_ITEM("Source grayscale",GRAY),MM_ITEM("Source brightness",BRIGHT),MM_ITEM("Source contrast",CONTRAST),
     MM_ITEM("Source invert",INVERT),MM_ITEM("Source flip horizontal",FLIP),MM_ITEM("Undo source filter",UNDO_FX),MM_ITEM("Clear source filters",CLEAR_FX),MM_SEP,
-    MM_ITEM("Frame server settings",UNAVAILABLE),MM_ITEM("Edit Lua effects",UNAVAILABLE),MM_ITEM("Per-clip effect chain",UNAVAILABLE)
+    MM_ITEM("Frame server settings",UNAVAILABLE),
+#ifdef ARD_LINUX_LUA
+    MM_ITEM("Run Lua Macro...",LUA_MACRO),
+#else
+    MM_ITEM("Edit Lua effects",UNAVAILABLE),
+#endif
+    MM_ITEM("Per-clip effect chain",UNAVAILABLE)
 };
 static const ArMenuItem mm_midi[]={
     MM_ITEM("MIDI arrangement",MIDI),MM_ITEM("Open Piano Roll",PIANO),MM_ITEM("Import MIDI...",IMPORT_MIDI),MM_ITEM("Export MIDI...",EXPORT_MIDI),
@@ -59,7 +65,13 @@ static const ArMenuItem mm_midi[]={
 static const ArMenuItem mm_tools[]={
     MM_ITEM("Media Kit",KIT),MM_ITEM("Inspect selected source",INSPECT),MM_SEP,
     MM_ITEM("Mark source A",RANGE_A),MM_ITEM("Mark source B",RANGE_B),MM_ITEM("Select entire source",RANGE_ALL),
-    MM_ITEM("Export source range...",SOURCE_OUT),MM_SEP,MM_ITEM("Performance benchmark",BENCH),MM_ITEM("JACK connections",UNAVAILABLE),MM_ITEM("Lua macro editor",UNAVAILABLE),
+    MM_ITEM("Export source range...",SOURCE_OUT),MM_SEP,MM_ITEM("Performance benchmark",BENCH),MM_ITEM("JACK connections",UNAVAILABLE),
+#ifdef ARD_LINUX_LUA
+    MM_ITEM("Run Lua Macro...",LUA_MACRO),
+#else
+    MM_ITEM("Lua macro editor",UNAVAILABLE),
+#endif
+    
     MM_ITEM("Media format settings",UNAVAILABLE)
 };
 static const ArMenuGroup media_groups[]={
@@ -83,6 +95,9 @@ static int media_menu_enabled(int action){
     int video_source=source_view()&&kit_info.kind==AR_VIDEO;
     switch(action){
     case MM_UNAVAILABLE:return 0;
+#ifdef ARD_LINUX_LUA
+    case MM_LUA_MACRO:return tv||mv||unified_mode==4||video_source;
+#endif
     case MM_SOUNDFONTS:
 #ifdef AR_LINUX_SOUNDFONTS
         return 1;
@@ -185,6 +200,9 @@ static void media_menu_action(int a){
     case MM_KIT:session_cursor(3);break;
     case MM_MIXER:session_cursor(4);break;
     case MM_BENCH:benchmark_open();break;
+#ifdef ARD_LINUX_LUA
+    case MM_LUA_MACRO:prompt(15,"");break;
+#endif
 #ifdef AR_LINUX_SOUNDFONTS
     case MM_SOUNDFONTS:soundfonts_open();break;
 #endif
