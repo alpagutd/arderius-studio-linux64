@@ -55,7 +55,7 @@ Electron nor an emulator participates in Linux runtime.
   build links real X11, not the UI test mocks. Rename the selector when the
   canonical filesystem platform layer is extracted. The current shared file
   format/size constraints remain unchanged, including the FAT-sized writer.
-- Office is resizable. Media uses its existing fixed 800x590 layout; the
+- Office is resizable. Media uses a fixed 800x614 layout; the
   fixed-size window hint avoids pretending that the media layout is adaptive.
 - Cairo's monospace text path preserves the current 8x14 byte-cell layout.
   FreeType/fontconfig are used through the usual Linux Cairo font backend;
@@ -162,3 +162,79 @@ benchmarked before enabling. Never require AVX2/AVX-512 globally. For a future
 32-bit Kolibri build, retain Pentium II/x87 as the minimum target; SSE is not a
 Pentium II requirement. Do not apply 32-bit compiler flags to Linux64.
 No speedup is claimed until measured.
+
+## Media menus, mixed mixer and benchmark
+
+The Linux64 unified media workspace now reuses the Office dropdown engine:
+File, Edit, View, Transport, Clip, Audio, Video, MIDI and Tools. Use F10 and
+arrow keys, Enter to activate, Escape to dismiss, or click the headings and
+rows. Actions are enabled only where they have a working implementation and
+the appropriate selection. Planned frame-server, audio device, JACK,
+VST3, Lua and per-clip effects commands are visibly disabled.
+
+Mixer is a shared view of the eight audio/video tracks and sixteen MIDI
+channels in the current `.arm` project. Mute/solo is stored in the existing
+project model and undo history; solo is local to its bus. Clicking a channel
+label opens its arrangement/Piano Roll; clicking an audio track opens the
+timeline. The master meter reads the same PCM mix used by export. Audio clip
+gain/pan remain in the clip inspector. Per-channel faders, cross-bus solo,
+drag-and-drop channel reordering/patching, routing to physical devices and
+realtime sound are not yet implemented.
+
+The Mixer Benchmark button (also Tools > Performance benchmark) measures up
+to 32 actual mixed-source PCM blocks with a monotonic clock. It reports
+average and maximum block processing time, nominal sample-time budget,
+processing-budget utilization, stream peak and clipping. This is a measured
+offline-render benchmark, not CPU utilization or hardware loopback latency.
+Device latency, sample rate, callback buffer and xruns are explicitly
+unavailable until a realtime backend provides them. No invented metrics.
+
+```sh
+bash platform/linux64/tests/media-menu.sh
+```
+
+## Optional professional audio and scripting interfaces
+
+JACK is an optional client backend, never required to start the Studio,
+edit projects or export. Keep ALSA as a device-level fallback and allow the
+system's PipeWire routing. Use JACK/PipeWire JACK compatibility when requested:
+audio and MIDI ports, connection graph (patching), sample-clock/buffer data,
+transport start/stop/locate synchronization and real reported latency/xruns.
+Do not launch a JACK server automatically or implement a competing system-wide
+audio server. A missing library/server must leave standalone editing,
+rendering and non-JACK backends available. Realtime callbacks must not perform
+disk IO, blocking work, allocations or Lua execution; prepare decoded buffers
+and events outside the callback. Buffer size / sample rate yields nominal
+buffer time, not actual round-trip latency; a real loopback measurement and
+separate reported device latency are needed when supported.
+
+Provide optional native Linux VST3 audio effects and instruments (plus other
+native plugin APIs where useful), discovered by an isolated helper and loaded
+only when selected, with per-project plugin state and bypass/missing-plugin
+recovery. No mandatory VST SDK/runtime or Windows compatibility layer.
+Actual plugin hosting, parameter automation and device patching require
+implementation and native acceptance; the menu entries do not simulate them.
+
+Reuse the Lua runtime for editable video filter graphs and Office/IDE/Media
+macros. Lua should declare filter parameters, build effects chains and automate
+editing; FFmpeg/system/native plugins perform heavy pixel/sample processing.
+Keep deterministic and bounded script execution out of realtime callbacks;
+validate parameter changes and commit project edits through undoable
+transactions. Lua should be optional; projects without scripts still open.
+
+### System SoundFont discovery
+
+MIDI > Find system SoundFonts opens a rescan-able list of readable
+`.sf2` and `.sf3` candidates; select a row to inspect its location.
+The CLI also exposes `build/linux64/ardmedia soundfonts`.
+Search is limited to standard XDG data roots (`soundfonts`, `sounds/sf2`,
+`sounds/sf3`, `sounds/soundfonts`), the user's `~/.soundfonts`, and optional
+absolute directories in the colon-separated `ARDERIUS_SOUNDFONT_PATH`.
+`ARDERIUS_SOUNDFONT` may name a specific file. Paths are canonicalized and
+duplicates removed; RIFF/sfbk headers are checked. This discovers instrument
+files; full validation, loading and selection belong to the optional synthesis
+backend, not the discovery dialog. No SoundFont is bundled.
+
+```sh
+bash platform/linux64/tests/soundfonts.sh
+```

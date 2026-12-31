@@ -18,6 +18,8 @@ if [[ "${1:-}" == --test ]]; then
     bash "$HERE/tests/shared-ide-fileio.sh"
     bash "$HERE/ide-build.sh" --test
     bash "$HERE/tests/media-ffmpeg.sh"
+    bash "$HERE/tests/media-menu.sh"
+    bash "$HERE/tests/soundfonts.sh"
     bash "$SRC/build-host.sh"
     exit
 fi
@@ -33,10 +35,10 @@ read -r -a LIBS <<< "$(pkg-config --libs x11 cairo cairo-xlib)"
 FLAGS+=(-DAR_HOST_TEST -I"$HERE/include" "${CFLAGS[@]}")
 cd "$SRC"
 OFFICE=(core/{fileio,story,filebrowse,dropmenu,viewport,sheet,chart,geometry,raster,flow,render,pdf,history,recipe}.c app/{document,page,pagefile,render_page,export,changes,office_tools,wizard}.c app/main.c)
-MEDIA=(-DAR_LINUX_FFMPEG -I"$SRC/media/core" "$HERE/media_ffmpeg.c" media/core/{timeline,media,framefx,analysis,kit,midi,synth,song,session}.c core/{history,geometry,raster,fileio,filebrowse,timeview}.c)
+MEDIA=(-DAR_LINUX_FFMPEG -DAR_LINUX_SOUNDFONTS -I"$HERE" -I"$SRC/media/core" "$HERE/media_ffmpeg.c" "$HERE/soundfonts.c" media/core/{timeline,media,framefx,analysis,kit,midi,synth,song,session}.c core/{history,geometry,raster,fileio,filebrowse,timeview}.c)
 PLATFORM=("$HERE/x11.c" "$HERE/input.c")
 "$CC" "${FLAGS[@]}" "${OFFICE[@]}" "${PLATFORM[@]}" "${LIBS[@]}" -lm -o "$OUT/arderius-office"
-"$CC" "${FLAGS[@]}" -DAR_UNIFIED=1 -DAR_LINUX_FIXED_SIZE "${MEDIA[@]}" media/app/main.c "${PLATFORM[@]}" "${LIBS[@]}" -lm -o "$OUT/arderius-media"
+"$CC" "${FLAGS[@]}" -DAR_UNIFIED=1 -DAR_MEDIA_MENUS -DAR_LINUX_FIXED_SIZE "${MEDIA[@]}" core/dropmenu.c media/app/main.c "${PLATFORM[@]}" "${LIBS[@]}" -lm -o "$OUT/arderius-media"
 "$CC" "${FLAGS[@]}" "${MEDIA[@]}" media/app/kit_cli.c -lm -o "$OUT/ardmedia"
 "$CC" "${FLAGS[@]}" -Werror "$HERE/tests/test_x11.c" "${PLATFORM[@]}" "${LIBS[@]}" -o "$OUT/test-x11"
 ARDERIUS_LINUX_BUILD="$OUT" bash "$HERE/ide-build.sh"

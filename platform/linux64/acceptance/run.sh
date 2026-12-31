@@ -134,14 +134,15 @@ sha256sum narration.wav workflow.arv workflow.mp4 > sources.sha256
 "$B/ardmedia" info workflow.arv
 "$B/ardmedia" scan narration.wav
 start "$B/arderius-media" media "Arderius Media Workspace"
-click 40 47;click 180 75;choose narration.wav
-click 160 350;click 385 75;click 460 275 # split and increase second clip gain
-click 170 47;click 116 375;click 250 75;choose workflow.arv
-click 132 75;choose workflow.arm;waitfile workflow.arm
-click 615 75;choose workflow-edited.avi;waitfile workflow-edited.avi
-click 40 47;click 615 75;choose workflow-mix.wav;waitfile workflow-mix.wav
+media_click(){ click "$1" "$(($2+24))"; }
+media_click 40 47;media_click 180 75;choose narration.wav
+media_click 160 350;media_click 385 75;media_click 460 275 # split and increase second clip gain
+media_click 170 47;media_click 116 375;media_click 250 75;choose workflow.arv
+click 28 36;click 35 106;choose workflow.arm;waitfile workflow.arm
+media_click 615 75;choose workflow-edited.avi;waitfile workflow-edited.avi
+media_click 598 47;media_click 370 75;media_click 65 75;media_click 208 75;media_click 40 47;media_click 615 75;choose workflow-mix.wav;waitfile workflow-mix.wav
 # New / reopen project in the real GUI and export a second render.
-click 40 75;click 85 75;choose workflow.arm;click 615 75;choose workflow-reopened.wav;waitfile workflow-reopened.wav
+media_click 40 75;media_click 85 75;choose workflow.arm;media_click 615 75;choose workflow-reopened.wav;waitfile workflow-reopened.wav
 closeapp "Arderius Media Workspace"
 ./media-verify
 cmp workflow-mix.wav workflow-reopened.wav
@@ -150,3 +151,4 @@ ffmpeg -v error -i workflow-edited.avi -f null -
 ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,sample_rate,channels -of compact workflow-edited.avi
 echo "PASS: disk-streamed real speech and UI screencast edit, save/reopen, repeatable WAV render and independently decoded AVI"
 echo "PASS: all real-file acceptance scenarios; output folder $W"
+

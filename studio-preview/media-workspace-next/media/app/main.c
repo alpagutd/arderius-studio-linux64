@@ -1,3 +1,6 @@
+#if defined(AR_MEDIA_MENUS)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include <kolibrios/syscall.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -14,7 +17,11 @@
 #ifndef AR_VIDEO_APP
 #define AR_VIDEO_APP 0
 #endif
+#if defined(AR_MEDIA_MENUS) && AR_UNIFIED
+#define YOFF 54
+#else
 #define YOFF (AR_UNIFIED?30:0)
+#endif
 static int unified_mode;
 #define VIDEO_MODE (AR_UNIFIED?unified_mode==1:AR_VIDEO_APP)
 #define BG 0xEDF1F3
@@ -47,7 +54,7 @@ static uint64_t wave_in,wave_len;
 static int left_was,drag,drag_x;static uint64_t drag_start;
 static const char *const name= AR_UNIFIED?"Arderius Media Workspace 0.03":AR_VIDEO_APP?"Arderius Video 0.01 - timeline":"Arderius DAW 0.01 - audio montage";
 static void msg(const char *s){snprintf(status,sizeof status,"%s",s);}
-static void rect(int x,int y,int w,int h,unsigned c){if(x<0||y<0||w<=0||h<=0)return;_ksys4(SF_DRAW_RECT,((unsigned long)x<<16)|(unsigned)(w-1),((unsigned long)(y+YOFF)<<16)|(unsigned)(h-1),c,0);}
+static void rect(int x,int y,int w,int h,unsigned c){if(x<0||y+YOFF<0||w<=0||h<=0)return;_ksys4(SF_DRAW_RECT,((unsigned long)x<<16)|(unsigned)(w-1),((unsigned long)(y+YOFF)<<16)|(unsigned)(h-1),c,0);}
 static void text(int x,int y,unsigned c,const char *s,size_t limit){size_t n=strlen(s);if(n>limit)n=limit;if(n)_ksys5(SF_DRAW_TEXT,((unsigned long)x<<16)|(unsigned)(y+YOFF),0x10000000UL|c,(unsigned long)s,0,n);}
 static void txt(int x,int y,unsigned c,const char *s){text(x,y,c,s,90);}
 static void button(int x,int y,int w,const char *s,int active){rect(x,y,w,23,active?ACCENT:WHITE);rect(x,y+22,w,1,EDGE);text(x+4,y+4,active?WHITE:INK,s,(size_t)(w-4)/8);}
@@ -81,9 +88,29 @@ static void preview(void){
  else txt(379,181,MUTED,"Click a clip to edit it.");
  button(379,235,55,"Gain-",0);button(438,235,55,"Gain+",0);button(498,235,47,"Pan-",0);button(549,235,47,"Pan+",0);button(600,235,47,"Fade",0);button(651,235,63,"Trim L",0);button(718,235,64,"Trim R",0);
 }
+#if defined(AR_MEDIA_MENUS) && AR_UNIFIED
+static void media_menu_draw(void);
+static void mixer_draw(void);
+static void benchmark_draw(void);
+#ifdef AR_LINUX_SOUNDFONTS
+static void soundfonts_draw(void);
+#endif
+#endif
 static void draw(void){
  _ksys1(SF_REDRAW,SSF_BEGIN_DRAW);_ksys5(SF_CREATE_WINDOW,(30UL<<16)|799,(30UL<<16)|(559+YOFF),0x13000000UL|BG,(unsigned long)name,0);
- if(AR_UNIFIED){rect(12,5,775,29,PANEL);button(12,8,126,"Audio/DAW",unified_mode==0);button(143,8,126,"Video Maker",unified_mode==1);button(274,8,126,"MIDI / Piano",unified_mode==2);button(405,8,126,"Media Kit",unified_mode==3);text(548,13,INK,"Shared .arm project",28);}
+ if(AR_UNIFIED){rect(12,5,775,29,PANEL);button(12,8,126,"Audio/DAW",unified_mode==0);button(143,8,126,"Video Maker",unified_mode==1);button(274,8,126,"MIDI / Piano",unified_mode==2);button(405,8,126,"Media Kit",unified_mode==3);
+#if defined(AR_MEDIA_MENUS) && AR_UNIFIED
+ button(536,8,126,"Mixer",unified_mode==4);text(675,13,INK,"Shared .arm",14);
+#else
+ text(548,13,INK,"Shared .arm project",28);
+#endif
+ }
+#if defined(AR_MEDIA_MENUS) && AR_UNIFIED
+#ifdef AR_LINUX_SOUNDFONTS
+ if(unified_mode==6)soundfonts_draw();else
+#endif
+ if(unified_mode==5)benchmark_draw();else if(unified_mode==4)mixer_draw();else
+#endif
  if(AR_UNIFIED&&unified_mode==3)kit_draw();else if(midi_mode){mdraw();}else{
  button(12,37,47,"New",0);button(63,37,48,"Open",0);button(115,37,48,"Save",0);button(167,37,62,"Audio+",0);if(VIDEO_MODE)button(233,37,64,"Video+",0);else button(233,37,64,"MIDI",1);
  button(302,37,55,playing?"Stop":"Play",playing);button(361,37,54,"Split",0);button(419,37,47,"Del",0);button(470,37,54,"Undo",0);button(528,37,54,"Redo",0);button(586,37,78,VIDEO_MODE?"AVI out":"WAV out",1);button(672,37,49,"Zoom-",0);button(725,37,58,"Zoom+",0);
@@ -95,6 +122,9 @@ static void draw(void){
  if(cursor>=scroll&&cursor<scroll+span())rect(px(cursor),286,2,236,WARNING);
  rect(12,526,775,1,EDGE);text(14,534,confirm?WARNING:MUTED,status,86);if(dirty)txt(713,534,WARNING,"Modified");
  }
+#if defined(AR_MEDIA_MENUS) && AR_UNIFIED
+ media_menu_draw();
+#endif
  if(modal){
   rect(50,90,700,410,INK);rect(52,92,696,406,WHITE);rect(52,92,696,25,PANEL);
   const char *title=modal==1?"Import 48 kHz PCM16 WAV":modal==2?"Import ARV video":modal==3?"Open timeline project":modal==4?"Save timeline project":modal==5?"Export WAV":modal==6?"Export AVI":modal==7?"Open MIDI project":modal==8?"Save MIDI project":modal==9?"Import note-only SMF0":modal==10?"Export MIDI":modal==11?"Render WAV":modal==12?"Open shared media project":modal==13?"Save shared media project":"Export source range";
@@ -146,8 +176,17 @@ static void change(int op){
 static void transport(void){if(playing){playing=0;msg("Preview stopped.");}else if(session_end()){if(cursor>=session_end())cursor=0;last_tick=(uint32_t)_ksys1(26,9);playing=1;msg("Silent timeline preview; audio export available.");}else msg("Import media first.");}
 static void zoom(int in){if(in&&step>120)step/=2;if(!in&&step<AR_RATE*2)step*=2;scroll=cursor/(span()/2)*(span()/2);reveal();}
 static void exit_action(void){playing=midi_playing=0;if((dirty||midi_dirty)&&confirm!=3){confirm=midi_confirm=3;msg("Unsaved edits. Close again to discard, or Save.");}else quit=1;}
+#if defined(AR_MEDIA_MENUS) && AR_UNIFIED
+#include "media_menus.inc"
+#endif
 static int key(unsigned long k){if(k&255)return 0;unsigned ch=(k>>8)&255,scan=(k>>16)&255;
  if(modal){size_t n=strlen(input);if(ch!=13&&scan!=28)approved[0]=0;if(scan==1){modal=0;msg("Cancelled.");}else if(scan==60){input[0]=0;}else if(ch==13||scan==28)modal_apply();else if(ch==8||scan==14){if(n)input[n-1]=0;}else if(ch==32&&n+1<sizeof input){input[n]=' ';input[n+1]=0;}else if(ch>32&&ch<=126&&n+1<sizeof input){input[n]=(char)ch;input[n+1]=0;}return 1;}
+#if defined(AR_MEDIA_MENUS) && AR_UNIFIED
+ media_menu_init();int command=0;
+ if(ar_menu_key(&media_menu,scan,ch,media_menu_enabled,&command)){if(command)media_menu_action(command);return 1;}
+ if(unified_mode==5||unified_mode==6)return 0;
+ if(unified_mode==4){if(ch==' '){transport();return 1;}if(scan==1){playing=0;msg("Stopped.");return 1;}return 0;}
+#endif
  if(AR_UNIFIED)session_confirm=0;
  if(AR_UNIFIED&&unified_mode==3)return 0;
  if(midi_mode)return mkey(k);
@@ -159,7 +198,24 @@ static int mouse(void){unsigned long pos=_ksys1(SF_MOUSE_GET,SSF_WINDOW_POSITION
  int press=!!(e&(1ul<<8))||(left&&!left_was);int release=!!(e&(1ul<<16))||(!left&&left_was);left_was=left;
  if(drag&&release){drag=0;ArClip *c=sel();if(c&&x>=TX&&x<TX+TW&&y>=TY&&y<TY+TH*AR_TRACKS&&(x-drag_x>3||drag_x-x>3||track!=(unsigned)(y-TY)/TH)){ArTimeline b;if(snapshot(&b)){int64_t start=(int64_t)drag_start+(int64_t)(x-drag_x)*step;if(start<0)start=0;track=(unsigned)(y-TY)/TH;done(&b,ar_move(&tl,selected,track,(uint64_t)start),"Clip moved.");}}return 1;}
  if(modal)return picker_click(x,y,press,!!(e&(1ul<<24)));
- if(AR_UNIFIED&&press&&y>=8&&y<31){if(x>=12&&x<138)session_cursor(0);else if(x>=143&&x<269)session_cursor(1);else if(x>=274&&x<400)session_cursor(2);else if(x>=405&&x<531)session_cursor(3);return 1;}
+#if defined(AR_MEDIA_MENUS) && AR_UNIFIED
+ media_menu_init();int command=0,was_open=media_menu.open>=0;
+ int menu_changed=ar_menu_mouse(&media_menu,800,x,y+YOFF,press,media_menu_enabled,&command);
+ if(command)media_menu_action(command);
+ if(menu_changed||was_open)return menu_changed;
+#endif
+ if(AR_UNIFIED&&press&&y>=8&&y<31){if(x>=12&&x<138)session_cursor(0);else if(x>=143&&x<269)session_cursor(1);else if(x>=274&&x<400)session_cursor(2);else if(x>=405&&x<531)session_cursor(3);
+#if defined(AR_MEDIA_MENUS) && AR_UNIFIED
+ else if(x>=536&&x<662)session_cursor(4);
+#endif
+ return 1;}
+#if defined(AR_MEDIA_MENUS) && AR_UNIFIED
+#ifdef AR_LINUX_SOUNDFONTS
+ if(unified_mode==6)return soundfonts_mouse(x,y,press);
+#endif
+ if(unified_mode==5)return benchmark_mouse(x,y,press);
+ if(unified_mode==4)return mixer_mouse(x,y,press);
+#endif
  if(AR_UNIFIED&&press&&y>=37&&y<60){
   if(midi_mode){if(x>=12&&x<66){session_cursor(0);return 1;}if(x>=70&&x<113){session_new();return 1;}if(x>=117&&x<165){session_open();return 1;}if(x>=169&&x<217){prompt(13,session_path);return 1;}}
   else if(unified_mode==3){if(x>=12&&x<66){session_new();return 1;}if(x>=70&&x<124){session_open();return 1;}if(x>=128&&x<182){prompt(13,session_path);return 1;}}
@@ -180,4 +236,7 @@ int main(void){ar_synth_init(&session_synth);unified_mode=AR_UNIFIED?2:(AR_VIDEO
  if(playing){uint32_t now=(uint32_t)_ksys1(26,9),delta=now-last_tick;if(delta>=5){last_tick=now;uint64_t end=session_end(),advance=(uint64_t)delta*480;if(cursor>=end||advance>=end-cursor){cursor=end;playing=0;}else cursor+=advance;reveal();redraw=1;}}
  if(midi_mode&&madvance())redraw=1;
  if(redraw&&!quit)draw();}
+#if defined(AR_MEDIA_MENUS) && AR_UNIFIED && defined(AR_LINUX_SOUNDFONTS)
+ ar_soundfonts_free(&system_fonts);
+#endif
  ar_file_free(&browser);ar_history_clear(&history);ar_timeline_free(&tl);ar_history_clear(&mh);ar_song_free(&song);ar_synth_free(&session_synth);return 0;}

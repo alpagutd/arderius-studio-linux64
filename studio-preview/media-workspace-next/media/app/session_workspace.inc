@@ -15,7 +15,7 @@ static void session_cursor(int next){
  playing=midi_playing=0;drag=mdrag=0;confirm=midi_confirm=session_confirm=0;
  if(midi_mode){uint64_t sample;if(ar_session_sample(&song,mcursor,&sample))cursor=sample;}
  if(next==2){mcursor=ar_session_tick(&song,cursor);uint64_t q=ar_timeview_reveal(mview(0),mcursor);mscroll=q>UINT32_MAX?UINT32_MAX:(uint32_t)q;}
- unified_mode=next;midi_mode=next==2;reveal();msg(next==0?"Audio | shared project":next==1?"Video | shared project":next==2?"MIDI | shared project":"Media Kit | project assets");
+ unified_mode=next;midi_mode=next==2;reveal();msg(next==0?"Audio | shared project":next==1?"Video | shared project":next==2?"MIDI | shared project":next==4?"Mixer | shared audio and MIDI routing":next==5?"Performance | measured offline render":next==6?"SoundFonts | system discovery":"Media Kit | project assets");
 }
 static void session_reset(void){
  reset();midi_reset();session_synth_stale=1;session_bound=session_confirm=0;kit_selected=0;kit_first=0;kit_wave_ok=0;kit_info.kind=0;kit_fx.count=0;snprintf(session_path,sizeof session_path,"media.arm");

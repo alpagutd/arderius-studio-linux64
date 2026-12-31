@@ -12,7 +12,7 @@ code contributions are very welcome.
 - **Office:** word processing, spreadsheets, DTP pages, tables, simple charts,
   vector/raster objects, document history, find/replace, PDF and text/CSV export.
 - **Media Workspace:** Audio/DAW, MIDI arrangement and Piano Roll, Video Maker
-  and Media Kit share one editor and editable project. Offline WAV/AVI rendering through system FFmpeg on Linux64, basic frame filters and media analysis.
+  and Media Kit share one editor and editable project. Offline WAV/AVI rendering through system FFmpeg on Linux64, basic frame filters, nine dropdown groups, shared audio/MIDI mixer routing, a measured offline processing benchmark, and system SoundFont discovery.
 - **IDE:** editor, Pascal/C/Lua RAD and Wizard/SQL core source and acceptance
   fixtures. Native Linux64 IDE menu preview connects the existing editor, RAD, project, Wizard and GCC/Free Pascal/Lua workflows. Not all planned features are available.
 - **Media CLI:** inspection, scanning, trimming and basic conversion/render.
