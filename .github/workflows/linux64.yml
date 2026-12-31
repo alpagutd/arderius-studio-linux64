@@ -1,7 +1,7 @@
 name: Linux64 port
 on:
   push:
-    branches: [main, linux64-ide-menu]
+    branches: [main, linux64-ide-menu, linux64-database]
     paths: ['platform/linux64/**', 'studio-preview/media-workspace-next/**', 'studio-preview/0.01/ide/**', '.github/workflows/linux64.yml']
   pull_request:
     branches: [main]

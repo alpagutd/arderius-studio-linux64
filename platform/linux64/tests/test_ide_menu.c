@@ -73,6 +73,19 @@ int main(int argc,char **argv){
 #else
  puts("SKIP local embedded Lua: headers unavailable (required by CI)");
 #endif
+ /* User-facing DB palette: create, type a DDL/DML/SELECT via actual menu
+       dialogs, execute, and verify the data result; then use SQL catalog
+       Wizard recipes to generate an independent data-bound C application. */
+ menu("File","Discard Changes");menu("Database","New Database...");enter_value("user.db");assert(user_sql.db&&sql_visible);
+ menu("Database","Edit SQL...");enter_value("CREATE TABLE records(id INTEGER PRIMARY KEY,name TEXT,qty INTEGER)");menu("Database","Execute SQL");assert(!user_sql.grid.error[0]);
+ menu("Database","Edit SQL...");enter_value("INSERT INTO records VALUES(1,'Item A',7)");menu("Database","Execute SQL");assert(user_sql.grid.changes==1);
+ menu("Database","Edit SQL...");enter_value("SELECT name,qty FROM records");menu("Database","Execute SQL");assert(user_sql.grid.rows==1&&!strcmp(user_sql.grid.cells[0][0],"Item A")&&!strcmp(user_sql.grid.cells[0][1],"7"));
+ menu("Database","Close Database");assert(!user_sql.db);
+ menu("Tools","Application Wizard");assert(wizard_visible);
+ click(650,WIZ_TOP+30);assert(wiz_data&&wiz_db_profile.count==4&&wiz_choice.language==1);
+ click(650,WIZ_TOP+80);enter_value("wizard_accounting.c");assert(source_path&&!strcmp(source_path,"wizard_accounting.c")&&!wizard_visible);
+ char *generated=sourcefile_read("wizard_accounting.c",EDITOR_CAPACITY);assert(generated&&strstr(generated,"db_app.h")&&strstr(generated,"amount_cents"));free(generated);
+ puts("PASS: actual Database palette SQL create/insert/select and catalog-driven C data-app generation.");
  free(source_path);free(source_clean);free(linux_clipboard);free(replace_find);editor_free(&editor);rad_close_document();project_clear();ard_ide_shutdown();
  puts("PASS: actual IDE menu dispatch, source I/O, editor transforms/history, C compile/run, form, SQL project and Wizard.");
  return 0;

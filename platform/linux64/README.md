@@ -238,3 +238,10 @@ backend, not the discovery dialog. No SoundFont is bundled.
 ```sh
 bash platform/linux64/tests/soundfonts.sh
 ```
+
+## Database palette and Data Wizard
+
+See [DATABASE.md](DATABASE.md) for the shared SQLite workspace, Data Wizard
+profile combinations, generated native C application and Spreadsheet query
+result/pivot import. The IDE and Office use the same bounded user-query
+adapter and catalog/model rather than separate SQL engines.

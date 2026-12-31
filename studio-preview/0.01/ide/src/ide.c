@@ -19,6 +19,8 @@
 #include "lua/runtime.h"
 #ifdef ARD_LINUX_IDE
 #include "ide_host.h"
+#include "db_workspace.h"
+#include <sys/stat.h>
 #include <limits.h>
 #endif
 
@@ -74,6 +76,12 @@ static WizardList wiz_choices[3]; /* category, palette, layout */
 static WizardChoice wiz_choice;
 static RadForm wiz_preview;
 static int wizard_visible, wizard_dropdown = -1;
+#ifdef ARD_LINUX_IDE
+static ArdDbWorkspace user_sql;
+static int sql_visible;
+static ArdDbProfile wiz_db_profile;
+static int wiz_data,wiz_ops=ARD_DB_CRUD,wiz_fields=0;
+#endif
 
 static int rad_confirm_action = 0;
 static int rad_after_save = 0;
@@ -90,7 +98,7 @@ enum {
     RAD_INPUT_WIZARD_QUERY,
     RAD_INPUT_PROJECT_OPEN,
     RAD_INPUT_PROJECT_SAVE,
-    RAD_INPUT_PROJECT_ADD, RAD_INPUT_GOTO_LINE, RAD_INPUT_REPLACE_FIND, RAD_INPUT_REPLACE_WITH
+    RAD_INPUT_PROJECT_ADD, RAD_INPUT_GOTO_LINE, RAD_INPUT_REPLACE_FIND, RAD_INPUT_REPLACE_WITH, RAD_INPUT_SQL_NEW, RAD_INPUT_SQL_OPEN, RAD_INPUT_SQL_EDIT, RAD_INPUT_DB_GENERATE
 };
 static char *replace_find;
 
@@ -133,6 +141,14 @@ static void project_clear(void);
 static int project_register(const char *path);
 static void project_open_selected(void);
 static void project_add_file(const char *path);
+#ifdef ARD_LINUX_IDE
+static void draw_sql_workspace(void);
+static int sql_mouse(int x,int y,int pressed);
+static void sql_open_user(const char *path,int create);
+static void sql_execute(void);
+static void sql_action(int action);
+static void wizard_data_generate(const char *path);
+#endif
 
 static int exit_requested = 0;
 static MenuState menu_state = MENU_STATE_INIT;
@@ -1297,6 +1313,9 @@ static void source_label(const char *path)
 
 static void source_reset(void)
 {
+#ifdef ARD_LINUX_IDE
+    sql_visible=0;
+#endif
     if(!editor_init(&editor,"")){set_status("Out of memory");return;}
     free(source_path); source_path = NULL;
     free(source_clean); source_clean = rad_copy("");
@@ -1309,6 +1328,9 @@ static void source_reset(void)
 
 static int source_open(const char *path)
 {
+#ifdef ARD_LINUX_IDE
+    sql_visible=0;
+#endif
     if (source_dirty()) {
         set_status("Save current source first");
         return 0;
@@ -1365,6 +1387,21 @@ static int source_save(const char *path)
     return 1;
 }
 
+#ifdef ARD_LINUX_IDE
+static int same_file(const char *a,const char *b){
+    struct stat x,y;return a&&b&&(!strcmp(a,b)||(stat(a,&x)==0&&stat(b,&y)==0&&x.st_dev==y.st_dev&&x.st_ino==y.st_ino));
+}
+static void sql_open_user(const char *path,int create){
+    if(same_file(path,project_db_path)||same_file(path,resource_path("library/catalog.db"))){
+        set_status("Select a user database, not the IDE project or catalog");return;
+    }
+    sql_visible=1;rad_visible=0;
+    ard_workspace_open(&user_sql,path,create);set_status(user_sql.status);
+}
+static void sql_execute(void){
+    ard_workspace_run(&user_sql);set_status(user_sql.status);
+}
+#endif
 static unsigned inspector_id(void)
 {
     return rad_selected >= 0 ? rad_form.components[rad_selected].id : 0;
@@ -1458,6 +1495,7 @@ static int rad_append_character(char ch)
         rad_input_all = 0;
     }
 
+    if(rad_input_mode==RAD_INPUT_SQL_EDIT&&rad_input_length+1>=4096)return 0;
     if (rad_input_length + 2 > rad_input_capacity) {
 
         size_t capacity =
@@ -2327,12 +2365,27 @@ static int wizard_rebuild(WizardChoice next)
         set_status("Wizard recipe could not be assembled");return 0;
     }
     wiz_choice=next;
+#ifdef ARD_LINUX_IDE
+    if(wiz_data){
+        ArdDbProfile p;
+        if(next.language!=1||next.layout==4||!wiz_catalog.native||!ard_db_profile_load(wiz_catalog.db,next.category,&p)){
+            wiz_data=0;set_status("SQL profile unavailable for this language / layout / category");
+        }else {
+            p.operations=wiz_ops;p.layout=next.layout;if(wiz_fields&&p.count>2)p.count=2;
+            p.background=wiz_preview.background;p.accent=wiz_preview.accent;p.button=wiz_preview.button;p.text=wiz_preview.text;
+            wiz_db_profile=p;
+        }
+    }
+#endif
     return 1;
 }
 
 static void wizard_close(void)
 {
     wizard_visible=0;wizard_dropdown=-1;
+#ifdef ARD_LINUX_IDE
+    wiz_data=0;
+#endif
     for(int i=0;i<3;++i)wizard_list_free(&wiz_choices[i]);
     wizard_catalog_close(&wiz_catalog);rad_form_free(&wiz_preview);
 }
@@ -2340,8 +2393,11 @@ static void wizard_close(void)
 static void wizard_open(void)
 {
     if(wizard_visible)return;
+#ifdef ARD_LINUX_IDE
+    sql_visible=0;wiz_data=0;wiz_ops=ARD_DB_CRUD;wiz_fields=0;
+#endif
     rad_cancel_input();
-    char db[4096],pack[4096];
+    static char db[4096],pack[4096];
     snprintf(db,sizeof db,"%s",resource_path("library/catalog.db"));
     snprintf(pack,sizeof pack,"%s",resource_path("library/catalog.pack"));
     if(!wizard_catalog_open(&wiz_catalog,db,pack,art_sql_verified())){
@@ -2414,6 +2470,27 @@ static void draw_wizard(void)
 {
     rect(187,118,611,412,PANEL);
     RadForm *f=&wiz_preview;
+#ifdef ARD_LINUX_IDE
+    if(wiz_data){
+        ArdDbProfile *p=&wiz_db_profile;
+        rect(205,132,560,246,p->background);rect(205,132,560,26,p->accent);
+        T(215,139,WHITE,p->title);T(555,139,WHITE,"SQLite data form");
+        for(int i=0;i<p->count;i++){
+            int x=219+(i%2)*270,y=166+(i/2)*39;
+            rad_text(x,y,240,p->text,p->fields[i].label,0);
+            rect(x,y+13,245,21,p->accent);rect(x+1,y+14,243,19,p->background);
+            T(x+5,y+16,p->text,p->fields[i].type?"Integer":"Text");
+        }
+        int x=219;const char *names[]={"Add","Update","Delete"};for(int i=0;i<3;i++)if(p->operations&(1<<i)){
+            rect(x,251,86,23,p->button);T(x+7,256,p->text,names[i]);x+=92;
+        }
+        rect(x,251,116,23,p->button);T(x+8,256,p->text,"Search / list");
+        rect(219,282,532,24,p->accent);T(226,288,WHITE,"ID");
+        int col=480/p->count;for(int i=0;i<p->count;i++)rad_text(270+i*col,288,col-5,WHITE,p->fields[i].label,0);
+        rect(219,308,532,46,p->button);T(226,317,p->text,"Database rows (generated application)");
+        goto wizard_controls;
+    }
+#endif
     int w=f->width,h=f->height;
     if(w*240>h*560){h=h*560/w;w=560;}
     else {w=w*240/h;h=240;}
@@ -2433,6 +2510,9 @@ static void draw_wizard(void)
         }
         if(ch>=12)rad_text(x+3,y+1,cw-6,f->text,c->caption,0);
     }
+#ifdef ARD_LINUX_IDE
+wizard_controls:
+#endif
     rect(187,389,611,141,MENU);
     static const char *labels[]={"Application","Language","Colors","Layout"};
     for(int i=0;i<4;++i){
@@ -2444,7 +2524,19 @@ static void draw_wizard(void)
         T(WIZ_VALUE_X+WIZ_VALUE_W-14,y+3,TEXT,"v");
     }
     rect(630,WIZ_TOP,159,22,0xDCE8F5);T(637,WIZ_TOP+3,TEXT,"Suggest...");
-    rect(630,WIZ_TOP+75,78,22,0xDCE8F5);T(640,WIZ_TOP+78,TEXT,"Apply");
+    #ifdef ARD_LINUX_IDE
+    rect(630,WIZ_TOP+25,159,22,wiz_data?0xB8D6F5:WHITE);T(637,WIZ_TOP+28,TEXT,wiz_data?"Data on: C / SQL":"Data off");
+    if(wiz_data){
+        rect(630,WIZ_TOP+50,76,22,WHITE);T(635,WIZ_TOP+53,TEXT,wiz_ops==7?"CRUD":wiz_ops==1?"Add/List":"Browse");
+        rect(710,WIZ_TOP+50,79,22,WHITE);T(715,WIZ_TOP+53,TEXT,wiz_fields?"2 fields":"All fields");
+    }
+#endif
+    rect(630,WIZ_TOP+75,78,22,0xDCE8F5);
+#ifdef ARD_LINUX_IDE
+    T(636,WIZ_TOP+78,TEXT,wiz_data?"Generate":"Apply");
+#else
+    T(640,WIZ_TOP+78,TEXT,"Apply");
+#endif
     rect(711,WIZ_TOP+75,78,22,WHITE);T(716,WIZ_TOP+78,TEXT,"Cancel");
     rad_text(198,505,589,MUTED,wiz_catalog.native?"SQLite catalog":"Offline catalog (SQL probe required)",0);
     if(wizard_dropdown>=0){
@@ -2484,7 +2576,25 @@ static int wizard_mouse(int x,int y,int pressed)
         if((y-WIZ_TOP)%WIZ_STEP<22)wizard_dropdown=row;
     }else if(x>=630&&x<789&&y>=WIZ_TOP&&y<WIZ_TOP+22){
         rad_begin_input(RAD_INPUT_WIZARD_QUERY,"");
+    #ifdef ARD_LINUX_IDE
+    }else if(x>=630&&x<789&&y>=WIZ_TOP+25&&y<WIZ_TOP+47){
+        if(wiz_data){wiz_data=0;set_status("Ordinary form mode");}
+        else if(!wizard_lang_enabled(1)||!wiz_catalog.native){set_status("Data Wizard requires C and SQLite");}
+        else {WizardChoice next=wiz_choice;next.language=1;if(next.layout==4)next.layout=1;
+            wiz_data=1;wiz_ops=7;wiz_fields=0;wizard_rebuild(next);
+            if(wiz_data)set_status("Combine category, colors, layout, fields and operations");}
+    }else if(wiz_data&&x>=630&&x<789&&y>=WIZ_TOP+50&&y<WIZ_TOP+72){
+        if(x<710)wiz_ops=wiz_ops==7?1:wiz_ops==1?0:7;else wiz_fields=!wiz_fields;
+        wizard_rebuild(wiz_choice);
+#endif
     }else if(x>=630&&x<708&&y>=WIZ_TOP+75&&y<WIZ_TOP+97){
+#ifdef ARD_LINUX_IDE
+        if(wiz_data){
+            if(source_dirty()){set_status("Save current source before generating");return 1;}
+            char name[64];snprintf(name,sizeof name,"%s_app.c",wiz_db_profile.table);
+            rad_begin_input(RAD_INPUT_DB_GENERATE,name);
+        }else
+#endif
         rad_request_action(ACT_WIZARD_APPLY);
     }else if(x>=711&&x<789&&y>=WIZ_TOP+75&&y<WIZ_TOP+97){
         wizard_close();set_status("Wizard cancelled");
@@ -2555,6 +2665,12 @@ static int rad_handle_key(unsigned long key)
         else if(scan==73)compiler_scroll=compiler_scroll>12?compiler_scroll-12:0;
         else if(scan==81&&compiler_scroll<244)compiler_scroll+=12;
         return 1;}
+#endif
+    #ifdef ARD_LINUX_IDE
+    if(sql_visible&&rad_input_mode==RAD_INPUT_NONE){
+        unsigned scan=(unsigned)((key>>16)&255);if(scan==1)sql_visible=0;
+        return 1;
+    }
 #endif
     if (!rad_visible && !wizard_visible &&
         rad_input_mode == RAD_INPUT_NONE &&
@@ -2682,6 +2798,14 @@ static int rad_handle_key(unsigned long key)
             } else if(mode==RAD_INPUT_REPLACE_WITH){
                 editor_replace_all(replace_find,value);free(replace_find);replace_find=NULL;
             }
+            #ifdef ARD_LINUX_IDE
+            else if(mode==RAD_INPUT_SQL_NEW||mode==RAD_INPUT_SQL_OPEN)
+                sql_open_user(value,mode==RAD_INPUT_SQL_NEW);
+            else if(mode==RAD_INPUT_SQL_EDIT){
+                set_status(ard_workspace_statement(&user_sql,value)?user_sql.status:"SQL statement empty or too long");
+            }else if(mode==RAD_INPUT_DB_GENERATE)
+                wizard_data_generate(value);
+#endif
             else if (mode == RAD_INPUT_PROJECT_ADD)
                 project_add_file(value);
             else if (mode == RAD_INPUT_OPEN)
@@ -2755,7 +2879,9 @@ static void draw_rad_dialog(void)
         rad_input_mode != RAD_INPUT_PROJECT_SAVE &&
         rad_input_mode != RAD_INPUT_PROJECT_ADD &&
         rad_input_mode != RAD_INPUT_GOTO_LINE && rad_input_mode != RAD_INPUT_REPLACE_FIND &&
-        rad_input_mode != RAD_INPUT_REPLACE_WITH)
+        rad_input_mode != RAD_INPUT_REPLACE_WITH &&
+        rad_input_mode != RAD_INPUT_SQL_NEW && rad_input_mode != RAD_INPUT_SQL_OPEN &&
+        rad_input_mode != RAD_INPUT_SQL_EDIT && rad_input_mode != RAD_INPUT_DB_GENERATE)
         return;
 
     rect(219, 179, 542, 142, BORDER);
@@ -2800,6 +2926,10 @@ static void draw_rad_dialog(void)
         rad_input_mode == RAD_INPUT_GOTO_LINE ? "Go to Line" :
         rad_input_mode == RAD_INPUT_REPLACE_FIND ? "Replace All: Find" :
         rad_input_mode == RAD_INPUT_REPLACE_WITH ? "Replace All: Replacement" :
+        rad_input_mode == RAD_INPUT_SQL_NEW ? "New User Database (no overwrite)" :
+        rad_input_mode == RAD_INPUT_SQL_OPEN ? "Open Existing User Database" :
+        rad_input_mode == RAD_INPUT_SQL_EDIT ? "Edit SQL (Enter stores; Execute runs)" :
+        rad_input_mode == RAD_INPUT_DB_GENERATE ? "Generate SQLite C application (new source)" :
         "Save Form As",
         0
     );
@@ -2819,6 +2949,18 @@ static void draw_rad_dialog(void)
     );
 }
 
+#ifdef ARD_LINUX_IDE
+static void wizard_data_generate(const char *path){
+    if(!wiz_data||!wizard_visible||source_dirty()||!path||strlen(path)<3||strcmp(path+strlen(path)-2,".c")){
+        set_status("Save source and choose a new .c filename");return;
+    }
+    if(!ard_db_export_c(&wiz_db_profile,path)){set_status("Cannot generate: source exists or invalid recipe");return;}
+    wizard_close();
+    if(!source_open(path)){set_status("Generated; open the C file manually");return;}
+    if(project_active)project_register(path);
+    set_status("SQLite application generated; Build > Run");
+}
+#endif
 static void generate_rad_file(const char *path)
 {
     if (!rad_ready || !path || !*path) return;
@@ -2904,6 +3046,9 @@ static int menu_action_enabled(int action)
     case ACT_LANG_LUA:
         return ide_config.language_lua;
 
+    #ifdef ARD_LINUX_IDE
+    case ACT_SQL_CLOSE:case ACT_SQL_RUN:case ACT_SQL_TABLES:case ACT_SQL_FIELDS:return user_sql.db!=NULL;
+#endif
     case ACT_COMPILE:
 #ifdef ARD_LINUX_IDE
         return active_language!=2&&!ard_ide_running();
@@ -3188,6 +3333,9 @@ static void execute_menu_action(int action)
         break;
     case ACT_PROJECT: rad_visible=0;rad_dragging=0;set_status("Project Explorer");break;
     case ACT_EDITOR:
+#ifdef ARD_LINUX_IDE
+        sql_visible=0;
+#endif
         rad_visible = 0;
         rad_dragging = 0;
         set_status("Source Editor");
@@ -3256,6 +3404,11 @@ static void execute_menu_action(int action)
     }
     case ACT_OPTIONS:  set_status("Options are not implemented yet"); break;
     case ACT_SETTINGS: set_status("Settings are not implemented yet"); break;
+    #ifdef ARD_LINUX_IDE
+    case ACT_SQL_WORKSPACE:case ACT_SQL_NEW:case ACT_SQL_OPEN:case ACT_SQL_CLOSE:
+    case ACT_SQL_EDIT:case ACT_SQL_RUN:case ACT_SQL_TABLES:case ACT_SQL_FIELDS:
+        sql_action(action);break;
+#endif
     case ACT_WIZARD:
         wizard_open();
         break;
@@ -3366,6 +3519,9 @@ static void execute_menu_action(int action)
         rad_selected = -1;
         break;
     case ACT_FORM_PREVIEW:
+#ifdef ARD_LINUX_IDE
+        sql_visible=0;
+#endif
         if (rad_ready) {
             rad_visible = 1;
             set_status("Form Designer");
@@ -3433,6 +3589,57 @@ static int project_explorer_mouse(int x,int y,int pressed)
     return 1;
 }
 
+#ifdef ARD_LINUX_IDE
+static void sql_action(int action){
+    sql_visible=1;rad_visible=0;
+    switch(action){
+    case ACT_SQL_WORKSPACE: set_status("User database workspace");break;
+    case ACT_SQL_NEW:rad_begin_input(RAD_INPUT_SQL_NEW,"data.db");break;
+    case ACT_SQL_OPEN:rad_begin_input(RAD_INPUT_SQL_OPEN,"data.db");break;
+    case ACT_SQL_CLOSE:ard_workspace_close(&user_sql);set_status("Database closed");break;
+    case ACT_SQL_EDIT:rad_begin_input(RAD_INPUT_SQL_EDIT,user_sql.query[0]?user_sql.query:"SELECT 1;");break;
+    case ACT_SQL_RUN:sql_execute();break;
+    case ACT_SQL_TABLES:ard_workspace_statement(&user_sql,ard_workspace_template(0));sql_execute();break;
+    case ACT_SQL_FIELDS:rad_begin_input(RAD_INPUT_SQL_EDIT,ard_workspace_template(1));break;
+    }
+}
+static const char *sql_labels[]={"New Database","Open Database","Close Database","Tables / Views","Table Fields","Edit SQL","Execute SQL","Create Table","Insert Record","Select Records","Update Record","Delete Record","Next Columns","Back to Source"};
+static void draw_sql_workspace(void){
+    rect(187,118,611,412,WHITE);
+    int right=620,w=right-187;
+    rect(right,118,178,412,PANEL);rect(right,118,178,24,MENU);T(right+9,125,TEXT,"SQL / Database");
+    for(int i=0;i<14;i++){
+        int y=147+i*25;int enabled=user_sql.db||i<2||i==5||i==13;
+        rect(right+6,y,166,22,enabled?0xDCE8F5:0xEEEEEE);rad_text(right+11,y+4,156,enabled?TEXT:MUTED,sql_labels[i],0);
+    }
+    rect(187,118,w,24,MENU);T(197,125,TEXT,"Database result workspace");
+    rad_text(197,149,w-20,TEXT,user_sql.path[0]?user_sql.path:"No user database open",1);
+    rect(197,173,w-20,53,0xE8F0FA);
+    size_t n=strlen(user_sql.query);for(int line=0;line<3;++line){size_t offset=(size_t)line*48;if(offset>=n)break;
+       size_t k=n-offset;if(k>48)k=48;txt(202,178+line*14,TEXT,user_sql.query+offset,(unsigned)k);}
+    ArtSqlGrid *g=&user_sql.grid;int shown=g->columns-user_sql.col_offset;if(shown>3)shown=3;
+    if(shown>0){int cw=(w-20)/shown;
+        for(int i=0;i<shown;++i){int x=197+i*cw;rect(x,235,cw-1,21,BLUE);rad_text(x+3,239,cw-5,WHITE,g->headers[user_sql.col_offset+i],0);}
+        for(int r=0;r<g->rows;++r)for(int i=0;i<shown;i++){
+           int x=197+i*cw,y=257+r*17;rect(x,y,cw-1,16,r%2?PANEL:WHITE);
+           rad_text(x+3,y+1,cw-5,TEXT,g->cells[r][user_sql.col_offset+i],0);
+        }
+    }
+    rad_text(197,507,w-20,MUTED,user_sql.status,0);
+}
+static int sql_mouse(int x,int y,int pressed){
+    if(!sql_visible||!pressed)return sql_visible;
+    if(x>=620&&x<798&&y>=147&&y<497){
+        int i=(y-147)/25;
+        if(i<7){static const int a[]={ACT_SQL_NEW,ACT_SQL_OPEN,ACT_SQL_CLOSE,ACT_SQL_TABLES,ACT_SQL_FIELDS,ACT_SQL_EDIT,ACT_SQL_RUN};
+            if((i>1&&i!=5)&&!user_sql.db)set_status("Open a database first");else sql_action(a[i]);}
+        else if(i>=7&&i<=11){if(!user_sql.db)set_status("Open a database first");else rad_begin_input(RAD_INPUT_SQL_EDIT,ard_workspace_template(i-5));}
+        else if(i==12&&user_sql.grid.columns>3)user_sql.col_offset=(user_sql.col_offset+3>=user_sql.grid.columns)?0:user_sql.col_offset+3;
+        else if(i==13)sql_visible=0;
+    }else if(x>=197&&x<620&&y>=173&&y<226)sql_action(ACT_SQL_EDIT);
+    return 1;
+}
+#endif
 static void handle_mouse(void)
 {
 #ifdef ARD_LINUX_IDE
@@ -3473,10 +3680,15 @@ static void handle_mouse(void)
         rad_input_mode == RAD_INPUT_PROJECT_SAVE ||
         rad_input_mode == RAD_INPUT_PROJECT_ADD ||
         rad_input_mode == RAD_INPUT_GOTO_LINE || rad_input_mode == RAD_INPUT_REPLACE_FIND ||
-        rad_input_mode == RAD_INPUT_REPLACE_WITH)
+        rad_input_mode == RAD_INPUT_REPLACE_WITH ||
+        rad_input_mode == RAD_INPUT_SQL_NEW || rad_input_mode == RAD_INPUT_SQL_OPEN ||
+        rad_input_mode == RAD_INPUT_SQL_EDIT || rad_input_mode == RAD_INPUT_DB_GENERATE)
         return;
 
     if(wizard_visible){if(wizard_mouse(x,y,pressed)&&pressed)draw_interface();return;}
+#ifdef ARD_LINUX_IDE
+    if(menu_state.depth==0&&pressed&&x>=350&&x<440&&y>=53&&y<81){sql_visible=!sql_visible;set_status(sql_visible?"Database workspace":"Source Editor");draw_interface();return;}
+#endif
 
     if (menu_state.depth > 0 ||
         menu_top_at(x, y) >= 0) {
@@ -3499,6 +3711,9 @@ static void handle_mouse(void)
         return;
     }
 
+    #ifdef ARD_LINUX_IDE
+    if(sql_visible){if(sql_mouse(x,y,pressed)&&pressed)draw_interface();return;}
+#endif
     if(palette_mouse(x,y,pressed)||project_explorer_mouse(x,y,pressed)){
         if(pressed)draw_interface();
         return;
@@ -3583,6 +3798,9 @@ static void draw_interface(void)
         language_names[active_language],
         (unsigned)strlen(language_names[active_language]));
 
+    #ifdef ARD_LINUX_IDE
+    rect(350,54,90,25,sql_visible?0xB8D6F5:TOOL);T(355,61,TEXT,"Database");
+#endif
     /* Project Explorer / form toolbox */
     if(rad_visible&&rad_ready&&!wizard_visible)draw_palette();
     else draw_project_explorer();
@@ -3602,6 +3820,9 @@ static void draw_interface(void)
     if (wizard_visible) {
         draw_wizard();
     }
+#ifdef ARD_LINUX_IDE
+    else if(sql_visible){draw_sql_workspace();}
+#endif
     else if (rad_visible && rad_ready) {
         draw_rad_preview();
     }
@@ -3713,7 +3934,7 @@ int main(void)
     editor_free(&editor);
     free(replace_find);
 #ifdef ARD_LINUX_IDE
-    free(linux_clipboard);ard_ide_shutdown();
+    free(linux_clipboard);ard_workspace_close(&user_sql);ard_ide_shutdown();
 #endif
     return 0;
 }
