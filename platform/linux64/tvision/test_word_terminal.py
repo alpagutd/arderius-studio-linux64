@@ -27,10 +27,13 @@ with tempfile.TemporaryDirectory(prefix="ard-word-pty-") as tmp:
         assert doc.with_suffix(".arp.bak.1").read_bytes() == original
         subprocess.run([str(fixture), "--check", str(doc)], check=True)
         # A pseudo-terminal must not attempt to change the host graphics mode.
-        t.wait_for(b"physical Linux TTY",t.send(b"\x1b[20~"))
+        mark = t.send(b"\x1b[20~")  # F9: preview
+        t.wait_for(b"physical", mark)
+        t.wait_for(b"TTY.", mark)
+        t.wait_for(b"exports", mark)
         t.send(b"\r")
         t.pump(.3)
-        t.wait_for(b"Export PDF", t.send(b"\x1b[20;5~")) # F9
+        t.wait_for(b"Export PDF", t.send(b"\x1b[20;5~")) # Ctrl+F9
         t.send(b"\r")
         pdf = Path(tmp)/"document.pdf"
         t.wait_until(lambda: pdf.exists() and pdf.read_bytes().rstrip().endswith(b"%%EOF"), "complete PDF")
