@@ -223,7 +223,7 @@ static void test_team_git(void){
  fixture("source.c","int f(void){return 43;}\n");
  umask(mask);
  top("Project");item("Team / Git");item("Status");
- assert(compiler_view==2&&team_result.code==0&&strstr(team_result.text,"# branch.head main"));
+ assert(compiler_view==2&&team_result.code==0&&strstr(team_result.text,"## main")&&strstr(team_result.text," M source.c"));
  top("Project");item("Team / Git");item("Diff");
  assert(compiler_view==2&&team_result.code==0&&strstr(team_result.text,"+int f(void){return 43;}"));
  draw_interface();assert(compiler_total>0&&strstr(compiler_log,"return 43"));

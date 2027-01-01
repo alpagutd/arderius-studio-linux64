@@ -85,7 +85,7 @@ $S git accounting history
 From a graphical Linux session use `$S enter-x11 accounting`; both frontends
 then start in the selected workspace. Tvision's **Team** menu and X11's
 **Project > Team / Git** submenu display Git status, branches, working and
-staged diffs and history, with scrolling. These views read **saved files**
+staged diffs and history, with scrolling and a compact human-readable status. These views read **saved files**
 only. Changes to Git's index, branches, history and remote remain explicit
 CLI operations; close editors using that workspace before switch, pull or
 merge to avoid stale buffers. The UI does not yet edit or resolve Git hunks.

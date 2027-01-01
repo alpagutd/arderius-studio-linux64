@@ -4,6 +4,7 @@ import sys
 import tempfile
 import subprocess
 import os
+import pyte
 
 binary=Path(sys.argv[1]).resolve()
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"tvision"))
@@ -45,9 +46,13 @@ with tempfile.TemporaryDirectory(prefix="ard-team-git-pty-") as tmp:
     with Terminal(binary,["--root",root,"enter","demo","main.lua"],tmp) as t:
         t.wait_for(b"main.lua")
         t.send(b"\x1bt");t.pump(.3);t.send(b"s")
-        t.wait_for(b"Team Git");t.wait_for(b"branch.head main")
-        t.send(b"\x1bt");t.pump(.3);start=t.send(b"d")
-        t.wait_for(b"+local value = 43",start)
+        def screen_text():
+            screen=pyte.Screen(110,32)
+            pyte.Stream(screen).feed(t.captured.decode("utf-8","replace"))
+            return "\n".join(screen.display)
+        t.wait_until(lambda:"Team Git" in screen_text() and "## main" in screen_text() and " M main.lua" in screen_text(),"short Git status and changed file")
+        t.send(b"\x1bt");t.pump(.3);t.send(b"d")
+        t.wait_until(lambda:"+local value = 43" in screen_text(),"Git diff of saved source")
         t.exit()
     assert source.read_text()=="local value = 43\nprint(value)\n"
 print("PASS: real Tvision Team menu reads Git status and diff inside personal clone")

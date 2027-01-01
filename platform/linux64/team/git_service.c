@@ -180,7 +180,14 @@ int ar_git_view(const char *operation,ArGitResult *r){
     if(!ar_git_readonly(operation))return error_result(r,"Only read-only Git views are available here.");
     int fd=open(".",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
     if(fd<0)return error_result(r,"Cannot open current workspace directory.");
-    int ok=ar_git_run(fd,operation,NULL,r);close(fd);return ok;
+    int ok;
+    if(!strcmp(operation,"status")){
+        /* Human-readable status: porcelain v2 hashes hide file names at
+           terminal widths. The machine CLI still returns porcelain v2. */
+        ok=repo_ok(fd)?execute(fd,1,(const char*[]){"status","--short","--branch",NULL},r):
+           error_result(r,"Workspace must be a private Git clone (a real .git directory).");
+    }else ok=ar_git_run(fd,operation,NULL,r);
+    close(fd);return ok;
 }
 /* Shared line pagination for X11/Tvision. Full output remains in the result
    (and the CLI); views clip long lines and display the truncation flag. */
