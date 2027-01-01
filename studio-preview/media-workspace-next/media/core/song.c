@@ -49,6 +49,31 @@ uint32_t ar_song_duplicate(ArSong *s,uint32_t id,unsigned track,uint32_t start){
 }
 int ar_song_resize(ArSong *s,uint32_t id,uint32_t len){ArPart *p=ar_part(s,id);if(!p||!len||p->start>UINT32_MAX-len||overlaps(s,id,p->track,p->start,len))return 0;for(size_t i=0;i<p->notes.count;i++)if(!note_valid(p->notes.notes[i],len))return 0;p->length=len;return 1;}
 int ar_song_note(ArSong *s,uint32_t id,AmNote n){ArPart *p=ar_part(s,id);return p&&note_valid(n,p->length)&&am_midi_add(&p->notes,n);}
+size_t ar_song_note_at(const ArSong *s,uint32_t id,uint32_t tick,unsigned key){
+    if(!s||key>=128)return SIZE_MAX;
+    for(size_t i=0;i<s->count;i++)if(s->parts[i].id==id){
+        const AmMidi *m=&s->parts[i].notes;
+        for(size_t j=0;j<m->count;j++){
+            AmNote n=m->notes[j];
+            if(n.key==key&&tick>=n.start&&tick-n.start<n.length)return j;
+        }
+        break;
+    }
+    return SIZE_MAX;
+}
+int ar_song_note_update(ArSong *s,uint32_t id,size_t index,AmNote n){
+    ArPart *p=ar_part(s,id);
+    if(!p||index>=p->notes.count||!note_valid(n,p->length))return 0;
+    for(size_t i=0;i<p->notes.count;i++)if(i!=index){
+        AmNote b=p->notes.notes[i];
+        if(n.key==b.key&&n.start<b.start+b.length&&b.start<n.start+n.length)return 0;
+    }
+    p->notes.notes[index]=n;
+    return 1;
+}
+int ar_song_note_remove(ArSong *s,uint32_t id,size_t index){
+    ArPart *p=ar_part(s,id);return p&&am_midi_remove(&p->notes,index);
+}
 int ar_song_quantize(ArSong *s,uint32_t id,uint32_t grid){ArPart *p=ar_part(s,id);if(!p)return 0;AmMidi n;if(!clone_notes(&n,&p->notes))return 0;if(!am_midi_quantize(&n,grid)){am_midi_free(&n);return 0;}for(size_t i=0;i<n.count;i++)if(!note_valid(n.notes[i],p->length)){am_midi_free(&n);return 0;}am_midi_free(&p->notes);p->notes=n;return 1;}
 uint32_t ar_song_duration(const ArSong *s){uint32_t end=0;for(size_t i=0;i<s->count;i++){uint32_t n=s->parts[i].start+s->parts[i].length;if(n>end)end=n;}return end;}
 int ar_song_flatten(AmMidi *out,const ArSong *s){

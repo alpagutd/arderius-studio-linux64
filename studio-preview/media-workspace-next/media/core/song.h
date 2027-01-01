@@ -17,6 +17,10 @@ int ar_song_move(ArSong *s,uint32_t id,unsigned track,uint32_t start);
 uint32_t ar_song_duplicate(ArSong *s,uint32_t id,unsigned track,uint32_t start);
 int ar_song_resize(ArSong *s,uint32_t id,uint32_t length);
 int ar_song_note(ArSong *s,uint32_t id,AmNote n);
+/* Note indices are local to a part and can change after deletion. */
+size_t ar_song_note_at(const ArSong *s,uint32_t id,uint32_t tick,unsigned key);
+int ar_song_note_update(ArSong *s,uint32_t id,size_t index,AmNote note);
+int ar_song_note_remove(ArSong *s,uint32_t id,size_t index);
 int ar_song_quantize(ArSong *s,uint32_t id,uint32_t grid);
 int ar_song_flatten(AmMidi *out,const ArSong *s);
 int ar_song_import_midi(ArSong *out,const char *path);

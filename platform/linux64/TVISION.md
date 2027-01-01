@@ -205,6 +205,25 @@ build/linux64/arderius-daw-tui path/to/session.arm
   standalone ATL/AMS files retain their original formats and do not store layout.
 - X11 preserves the layout through ARM save/open but still paints its original
   separate lanes. Terminal arrangement is the first view of the mixed order.
-- Clip editing, track creation/removal beyond the existing slots, live playback,
-  Piano Roll and Mixer are follow-up stages. Video is a placeholder without
+- Audio clip editing, track creation/removal beyond the existing slots, live
+  playback and Mixer are follow-up stages. Video is a placeholder without
   frame preview. No X11 or graphical runtime dependency is introduced.
+
+## DAW phase 2: MIDI parts and Piano Roll
+
+- Arrangement now uses musical ticks for its ruler; audio clips are projected
+  into the same musical ruler without changing their sample positions.
+- Up/Down selects tracks; Left/Right moves the musical cursor. Insert creates
+  a one-bar MIDI part where it fits, Tab selects the next part, Ctrl+Left/Right
+  moves a part and Shift+Left/Right resizes it. Part menu duplicates/deletes.
+- F4, Enter or double-click on a MIDI part opens Piano Roll. Esc or F4 returns.
+  All 128 pitches are accessible by scrolling; PgUp/PgDn moves an octave.
+  Arrow keys navigate, Insert/Space adds notes, Delete removes, Ctrl+arrows moves
+  notes, Shift+Left/Right changes duration, +/- adjusts velocity. The Note menu
+  offers grid 1/4, 1/8, 1/16 and 1/32 plus quantize. Mouse double-click toggles.
+- Shared MIDI engine rejects overlaps on the same pitch and invalid bounds.
+  One chronological journal covers timeline/track edits and MIDI changes;
+  undo/redo swaps retained snapshots without allocating during restoration.
+- The same versioned ARM session retains the edited notes and existing audio.
+  Time signature is 4/4 in this ruler; tempo/time-signature editing, audio editor,
+  live playback and recording are not part of this phase.

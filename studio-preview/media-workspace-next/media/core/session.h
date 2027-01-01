@@ -6,6 +6,11 @@
 /* A single versioned project stores both note/part data and audio/video clips.
    Source paths remain external; no rendered intermediate asset is required. */
 int ar_session_save(const ArTimeline *t,const ArSong *s,const char *path,int replace);
+/* One ordered journal for both clip/track and MIDI edits. Pass the same target
+   to ar_history_undo/redo. Recording consumes before; failure restores it. */
+typedef struct {ArTimeline *timeline;ArSong *song;} ArSessionTarget;
+int ar_session_record_timeline(ArHistory *h,ArSessionTarget *target,ArTimeline *before);
+int ar_session_record_song(ArHistory *h,ArSessionTarget *target,ArSong *before);
 int ar_session_load(ArTimeline *t,ArSong *s,const char *path);
 uint64_t ar_session_duration(const ArTimeline *t,const ArSong *s);
 int ar_session_sample(const ArSong *s,uint32_t tick,uint64_t *sample);

@@ -1,5 +1,6 @@
 #include "session.h"
 #include <string.h>
+#include <stdlib.h>
 int ar_session_load(ArTimeline *t,ArSong *s,const char *path){
  ar_io_clear();ArFile *f=ar_fopen(path,"rb");if(!f)return 0;
  ArTimeline u;ArSong v;ar_timeline_init(&u);ar_song_init(&v);char h[8];
@@ -31,3 +32,44 @@ int ar_session_media(ArMedia *m,ArSynth *synth,const ArTimeline *t,const ArSong 
  if(!ok){ar_media_close(m);return 0;}ar_media_extra(m,synth,synth_mix,ar_session_duration(t,s));return 1;
 }
 
+
+/* Swap snapshots on undo/redo: one retained model per edit, no allocation
+   while restoring an edit. Charge the larger version to the soft budget. */
+static int swap_timeline(void *ctx,void *payload,int forward){
+ (void)forward;ArSessionTarget *target=ctx;ArTimeline *alt=payload;
+ ArTimeline t=*target->timeline;*target->timeline=*alt;*alt=t;return 1;
+}
+static int swap_song(void *ctx,void *payload,int forward){
+ (void)forward;ArSessionTarget *target=ctx;ArSong *alt=payload;
+ ArSong s=*target->song;*target->song=*alt;*alt=s;return 1;
+}
+static void drop_timeline(void *p){ar_timeline_free(p);free(p);}
+static void drop_song(void *p){ar_song_free(p);free(p);}
+static size_t charge(size_t n,size_t count,size_t unit){
+ return count>(SIZE_MAX-n)/unit?SIZE_MAX:n+count*unit;
+}
+static size_t song_charge(const ArSong *s){
+ size_t n=charge(sizeof *s,s->capacity,sizeof(ArPart));
+ for(size_t i=0;i<s->count;i++)n=charge(n,s->parts[i].notes.capacity,sizeof(AmNote));
+ return n;
+}
+int ar_session_record_timeline(ArHistory *h,ArSessionTarget *target,ArTimeline *before){
+ ArTimeline *alt=malloc(sizeof *alt);
+ if(alt){
+  size_t a=charge(sizeof *alt,before->cap,sizeof(ArClip)),b=charge(sizeof *alt,target->timeline->cap,sizeof(ArClip));
+  *alt=*before;
+  if(ar_history_record(h,(ArChange){alt,swap_timeline,drop_timeline,a>b?a:b})){ar_timeline_init(before);return 1;}
+  free(alt);
+ }
+ swap_timeline(target,before,0);ar_timeline_free(before);return 0;
+}
+int ar_session_record_song(ArHistory *h,ArSessionTarget *target,ArSong *before){
+ ArSong *alt=malloc(sizeof *alt);
+ if(alt){
+  size_t a=song_charge(before),b=song_charge(target->song);
+  *alt=*before;
+  if(ar_history_record(h,(ArChange){alt,swap_song,drop_song,a>b?a:b})){ar_song_init(before);return 1;}
+  free(alt);
+ }
+ swap_song(target,before,0);ar_song_free(before);return 0;
+}

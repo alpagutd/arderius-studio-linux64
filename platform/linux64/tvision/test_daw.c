@@ -25,6 +25,14 @@ int main(int argc,char **argv){
     }else if(argc==3&&!strcmp(argv[1],"--check")){
         assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
         assert(t.layout.order[0]==ar_track_id(AR_LANE_MIDI,0)&&t.layout.order[1]==ar_track_id(AR_LANE_AUDIO,0));
+    }else if(argc==3&&!strcmp(argv[1],"--check-piano")){
+        assert(ar_session_load(&t,&s,argv[2]));
+        assert(t.count==2&&t.clips[0].start==12000&&s.count==2&&s.parts[0].notes.count==1);
+        ArPart *p=s.parts+1;
+        assert(p->track==1&&p->start==120&&p->length==1920&&p->notes.count==2);
+        assert(p->notes.notes[0].start==0&&p->notes.notes[0].key==60&&p->notes.notes[0].velocity==96);
+        assert(p->notes.notes[1].start==120&&p->notes.notes[1].key==62&&p->notes.notes[1].velocity==104);
+        puts("PASS: saved Piano Roll notes, pitch/velocity and moved part, original audio preserved");
     }else{
         fixture(&t,&s);assert(ar_tracks_valid(&t.layout));
         unsigned a=ar_track_id(AR_LANE_AUDIO,0),m=ar_track_id(AR_LANE_MIDI,0);
@@ -47,6 +55,35 @@ int main(int argc,char **argv){
         ArTrackLayout bad=t.layout;bad.order[1]=bad.order[0];
         assert(ar_fwrite(bad.order,1,sizeof bad.order,f)==sizeof bad.order&&ar_fwrite(bad.names,1,sizeof bad.names,f)==sizeof bad.names&&!ar_fclose(f));
         assert(!ar_session_load(&u,&v,"bad.arm")&&u.layout.order[0]==a);verify(&u,&v);
+        ar_history_clear(&h);
+        ArSessionTarget target={&t,&s};ArSong prior;ar_song_init(&prior);
+        assert(ar_timeline_clone(&b,&t));
+        assert(ar_track_rename(&t.layout,a,"Audio take")&&ar_session_record_timeline(&h,&target,&b));
+        assert(ar_song_clone(&prior,&s));
+        uint32_t id=ar_song_add(&s,1,0,1920);
+        assert(id&&ar_song_note(&s,id,(AmNote){0,120,60,96,0})&&ar_song_note(&s,id,(AmNote){120,120,60,96,0}));
+        assert(ar_session_record_song(&h,&target,&prior));
+        assert(ar_song_note_at(&s,id,119,60)==0&&ar_song_note_at(&s,id,120,60)==1&&ar_song_note_at(&s,id,240,60)==SIZE_MAX);
+        assert(ar_song_clone(&prior,&s));
+        assert(!ar_song_note_update(&s,id,1,(AmNote){60,120,60,100,0}));
+        assert(!ar_song_note_update(&s,id,1,(AmNote){1800,240,60,100,0}));
+        assert(ar_song_note_update(&s,id,1,(AmNote){120,240,62,104,0}));
+        assert(ar_session_record_song(&h,&target,&prior));
+        assert(ar_history_undo(&h,&target)&&ar_part(&s,id)->notes.notes[1].key==60);
+        assert(ar_history_undo(&h,&target)&&!ar_part(&s,id));
+        assert(ar_history_undo(&h,&target)&&strcmp(t.layout.names[a-1],"Audio take")!=0);
+        assert(ar_history_redo(&h,&target)&&!strcmp(t.layout.names[a-1],"Audio take"));
+        assert(ar_history_redo(&h,&target)&&ar_part(&s,id));
+        assert(ar_history_redo(&h,&target)&&ar_part(&s,id)->notes.notes[1].key==62);
+        assert(ar_song_clone(&prior,&s));
+        assert(ar_song_note_remove(&s,id,0)&&ar_song_move(&s,id,1,120)&&ar_song_resize(&s,id,1440));
+        assert(ar_session_record_song(&h,&target,&prior));
+        assert(ar_history_undo(&h,&target)&&ar_part(&s,id)->start==0&&ar_part(&s,id)->notes.count==2);
+        assert(ar_history_redo(&h,&target)&&ar_part(&s,id)->start==120&&ar_part(&s,id)->notes.count==1);
+        assert(ar_song_valid(&s)&&ar_timeline_valid(&t)&&ar_session_save(&t,&s,"notes.arm",0)&&ar_session_load(&u,&v,"notes.arm"));
+        assert(v.count==2&&ar_part(&v,id)->notes.notes[0].key==62&&u.count==2);
+        ar_song_free(&prior);
+        puts("PASS: part-local note hit, overlap and bounds guards, edit/resize/delete, chronological shared history and ARM roundtrip");
         puts("PASS: mixed stable track IDs, rename/reorder, undo/redo, routing and clip positions, v1 migration, v2 roundtrip, corrupt order isolation");
     }
     ar_history_clear(&h);ar_timeline_free(&b);ar_timeline_free(&u);ar_timeline_free(&t);ar_song_free(&s);ar_song_free(&v);return 0;
