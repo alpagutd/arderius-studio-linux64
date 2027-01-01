@@ -1,0 +1,55 @@
+#define _POSIX_C_SOURCE 200809L
+#include "../audio_playback.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+static ArPlaybackStatus await(ArPlayback *p){
+    ArPlaybackStatus st={0};
+    for(unsigned i=0;i<500;i++){
+        ar_play_status(p,&st);
+        if(st.state>=AR_PLAY_STOPPED)return st;
+        const struct timespec ts={0,10000000};nanosleep(&ts,NULL);
+    }
+    fprintf(stderr,"PCM worker did not finish\n");abort();
+}
+int main(void){
+    /* Real ALSA file plugin, routed to its real null PCM: no soundcard or
+       listener required. The output bytes must equal the shared renderer. */
+    FILE *cfg=fopen("alsa-test.conf","w");assert(cfg);
+    assert(fputs("pcm.null { type null }\npcm.capture { type file slave.pcm \"null\" file \"captured.raw\" format \"raw\" }\n",cfg)>=0&&!fclose(cfg));
+    char cwd[4096],path[4200];assert(getcwd(cwd,sizeof cwd));
+    snprintf(path,sizeof path,"%s/alsa-test.conf",cwd);assert(!setenv("ALSA_CONFIG_PATH",path,1));
+    ArTimeline t;ArSong s;ArMedia m={0};ArSynth synth;
+    ar_timeline_init(&t);ar_song_init(&s);ar_synth_init(&synth);
+    unsigned id=ar_add(&t,AR_AUDIO,0,0,2400,"test.wav");assert(id);
+    assert(ar_mixer_set(&t.mixer,1,65,25,50));
+    assert(ar_mixer_set(&t.mixer,AR_MIX_RETURN,50,0,0));
+    assert(ar_mixer_set(&t.mixer,AR_MIX_MASTER,80,0,0));
+    assert(ar_session_media_audio(&m,&synth,&t,&s));
+    int16_t ref[2400*2];for(unsigned off=0;off<2400;){unsigned n=2400-off>AR_BLOCK?AR_BLOCK:2400-off;assert(ar_mix(&m,off,n,ref+off*2));off+=n;}
+    ar_media_close(&m);ar_synth_free(&synth);
+    ArPlayback *p=ar_play_start(&t,&s,0,"capture",40);assert(p);
+    /* Editing the caller's model cannot invalidate the worker snapshot. */
+    assert(ar_remove(&t,id));
+    ArPlaybackStatus st=await(p);if(st.state!=AR_PLAY_FINISHED)fprintf(stderr,"ALSA error: %s\n",st.error);
+    assert(st.state==AR_PLAY_FINISHED&&st.submitted==2400&&st.position==2400&&st.period_frames>0&&st.buffer_frames>0);
+    ar_play_free(p);
+    FILE *raw=fopen("captured.raw","rb");assert(raw);
+    int16_t out[2400*2];assert(fread(out,1,sizeof out,raw)==sizeof out&&fgetc(raw)==EOF);
+    assert(!fclose(raw)&&!memcmp(out,ref,sizeof out));
+    puts("PASS: real ALSA file PCM, bit-exact shared mixer, asynchronous snapshot isolation and negotiated latency");
+    assert(ar_add(&t,AR_AUDIO,0,0,2400,"test.wav"));
+    p=ar_play_start(&t,&s,0,"ard-nonexistent-pcm",40);assert(p);st=await(p);
+    assert(st.state==AR_PLAY_ERROR&&st.error[0]);ar_play_free(p);
+    assert(!ar_play_start(&t,&s,2400,"null",40));
+    /* A long timeline with no large allocation. Stop before it renders. */
+    assert(ar_add(&t,AR_VIDEO,1,0,AR_RATE*3600ULL,"placeholder"));
+    p=ar_play_start(&t,&s,0,"null",40);assert(p);ar_play_stop(p);st=await(p);
+    assert(st.state==AR_PLAY_STOPPED);ar_play_free(p);
+    ar_timeline_free(&t);ar_song_free(&s);
+    puts("PASS: device failure isolation, end guard, stop and worker cleanup");
+    return 0;
+}

@@ -128,3 +128,32 @@ with tempfile.TemporaryDirectory(prefix="ard-mixer-pty-") as tmp:
             print("PASS: actual 132x43 mixer layout")
         t.exit()
 print("PASS: real terminal mixed faders, pan, send, mute/solo, master, undo/redo, PCM measurement and ARM save")
+
+# Real ALSA PCM capture, not a mocked audio callback. The standard ALSA file
+# plugin writes native interleaved samples while its null slave discards sound.
+from unittest.mock import patch
+with tempfile.TemporaryDirectory(prefix="ard-play-pty-") as tmp:
+    doc=Path(tmp)/"session.arm"
+    source=Path(tmp)/"source.wav"
+    capture=Path(tmp)/"captured.raw"
+    config=Path(tmp)/"alsa.conf"
+    config.write_text('pcm.null { type null }\npcm.capture { type file slave.pcm "null" file "captured.raw" format "raw" }\n')
+    with wave.open(str(source),"wb") as wav:
+        wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(48000)
+        wav.writeframes(b"\xe8\x03"*48000)
+    subprocess.run([str(fixture),"--fixture",str(doc)],check=True)
+    original=doc.read_bytes()
+    with patch.dict(os.environ, {"ALSA_CONFIG_PATH":str(config),"ARDERIUS_AUDIO_DEVICE":"capture"}):
+        with Terminal(binary,doc,tmp,rows=25,cols=80) as t:
+            t.wait_for(b"Arrangement")
+            t.send(b"\x1b[15~") # F5, genuine PCM output.
+            # Includes the video placeholder duration but never opens its source.
+            t.wait_until(lambda:capture.exists() and capture.stat().st_size==96000*4,"ALSA captured all stereo frames")
+            t.pump(.6)
+            if pyte is not None:
+                screen=pyte.Screen(80,25);pyte.Stream(screen).feed(t.captured.decode("utf-8","replace"))
+                display="\n".join(screen.display)
+                assert "Playback complete" in display,display
+            assert any(capture.read_bytes()) and doc.read_bytes()==original
+            t.exit()
+print("PASS: F5 real terminal playback, ALSA PCM capture, clean completion and unchanged project")

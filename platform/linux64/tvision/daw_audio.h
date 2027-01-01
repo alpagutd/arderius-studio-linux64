@@ -107,7 +107,7 @@ public:
         if(!waveOk)line(size.y-4,"Waveform unavailable: check PCM WAV path/format",bar);
         line(size.y-3,"View "+std::to_string(double(origin)/AR_RATE)+"s | sampled waveform (non-destructive)",field);
         line(size.y-2,"S split  I/O mark  T trim  +/- gain  F/G fades  Ctrl+Left/Right move  Esc back",field);
-        line(size.y-1,status,bar);
+        line(size.y-1,s.transportActive?s.transport:status,bar);
     }
     void handleEvent(TEvent &e)override{
         if(e.what==evMouseDown){

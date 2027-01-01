@@ -8,7 +8,11 @@
 #include <unistd.h>
 #include <fcntl.h>
 #endif
+#ifdef AR_HOST_TEST
+static _Thread_local char error_text[160];
+#else
 static char error_text[160];
+#endif
 const char *ar_io_error(void){return error_text[0]?error_text:"Invalid or unsupported file";}
 void ar_io_clear(void){error_text[0]=0;}
 void ar_io_fail(const char *message){snprintf(error_text,sizeof error_text,"%s",message);}

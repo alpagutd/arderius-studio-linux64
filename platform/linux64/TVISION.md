@@ -268,7 +268,7 @@ build/linux64/arderius-daw-tui path/to/session.arm
   This is an offline measurement, not animated live playback.
 - Shared C engine mixes Audio and MIDI into one stereo output, including a
   global solo group, post-fader send, clean auxiliary return and master gain/pan.
-  Mix > Export WAV renders that same engine; X11 session output shares it.
+  Mixer > Export Mix WAV renders that same engine; X11 session output shares it.
   A native pre-fader processing callback is available for future plug-in
   hosting, but VST3 processing and instrument hosting are not implemented yet.
 - ARM now writes ARDMED03 with mixer controls. v1/v2 sessions open with unity
@@ -277,4 +277,29 @@ build/linux64/arderius-daw-tui path/to/session.arm
   lane UI preserves the shared controls but does not expose this mixer.
 - The regression checks real PCM samples, MIDI/audio solo, bus processing,
   migration, and terminal screen contents at 80x25 and 132x43 (pyte is a
-  test-only dependency). Live sound-device playback remains a follow-up.
+  test-only dependency). Live sound-device playback is introduced in phase 5.
+
+## DAW phase 5: ALSA playback and measured queue latency
+
+- F5 (Transport > Play / Stop) starts asynchronous playback from the
+  arrangement cursor; pressing again requests stop. Transport > Audio Device
+  configures the ALSA name and requested buffer time (10–500 ms, default 40).
+  Optional overrides: `ARDERIUS_AUDIO_DEVICE` and
+  `ARDERIUS_AUDIO_LATENCY_MS`. No graphical runtime or JACK server required.
+- `libasound.so.2` is loaded only on playback. Missing library or an unusable
+  PCM device produces an error in the terminal rather than terminating the
+  editor. The worker owns an independent project snapshot and source handles.
+  The renderer is shared with WAV export; gain, pan, send and mute/solo
+  changes are copied to the worker each block. Arrangement/note edits apply
+  when playback restarts. No recording, loop playback or VST3 DSP yet.
+- The transport displays elapsed/estimated audible position, measured ALSA
+  queue delay (or unknown), negotiated buffer time and XRUN count. These are
+  not a physical round-trip latency measurement. The mixer shows measured
+  post-fader peaks of submitted PCM blocks while playing; stopped meters
+  return to idle and F8 still gives a one-block snapshot. Audio is rendered
+  and queued by the worker, not inside a hard realtime callback.
+- The test opens the real ALSA file PCM with its null slave and compares every
+  frame to the shared renderer, checks missing-device handling and stop, and
+  drives F5 through a real terminal. Physical soundcard, JACK and X11 transport
+  integration need separate verification. The X11 application's shared mix
+  and offline benchmark remain unchanged.

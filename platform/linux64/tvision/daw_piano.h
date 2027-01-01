@@ -113,7 +113,7 @@ public:
         }
         for(int y=rows()+2;y<size.y-2;y++)line(y,"",field);
         line(size.y-2,"Ctrl+arrows move | Shift+Left/Right length | +/- velocity | Del remove",field);
-        line(size.y-1,status,bar);
+        line(size.y-1,s.transportActive?s.transport:status,bar);
     }
     void handleEvent(TEvent &e)override{
         if(e.what==evMouseDown){

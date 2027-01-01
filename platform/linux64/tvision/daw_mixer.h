@@ -4,7 +4,7 @@ class MixerView : public TView {
     uint32_t tick;
     unsigned first=0;
     ArMixMeters meters{};
-    bool measured=false;
+    bool measured=false,live=false;
     static constexpr int sw=12;
     bool wide()const{return size.x>=72&&size.y>=18;}
     unsigned slots()const{return wide()?static_cast<unsigned>((size.x-2)/sw-2):static_cast<unsigned>(std::max(1,size.y-7));}
@@ -111,6 +111,8 @@ public:
     MixerView(const TRect &r,Session &ss,unsigned lane,uint32_t atTick):TView(r),s(ss),tick(atTick),id(lane){
         options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;ensure();
     }
+    void liveTransport(const ArMixMeters &m){meters=m;measured=true;live=true;}
+    void endTransport(){live=false;measured=false;}
     void invalidate(){measured=false;ensure();drawView();}
     void controls(){
         auto c=strip(id);char text[80];std::snprintf(text,sizeof text,"%u %d %u",c.gain,c.pan,c.send);
@@ -148,11 +150,11 @@ public:
     }
     void draw()override{
         if(size.x<36||size.y<10){line(0,"Enlarge terminal for Mixer",bar);return;}
-        ensure();line(0,"Arderius DAW | Mixer | "+name(id)+(s.dirty?" *":"")+" | Tick "+std::to_string(tick)+(measured?" | PCM snapshot":" | meters idle"),bar);
+        ensure();line(0,"Arderius DAW | Mixer | "+name(id)+(s.dirty?" *":"")+" | Tick "+std::to_string(tick)+(measured?(live?" | LIVE peaks":" | PCM snapshot"):" | meters idle"),bar);
         line(1,wide()?"F = gain fader | L/R = measured peak | AUX and MASTER pinned":"Channel (A=Audio M=MIDI) | Gain Pan Send State Peak",field);
         if(wide())drawStrips();else drawList();
         char summary[128];auto c=strip(id);std::snprintf(summary,sizeof summary,"%s | Gain %u%% | Pan %s | Send %u%% | %s",kind(id),c.gain,panLabel(c.pan).c_str(),c.send,flags(id).c_str());
-        line(size.y-3,summary,bar);line(size.y-2,"M mute  S solo  [/] pan  J/K send  Ctrl+Left/Right reorder  F8 peak",field);line(size.y-1,status,bar);
+        line(size.y-3,summary,bar);line(size.y-2,"M mute  S solo  [/] pan  J/K send  Ctrl+Left/Right reorder  F8 peak",field);line(size.y-1,s.transportActive?s.transport:status,bar);
     }
     void handleEvent(TEvent &e)override{
         if(e.what==evMouseDown){

@@ -65,6 +65,9 @@ int main(void){
     /* Restore audibility, then produce a real render benchmark. */
     click_at(20,157+YOFF);assert(!tl.mute);
     click_at(20,270+YOFF);assert(!song.mute);
+    /* Shared solo now excludes audio when a MIDI channel is soloed. Restore
+       both domains before measuring the non-silent audio fixture. */
+    click_at(65,270+YOFF);assert(!song.solo);
     command(8,MM_BENCH);assert(unified_mode==5&&!bench_ready);
     click_at(45,45+YOFF);
     assert(bench_ready&&media_bench.blocks==32&&media_bench.samples>0);
@@ -74,7 +77,7 @@ int main(void){
     command(7,MM_SOUNDFONTS);assert(unified_mode==6);draw();
     click_at(200,45+YOFF);assert(unified_mode==2);
     command(2,MM_MIXER);
-    click_at(20,157+YOFF);click_at(20,270+YOFF);
+    click_at(20,157+YOFF);click_at(20,270+YOFF);click_at(65,270+YOFF);
     command(0,MM_SAVE);assert(modal==13);strcpy(input,"menu-mixer.arm");modal_apply();assert(!modal);
     ArTimeline t;ArSong s;ar_timeline_init(&t);ar_song_init(&s);
     assert(ar_session_load(&t,&s,"menu-mixer.arm")&&t.count==2&&s.count==1);
