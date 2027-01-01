@@ -129,12 +129,13 @@ lock editing sessions within a single account.
 | 1 | Account-specific sessions, CLI and Tvision launch (implemented here) |
 | 2 | Common Git remote, private clones/branches, status/diff/history, explicit stage/commit/fetch/pull/push/merge; Git server permissions (implemented here) |
 | 3 | Shared persistent Job Server for IDE build/test and Office PDF, bounded parallelism and per-process limits ([Job Server](JOBS.md)) |
-| 4 | Isolated GDB/MI and Lua sessions, logs and shareable test reports |
+| 4 | Account-private queued GDB/MI and Lua sessions, JSON commands and reviewable reports ([Debug Server](DEBUG-SERVER.md)) |
 | 5 | Versioned JSON CLI/API for external LLMs; explicit capabilities, job IDs, reviewed execution and no implicit shell commands |
 
 The optional [Job Server](JOBS.md) stores job results in the private
 `jobs` directory. CLI access works from both frontends and SSH; graphical
-queue controls and a debug service are not yet provided. Whole-job cgroup
+queue controls remain future work. [Debug Server](DEBUG-SERVER.md) uses the same
+queue and debugger model; CLI sessions are implemented. Whole-job cgroup
 quotas and stronger execution sandboxing remain future work.
 
 ## Tests

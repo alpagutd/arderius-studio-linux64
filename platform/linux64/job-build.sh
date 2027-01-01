@@ -17,6 +17,11 @@ sources=("$S"/core/{fileio,story,sheet,chart,geometry,raster,flow,render,pdf}.c 
 echo "Job Server: $B/arderius-job"
 echo "Office PDF worker: $B/arderius-office-job"
 if [[ "${1:-}" == --test || "${1:-}" == --test-core ]];then
+    ARDERIUS_LINUX_BUILD="$B" bash "$HERE/debug-build.sh" --test
+else
+    ARDERIUS_LINUX_BUILD="$B" bash "$HERE/debug-build.sh"
+fi
+if [[ "${1:-}" == --test || "${1:-}" == --test-core ]];then
     "$CC" "${office_flags[@]}" "$HERE/jobs/test_office_fixture.c" "${sources[@]}" -ldl -lm -o "$B/test-job-office-fixture"
     "$CC" "${flags[@]}" -DARTSQL_HOST -DARTSQL_DYNAMIC -I"$IDE/sql" "$HERE"/jobs/{test_core,common}.c "$IDE/sql/engine.c" -ldl -o "$B/test-job-core"
     python3 "$HERE/jobs/test_jobs.py" "$B" --core

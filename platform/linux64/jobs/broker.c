@@ -25,11 +25,11 @@ static const char schema[]=
  "cpu_ms INTEGER NOT NULL DEFAULT 0,rss_kib INTEGER NOT NULL DEFAULT 0,truncated INTEGER NOT NULL DEFAULT 0,"
  "token TEXT NOT NULL DEFAULT '',result TEXT NOT NULL DEFAULT '',detail TEXT NOT NULL DEFAULT '',"
  "submitted TEXT NOT NULL DEFAULT (datetime('now')),started TEXT NOT NULL DEFAULT '',finished TEXT NOT NULL DEFAULT '',"
- "lease INTEGER NOT NULL DEFAULT 0);"
+ "lease INTEGER NOT NULL DEFAULT 0,start_line INTEGER NOT NULL DEFAULT 0);"
  "CREATE INDEX IF NOT EXISTS job_owner ON job(uid,id DESC);"
  "CREATE INDEX IF NOT EXISTS job_pending ON job(state,uid,root,id);"
- "PRAGMA user_version=1;";
-#define FIELDS "id,uid,kind,state,cancel,code,wall_ms,cpu_ms,rss_kib,truncated,root,workspace,input,token,result,detail,submitted,started,finished"
+ "PRAGMA user_version=2;";
+#define FIELDS "id,uid,kind,state,cancel,code,wall_ms,cpu_ms,rss_kib,truncated,root,workspace,input,token,result,detail,submitted,started,finished,start_line"
 static void msg(JobReply *r,const char *s){snprintf(r->message,sizeof r->message,"%s",s);}
 static int row(ArtStmt *s,Job *j){
     memset(j,0,sizeof *j);
@@ -37,13 +37,21 @@ static int row(ArtStmt *s,Job *j){
     for(int i=0;i<10;i++)*ints[i]=art_sql_col_int(s,i);
     char *texts[]={j->root,j->workspace,j->input,j->token,j->result,j->detail,j->submitted,j->started,j->finished};
     size_t sizes[]={sizeof j->root,sizeof j->workspace,sizeof j->input,sizeof j->token,sizeof j->result,sizeof j->detail,sizeof j->submitted,sizeof j->started,sizeof j->finished};
-    for(int i=0;i<9;i++){const char *p=art_sql_col_text(s,10+i);if(!p||strlen(p)>=sizes[i])return 0;strcpy(texts[i],p);}return 1;
+    for(int i=0;i<9;i++){const char *p=art_sql_col_text(s,10+i);if(!p||strlen(p)>=sizes[i])return 0;strcpy(texts[i],p);}j->start_line=art_sql_col_int(s,19);return 1;
 }
 static int exec_done(ArtStmt *s,int bound){int ok=bound&&art_sql_step(s)==ARTSQL_DONE;art_sql_finish(s);return ok;}
 static int scalar(ArtDb *db,const char *sql,int bind,int *n){
     ArtStmt *s=NULL;if(!art_sql_prepare(db,sql,&s))return 0;
     int ok=(!bind||art_sql_int(s,1,bind))&&art_sql_step(s)==ARTSQL_ROW;
     if(ok)*n=art_sql_col_int(s,0);art_sql_finish(s);return ok;
+}
+static int init_schema(ArtDb *db){
+    int ver=0;if(!scalar(db,"PRAGMA user_version",0,&ver)||ver<0||ver>2)return 0;
+    if(!art_sql_exec(db,"BEGIN IMMEDIATE"))return 0;
+    int ok=ver!=1||art_sql_exec(db,"ALTER TABLE job ADD COLUMN start_line INTEGER NOT NULL DEFAULT 0");
+    if(ok)ok=art_sql_exec(db,schema);
+    if(ok&&art_sql_exec(db,"COMMIT"))return 1;
+    art_sql_exec(db,"ROLLBACK");return 0;
 }
 static int get(ArtDb *db,int uid,int id,JobReply *r){
     ArtStmt *s=NULL;if(!art_sql_prepare(db,"SELECT " FIELDS " FROM job WHERE uid=? AND id=?",&s))return 0;
@@ -84,9 +92,10 @@ static int handle(ArtDb *db,int uid,const JobRequest *q,JobReply *r){
     ArtStmt *s=NULL;
     if(q->op==J_PING)return 1;
     if(q->op==J_SUBMIT){
-        if(!job_text(q->root,sizeof q->root)||q->root[0]!='/'||!job_name(q->workspace)||!job_path(q->input)||q->kind<J_C_BUILD||q->kind>J_OFFICE_PDF){msg(r,"Invalid job kind, root, workspace or source");return 0;}
-        if(!art_sql_prepare(db,"INSERT INTO job(uid,root,workspace,input,kind) VALUES(?,?,?,?,?)",&s))return 0;
-        int ok=exec_done(s,art_sql_int(s,1,uid)&&art_sql_text(s,2,q->root)&&art_sql_text(s,3,q->workspace)&&art_sql_text(s,4,q->input)&&art_sql_int(s,5,q->kind));
+        if(!job_text(q->root,sizeof q->root)||q->root[0]!='/'||!job_name(q->workspace)||!job_path(q->input)||q->kind<J_C_BUILD||q->kind>J_LUA_DEBUG){msg(r,"Invalid job kind, root, workspace or source");return 0;}
+        if((q->kind>=J_C_DEBUG&&q->start_line<1)||(q->kind<J_C_DEBUG&&q->start_line!=0)){msg(r,"Invalid initial breakpoint");return 0;}
+        if(!art_sql_prepare(db,"INSERT INTO job(uid,root,workspace,input,kind,start_line) VALUES(?,?,?,?,?,?)",&s))return 0;
+        int ok=exec_done(s,art_sql_int(s,1,uid)&&art_sql_text(s,2,q->root)&&art_sql_text(s,3,q->workspace)&&art_sql_text(s,4,q->input)&&art_sql_int(s,5,q->kind)&&art_sql_int(s,6,q->start_line));
         int id=0;return ok&&scalar(db,"SELECT last_insert_rowid()",0,&id)&&get(db,uid,id,r);
     }
     if(q->op==J_CLAIM){
@@ -149,9 +158,8 @@ int job_serve(const char *socket,const char *state,JobPolicy policy){
     struct stat st;int rc=fstatat(dir,"queue.db",&st,AT_SYMLINK_NOFOLLOW);
     if((!rc&&(!S_ISREG(st.st_mode)||st.st_uid!=getuid()||(st.st_mode&077)))||(rc&&errno!=ENOENT)){fprintf(stderr,"Unsafe queue database\n");close(lock);close(dir);return 1;}
     char dbpath[JPATH];snprintf(dbpath,sizeof dbpath,"/proc/self/fd/%d/queue.db",dir);
-    ArtDb *db=NULL;int ver=0;
-    if(!art_sql_open(dbpath,1,&db)||!scalar(db,"PRAGMA user_version",0,&ver)||ver>1||ver<0||
-       !art_sql_exec(db,"PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")||!art_sql_exec(db,schema)){
+    ArtDb *db=NULL;
+    if(!art_sql_open(dbpath,1,&db)||!art_sql_exec(db,"PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")||!init_schema(db)){
         fprintf(stderr,"Unable to initialize SQLite queue: %s\n",art_sql_error(db));art_sql_close(db);close(lock);close(dir);return 1;}
     int fd=listen_socket(socket);
     if(fd<0){fprintf(stderr,"Cannot listen on queue socket: %s\n",socket);art_sql_close(db);close(lock);close(dir);return 1;}

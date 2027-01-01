@@ -27,7 +27,7 @@ int job_path(const char *s){
     while(*s){size_t n=strcspn(s,"/");if(!n||(n==1&&*s=='.')||(n==2&&!strncmp(s,"..",2)))return 0;if(!s[n])return 1;s+=n+1;}return 0;
 }
 int job_number(const char *s,int min,int max,int *out){char *end;errno=0;long n=strtol(s,&end,10);if(errno||!*s||*end||n<min||n>max)return 0;*out=(int)n;return 1;}
-static const char *kinds[]={"","c-build","c-test","pascal-build","pascal-test","lua-check","lua-test","office-pdf"};
+static const char *kinds[]={"","c-build","c-test","pascal-build","pascal-test","lua-check","lua-test","office-pdf","c-debug","pascal-debug","lua-debug"};
 int job_kind(const char *s){for(int i=1;i<(int)(sizeof kinds/sizeof *kinds);i++)if(!strcmp(kinds[i],s))return i;return 0;}
 const char *job_kind_name(int n){return n>=1&&n<(int)(sizeof kinds/sizeof *kinds)?kinds[n]:"invalid";}
 const char *job_state_name(int n){static const char *names[]={"invalid","queued","running","done","failed","cancelled","lost"};return n>=1&&n<=J_LOST?names[n]:names[0];}
@@ -67,15 +67,17 @@ int job_call(const char *path,const JobRequest *req,JobReply *reply){
     close(fd);return ok;
 }
 /* JSON uses UTF-8, escaping malformed bytes and control characters. */
-void job_json(const char *s){
-    const unsigned char *p=(const unsigned char*)s;putchar('"');
+void job_json_file(FILE *out,const char *s){
+    const unsigned char *p=(const unsigned char*)s;fputc('"',out);
     while(*p){unsigned c=*p;size_t n=c>=0xc2&&c<=0xdf?2:c>=0xe0&&c<=0xef?3:c>=0xf0&&c<=0xf4?4:0;
-        if(c=='"'||c=='\\')printf("\\%c",c);
-        else if(c<32||c==127)printf("\\u%04x",c);
+        if(c=='"'||c=='\\')fprintf(out,"\\%c",c);
+        else if(c<32||c==127)fprintf(out,"\\u%04x",c);
         else if(c>=128){
             int valid=n!=0;for(size_t i=1;valid&&i<n;i++)if(!p[i]||(p[i]&0xc0)!=0x80)valid=0;
             if(valid&&((c==0xe0&&p[1]<0xa0)||(c==0xed&&p[1]>=0xa0)||(c==0xf0&&p[1]<0x90)||(c==0xf4&&p[1]>=0x90)))valid=0;
-            if(valid){fwrite(p,1,n,stdout);p+=n;continue;}printf("\\u%04x",c);
-        }else putchar(c);p++;
-    }putchar('"');
+            if(valid){fwrite(p,1,n,out);p+=n;continue;}fprintf(out,"\\u%04x",c);
+        }else fputc(c,out);p++;
+    }fputc('"',out);
 }
+
+void job_json(const char *s){job_json_file(stdout,s);}

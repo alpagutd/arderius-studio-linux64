@@ -140,4 +140,34 @@ if [[ $# -ge 2 ]];then
     done
     connect "$B" "test ! -r $a_home/.arderius/jobs"
     echo "PASS: single broker, genuine separate SSH users, private job permissions and actual native builds"
+    # Copy the actual installed debug helper and adjacent Lua runner/runtime
+    # into the disposable test directory; users cannot traverse runner HOME.
+    if [[ $# -ge 3 ]];then
+        dbg=$(realpath "$3");tools_dir=$(dirname "$dbg")
+        install -m755 "$dbg" "$W/arderius-debug"
+        install -m755 "$tools_dir/arderius-lua" "$W/arderius-lua"
+        if [[ -d "$tools_dir/lua-runtime" ]];then
+            install -d -m755 "$W/lua-runtime"
+            for lib in "$tools_dir"/lua-runtime/*.so;do install -m755 "$lib" "$W/lua-runtime/";done
+        fi
+        connect "$A" "printf 'local value=42\nprint(value)\n' > ~/.arderius/workspaces/alpha/debug.lua"
+        id_d=$(connect "$A" "$J submit alpha lua-debug debug.lua 1" | python3 -c 'import json,sys;print(json.load(sys.stdin)["jobs"][0]["id"])')
+        connect "$A" "$J work --once" &
+        debug_worker=$!
+        result=""
+        for i in {1..40};do
+            result=$(connect "$A" "$J status $id_d" | python3 -c 'import json,sys;print(json.load(sys.stdin)["jobs"][0]["result_dir"])')
+            if [[ -n "$result" ]] && connect "$A" "$W/arderius-debug $result status" 2>/dev/null | python3 -c 'import json,sys;assert json.load(sys.stdin)["state"]=="paused"' 2>/dev/null;then break;fi
+            sleep .1
+        done
+        [[ -n "$result" ]]
+        connect "$A" "$W/arderius-debug $result status" | python3 -c 'import json,sys;assert json.load(sys.stdin)["state"]=="paused"'
+        if connect "$B" "$W/arderius-debug --root $a_home/.arderius $result status";then echo "Cross-user debugger access" >&2;exit 1;fi
+        if connect "$B" "$W/arderius-debug --root $a_home/.arderius $result continue";then echo "Cross-user debugger control" >&2;exit 1;fi
+        connect "$A" "$W/arderius-debug $result continue"
+        wait "$debug_worker"
+        connect "$A" "$J status $id_d" | python3 -c 'import json,sys;assert json.load(sys.stdin)["jobs"][0]["state"]=="done"'
+        connect "$A" "test -s ~/.arderius/jobs/$result/report.txt"
+        echo "PASS: actual Lua debugger across SSH, private state, denial of cross-user status/control, and completed diagnostic report"
+    fi
 fi

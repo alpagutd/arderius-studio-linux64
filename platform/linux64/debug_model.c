@@ -15,7 +15,7 @@ int ar_debug_row_add(ArDebugList *l,const char *n,const char *v,const char *p,si
  l->rows[l->count++]=r;return 1;
 }
 int ar_debug_row_value(ArDebugRow *r,const char *s){char *v=copy(s);if(!v)return 0;free(r->value);r->value=v;return 1;}
-void ar_debug_model_reset(ArDebugModel *m){free(m->path);free(m->reason);free(m->function);m->path=m->reason=m->function=NULL;m->line=0;m->selected_frame=0;m->state=ARD_DBG_IDLE;m->revision++;m->stop_revision++;ar_debug_list_clear(&m->locals);ar_debug_list_clear(&m->stack);ar_debug_list_clear(&m->trace);ar_debug_list_clear(&m->memory);ar_debug_list_clear(&m->registers);ar_debug_list_clear(&m->register_names);ar_debug_list_clear(&m->threads);for(size_t i=0;i<m->watches.count;i++)ar_debug_row_value(m->watches.rows+i,"Not evaluated");}
+void ar_debug_model_reset(ArDebugModel *m){free(m->path);free(m->reason);free(m->function);m->path=m->reason=m->function=NULL;m->line=0;m->selected_frame=0;m->state=ARD_DBG_IDLE;m->exit_known=m->exit_code=0;m->revision++;m->stop_revision++;ar_debug_list_clear(&m->locals);ar_debug_list_clear(&m->stack);ar_debug_list_clear(&m->trace);ar_debug_list_clear(&m->memory);ar_debug_list_clear(&m->registers);ar_debug_list_clear(&m->register_names);ar_debug_list_clear(&m->threads);for(size_t i=0;i<m->watches.count;i++)ar_debug_row_value(m->watches.rows+i,"Not evaluated");}
 void ar_debug_model_clear(ArDebugModel *m){ar_debug_model_reset(m);ar_debug_list_clear(&m->watches);ar_debug_list_clear(&m->breakpoints);}
 char *ar_debug_quote(const char *s){size_t n=strlen(s);if(n>(SIZE_MAX-3)/4)return NULL;char *o=malloc(4*n+3);if(!o)return NULL;char *d=o;*d++='"';for(const unsigned char *p=(const unsigned char *)s;*p;p++){if(*p=='"'||*p=='\\'){*d++='\\';*d++=(char)*p;}else if(*p<32||*p==127){snprintf(d,5,"\\%03o",*p);d+=4;}else *d++=(char)*p;}*d++='"';*d=0;return o;}
 /* MI strings are decoded as data, not C or shell commands. */
@@ -70,6 +70,12 @@ int ar_debug_model_record(ArDebugModel *m,const char *s){
   replace(&m->reason,field(p+8,e,"reason"));m->line=0;replace(&m->path,copy(""));replace(&m->function,copy(""));
   const char *z=NULL,*f=find(p+8,e,"frame",&z);if(f)frame(m,f,z);
   m->state=m->reason&&!strncmp(m->reason,"exited",6)?ARD_DBG_EXITED:ARD_DBG_PAUSED;
+  m->exit_known=0;m->exit_code=0;
+  if(m->state==ARD_DBG_EXITED&&m->reason){
+   if(!strcmp(m->reason,"exited-normally"))m->exit_known=1;
+   else if(!strcmp(m->reason,"exited-with-error")){m->exit_known=1;m->exit_code=1;}
+   else if(!strcmp(m->reason,"exited")){char *code=field(p+8,e,"exit-code");if(code&&*code){char *end;unsigned long v=strtoul(code,&end,0);if(!*end&&v<=255){m->exit_known=1;m->exit_code=(int)v;}}free(code);}
+  }
   if(m->reason&&!strcmp(m->reason,"signal-received")){char *sig=field(p+8,e,"signal-name");if(sig&&*sig){char b[128];snprintf(b,sizeof b,"signal-received: %.100s",sig);replace(&m->reason,copy(b));}free(sig);}
   ar_debug_row_add(&m->trace,m->function&&*m->function?m->function:"Process",m->reason,m->path,m->line);
   ar_debug_list_clear(&m->memory);ar_debug_list_clear(&m->registers);ar_debug_list_clear(&m->threads);

@@ -4,6 +4,9 @@ The IDE uses one dynamic debugger model and a four-tab source panel for two
 backends: GDB/MI for native C and Free Pascal, and Lua's own debug hooks in the
 separate Lua runner. No debugger engine is loaded into Office or Media.
 GDB is discovered on PATH; Lua debugging uses the built Studio runner.
+The [headless Debug Server](DEBUG-SERVER.md) now reuses this backend and model
+through the account-specific Job Server, including SSH/JSON control and
+private evidence reports.
 
 ## Workflow
 

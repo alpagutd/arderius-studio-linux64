@@ -9,7 +9,7 @@ static int usage(void){
     fputs("Usage: arderius-job [--root ROOT] [--socket FILE] COMMAND\n"
           "  serve ABSOLUTE_STATE [--slots N] [--per-user N] [--wall SEC]\n"
           "    [--cpu SEC] [--mem-mib MiB] [--log-mib MiB]\n"
-          "  submit WORKSPACE c-build|c-test|pascal-build|pascal-test|lua-check|lua-test|office-pdf INPUT\n"
+          "  submit WORKSPACE c-build|c-test|pascal-build|pascal-test|lua-check|lua-test|office-pdf|c-debug|pascal-debug|lua-debug INPUT [INITIAL_LINE for debug]\n"
           "  work [--once] | list [BEFORE_ID] | status ID | cancel ID | ping\n",stderr);return 2;
 }
 static void field(const char *name,const char *value){printf(",\"%s\":",name);job_json(value);}
@@ -18,7 +18,7 @@ static int print(const JobReply *r){
     printf(",\"policy\":{\"slots\":%d,\"per_user\":%d,\"wall_sec\":%d,\"cpu_sec\":%d,\"mem_mib\":%d,\"log_mib\":%d},\"jobs\":[",r->policy.slots,r->policy.per_user,r->policy.wall_sec,r->policy.cpu_sec,r->policy.mem_mib,r->policy.log_mib);
     for(int i=0;i<r->count;i++){
         const Job *j=&r->jobs[i];printf("%s{\"id\":%d,\"uid\":%d",i?",":"",j->id,j->uid);field("kind",job_kind_name(j->kind));field("state",job_state_name(j->state));
-        field("root",j->root);field("workspace",j->workspace);field("input",j->input);field("result_dir",j->result);
+        field("root",j->root);field("workspace",j->workspace);field("input",j->input);field("result_dir",j->result);printf(",\"start_line\":%d",j->start_line);
         printf(",\"cancel_requested\":%s,\"code\":%d,\"wall_ms\":%d,\"cpu_ms\":%d,\"rss_kib\":%d,\"log_truncated\":%s",j->cancel?"true":"false",j->code,j->wall_ms,j->cpu_ms,j->rss_kib,j->truncated?"true":"false");
         field("detail",j->detail);field("submitted",j->submitted);field("started",j->started);field("finished",j->finished);putchar('}');
     }
@@ -57,9 +57,11 @@ int main(int argc,char **argv){
         if(!strcmp(cmd,"work")){
             close(fd);if(n>1||(n==1&&strcmp(argv[i],"--once")))return usage();return job_work(socket,q.root,n==1);
         }
-        if(n!=3||strlen(argv[i])>=sizeof q.workspace||strlen(argv[i+2])>=sizeof q.input){close(fd);return usage();}
+        if((n!=3&&n!=4)||strlen(argv[i])>=sizeof q.workspace||strlen(argv[i+2])>=sizeof q.input){close(fd);return usage();}
         q.op=J_SUBMIT;strcpy(q.workspace,argv[i]);q.kind=job_kind(argv[i+1]);strcpy(q.input,argv[i+2]);
         if(!q.kind||!job_name(q.workspace)||!job_path(q.input)){close(fd);return usage();}
+        if(q.kind>=J_C_DEBUG){q.start_line=1;if(n==4&&!job_number(argv[i+3],1,INT_MAX,&q.start_line)){close(fd);return usage();}}
+        else if(n!=3){close(fd);return usage();}
         int w=job_open_workspace(fd,q.workspace);close(fd);
         int f=w>=0?job_open_input(w,q.input):-1;if(w>=0)close(w);
         if(f<0){fputs("Source must be a regular file inside your workspace, without symlinks\n",stderr);return 2;}close(f);

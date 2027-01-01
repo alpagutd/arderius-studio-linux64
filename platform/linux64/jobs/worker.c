@@ -20,7 +20,7 @@ static void stopping(int sig){(void)sig;stop=1;}
 static int64_t ms(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (int64_t)t.tv_sec*1000+t.tv_nsec/1000000;}
 static int cap(int64_t n){return n>INT_MAX?INT_MAX:n<0?0:(int)n;}
 static int64_t cpu(struct timeval t){return (int64_t)t.tv_sec*1000+t.tv_usec/1000;}
-typedef struct {const char *socket; JobPolicy p; JobRequest r; int ws,log; int64_t start,heartbeat,written; int disk_error;} Work;
+typedef struct {const char *socket; JobPolicy p; JobRequest r; int ws,log; int64_t start,heartbeat,written; int disk_error,debug_job;} Work;
 static void detail(Work *w,const char *s){snprintf(w->r.detail,sizeof w->r.detail,"%s",s);}
 static int heart(Work *w){
     JobRequest q={.version=JVERSION,.op=J_HEART,.id=w->r.id};JobReply r;
@@ -47,7 +47,7 @@ static int command(Work *w,char *const argv[]){
     int p[2];if(pipe2(p,O_CLOEXEC))return 126;
     pid_t parent=getpid(),pid=fork();
     if(pid==0){
-        if(setpgid(0,0)||prctl(PR_SET_PDEATHSIG,SIGKILL)||getppid()!=parent||fchdir(w->ws))_exit(126);
+        if(setpgid(0,0)||prctl(PR_SET_PDEATHSIG,w->debug_job?SIGTERM:SIGKILL)||getppid()!=parent||fchdir(w->ws))_exit(126);
         close(p[0]);if(dup2(p[1],STDOUT_FILENO)<0||dup2(p[1],STDERR_FILENO)<0)_exit(126);close(p[1]);
         int null=open("/dev/null",O_RDONLY);if(null<0||dup2(null,STDIN_FILENO)<0)_exit(126);if(null!=STDIN_FILENO)close(null);
         if(w->p.cpu_sec){struct rlimit l={(rlim_t)w->p.cpu_sec,(rlim_t)w->p.cpu_sec+1};if(setrlimit(RLIMIT_CPU,&l))_exit(126);}
@@ -65,6 +65,14 @@ static int command(Work *w,char *const argv[]){
         siginfo_t info={0};int r=waitid(P_PID,pid,&info,WEXITED|WNOHANG|WNOWAIT);if(!r&&info.si_pid==pid){done=1;break;}if(r<0&&errno!=EINTR){result=126;break;}
         result=check(w);if(result)break;
         struct pollfd f={.fd=p[0],.events=POLLIN};if(poll(&f,1,100)>0&&(f.revents&POLLHUP)&&!(f.revents&POLLIN))usleep(20000);
+    }
+    /* Give the debug service time to close GDB and preserve its evidence. */
+    if(!done&&result&&w->debug_job){kill(pid,SIGTERM);int64_t until=ms()+2000;
+        while(ms()<until){
+            for(int i=0;i<32;i++){ssize_t n=read(p[0],buf,sizeof buf);if(n<=0)break;logging(w,buf,(size_t)n);}
+            siginfo_t info={0};if(!waitid(P_PID,pid,&info,WEXITED|WNOHANG|WNOWAIT)&&info.si_pid==pid){done=1;break;}
+            usleep(20000);
+        }
     }
     /* Best effort group cleanup, including descendants holding stdout open. */
     /* The child is not reaped yet, so its process group ID cannot be reused. */
@@ -110,6 +118,13 @@ static int execute(Work *w,const Job *j,int root,int jobs){
     }else if(j->kind==J_OFFICE_PDF){
         if(!adjacent(helper,"arderius-office-job"))return 126;
         char *args[]={helper,input,pdf,NULL};rc=command(w,args);
+    }
+    else if(j->kind>=J_C_DEBUG&&j->kind<=J_LUA_DEBUG){
+        if(!adjacent(helper,"arderius-debug"))return 126;
+        w->debug_job=1;
+        char *lang=j->kind==J_C_DEBUG?"c":j->kind==J_PAS_DEBUG?"pascal":"lua";
+        char line[32];snprintf(line,sizeof line,"%d",j->start_line);
+        char *args[]={helper,"serve",lang,input,path,line,NULL};rc=command(w,args);
     }
     if(!rc&&(j->kind==J_C_TEST||j->kind==J_PAS_TEST)){char *args[]={program,NULL};rc=command(w,args);}
     if(w->disk_error&&!rc){detail(w,"Job log write failed");rc=126;}
