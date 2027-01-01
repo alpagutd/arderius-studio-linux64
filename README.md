@@ -1,169 +1,155 @@
 # Arderius Studio — Linux64
 
-Compact native productivity and creative software for Linux x86-64, developed
-from the lightweight Arderius Studio architecture. C, X11 and Cairo form the
-current desktop foundation; no Electron, Qt or GTK runtime is required.
+**A compact, native Linux workbench for code, documents and media.**
 
-**Development preview — not a stable release.** Feedback, native testing and
-code contributions are very welcome.
+Arderius brings an IDE, Office tools, and a media/DAW workspace together through
+portable C engines and optional desktop and terminal frontends. It is designed
+for lightweight Linux systems, developers who enjoy native applications, and
+practical local automation — without requiring Electron, Qt or GTK as its UI
+framework.
 
-## What's included
+[![Linux64 port](https://github.com/alpagutd/arderius-studio-linux64/actions/workflows/linux64.yml/badge.svg)](https://github.com/alpagutd/arderius-studio-linux64/actions/workflows/linux64.yml)
+[![Linux64 terminal](https://github.com/alpagutd/arderius-studio-linux64/actions/workflows/tvision.yml/badge.svg)](https://github.com/alpagutd/arderius-studio-linux64/actions/workflows/tvision.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
-- **Office:** word processing, spreadsheets, DTP pages, tables, simple charts,
-  vector/raster objects, document history, find/replace, PDF and text/CSV export. Linux64 Spreadsheet also has a Database palette, SQL result import and bounded Pivot Table summaries.
-- **Media Workspace:** Audio/DAW, MIDI arrangement and Piano Roll, Video Maker
-  and Media Kit share one editor and editable project. Offline WAV/AVI rendering through system FFmpeg on Linux64, basic frame filters, nine dropdown groups, shared audio/MIDI mixer routing, a measured offline processing benchmark, and system SoundFont discovery.
-- **IDE:** editor, Pascal/C/Lua RAD and Wizard/SQL core source and acceptance
-  fixtures. Native Linux64 IDE menu preview connects the existing editor, RAD, project, Wizard and GCC/Free Pascal/Lua workflows. A Database palette and catalog-driven C/SQLite data-app generator are included. Not all planned features are available.
-- **Optional Job Server:** persistent SQLite queue for native C/Pascal/Lua build/test and headless Office PDF export, with Linux account permissions and resource policy. See [Job Server](platform/linux64/JOBS.md).
-- **Media CLI:** inspection, scanning, trimming and basic conversion/render.
-- The shared source modules and Linux adapter are compiled directly, with
-  bounded data structures and platform-specific code kept separate.
+**0.01 Developer Preview · Linux x86-64 · Source build**
 
-The Linux64 UI uses native X11/Cairo and the portable shared core. Live audio
-and MIDI I/O, wider codecs, full rich text and Unicode keyboard/input, advanced
-DTP layers, and a persistent per-clip 2D/Lua effects graph remain development
-targets. The media preview is currently silent and audio is rendered offline.
-See [current Linux platform notes](platform/linux64/README.md) for details.
+This is an early development preview, not a stable release or a replacement
+for established professional suites. Contributions and independent testing are
+very welcome.
 
-## Build
+[Quick start](#quick-start) · [Screenshots](#screenshots) ·
+[Roadmap](docs/ROADMAP.md) · [Contributor guide](CONTRIBUTING.md) ·
+[Good first issues](https://github.com/alpagutd/arderius-studio-linux64/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
 
-On Debian/Ubuntu:
+## Screenshots
+
+Real screenshots of the running Linux64 applications, captured with fictional
+test projects in GitHub Actions.
+
+| Native X11 IDE — compiled C example | Terminal IDE — paused Lua debugger |
+| --- | --- |
+| ![X11 IDE running an inventory example](docs/screenshots/ide-x11.png) | ![Turbo Vision IDE at a Lua breakpoint](docs/screenshots/ide-tui.png) |
+| **DTP — table and chart layout** | **Media — waveform and timeline** |
+| ![Office DTP page with table and chart](docs/screenshots/dtp-x11.png) | ![Media Workspace with an audio test signal](docs/screenshots/media-x11.png) |
+
+[View all six screenshots, including the spreadsheet and word processor](docs/screenshots/README.md).
+
+## What can you do with it?
+
+| Workspace | Current preview |
+| --- | --- |
+| **IDE** | C, Pascal and Lua source editing, compile/run, debugger, RAD and database-backed Wizard; X11 and Turbo Vision terminal frontend. |
+| **Office** | Word processing, spreadsheets, DTP, shared ARP documents, formulas, SQLite/Pivot workflows and PDF export. |
+| **Media** | X11 Audio/MIDI/Video/Media Kit workspace and optional terminal DAW, with shared project, timeline and mixer engines. |
+| **Team development** | Linux account workspaces, SSH terminal launcher, Git collaboration and a persistent SQLite Job Server. |
+| **Automation** | Lua scripting and deterministic Wizard workflows; the applications do not require an LLM. |
+
+The headless Debug Server and model-neutral LLM Bridge are being developed
+in [PR #2](https://github.com/alpagutd/arderius-studio-linux64/pull/2), separate
+from the current default branch. ARM64 remains a portability target, not a
+supported release platform. See the [roadmap](docs/ROADMAP.md) and
+[technical overview](docs/TECHNICAL-OVERVIEW.md) for limitations.
+
+## Quick start
+
+### Desktop (X11)
+
+Debian/Ubuntu:
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential pkg-config libx11-dev libcairo2-dev fonts-dejavu-core curl fp-compiler python3 ffmpeg
+sudo apt-get install build-essential git curl pkg-config python3 libx11-dev libcairo2-dev fonts-dejavu-core
+git clone https://github.com/alpagutd/arderius-studio-linux64.git
+cd arderius-studio-linux64
 bash platform/linux64/build.sh
 ```
 
-On Arch/Velox:
+Arch/Velox:
 
 ```sh
-sudo pacman -S --needed gcc make pkgconf libx11 cairo ttf-dejavu lua fpc python ffmpeg
+sudo pacman -S --needed gcc make git curl pkgconf libx11 cairo ttf-dejavu python
+git clone https://github.com/alpagutd/arderius-studio-linux64.git
+cd arderius-studio-linux64
 bash platform/linux64/build.sh
 ```
 
-Optional Office services (Arch/Velox):
-```sh
-sudo pacman -S --needed gdk-pixbuf2 enchant hunspell-en_us pango
-```
-Debian/Ubuntu: `libgdk-pixbuf-2.0-0 libenchant-2-2 hunspell-en-us libpangocairo-1.0-0`.
-For advanced matrix formulas install optional `lapack` (Arch/Velox) or
-`liblapack3` (Debian/Ubuntu). Daily spreadsheet calculations, statistics,
-small matrices and standard distributions remain in the portable formula
-engine and system libm; only larger matrix operations load LAPACK/BLAS.
-
-With these distribution libraries, DTP imports PNG/JPEG in addition to BMP,
-and Word Processor > Tools checks spelling and applies a selected suggestion
-with undo. The optional shared Pango/Cairo typography service supplies proportional
-Word/DTP rich text with mixed font families and sizes, measured caret/selection,
-paragraph alignment/indent/spacing, linked story flow, spreadsheet cell rendering
-and Unicode vector PDF. Word and DTP story editing share the same formatting
-model and undo history. Font > Find Font searches installed font families, and Import Font File / Folder
-adds user font libraries without root. ARDPG07 preserves custom font names;
-ARDPG06 and earlier document versions remain readable. Missing optional packages leave
-basic rendering and editing available. See the platform notes for limitations.
-
-Run `build/linux64/arderius-office` or `build/linux64/arderius-media`
-from a suitable working directory. CLI: `build/linux64/ardmedia`.
-Native IDE preview: `build/linux64/arderius-ide`. The remaining menu items are deliberately disabled until implemented; Pascal GUI code generation still needs a Linux adapter.
-
-## Test
+Run the application of your choice from the repository:
 
 ```sh
-bash platform/linux64/build.sh --test
-xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/build.sh --smoke
-xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/acceptance/run.sh
+build/linux64/arderius-ide
+build/linux64/arderius-office
+build/linux64/arderius-media
 ```
 
-See the [CI workflow](.github/workflows/linux64.yml) for all test tool
-dependencies, including Xvfb, FFmpeg, Free Pascal, Lua, SQLite, eSpeak NG
-and Poppler. CI results are the validation gate for this public snapshot.
+For compiler/debugger, Office typography, math and media features, install the
+relevant optional system packages in the
+[technical overview](docs/TECHNICAL-OVERVIEW.md). The build prefers a compatible
+installed Lua SDK or builds a verified upstream Lua 5.5 runtime.
+
+### Terminal (no X11 display required)
+
+On Debian/Ubuntu, install the optional native SDK:
+
+```sh
+sudo apt-get install build-essential cmake git curl pkg-config python3 libncurses-dev libdrm-dev
+bash platform/linux64/tvision-build.sh
+bash platform/linux64/tvision-office-build.sh
+bash platform/linux64/tvision-daw-build.sh
+```
+
+```sh
+build/linux64/arderius-ide-tui
+build/linux64/arderius-office-tui --sheet
+build/linux64/arderius-daw-tui
+```
+
+The terminal build fetches a pinned upstream Turbo Vision revision.
+See the [terminal guide](platform/linux64/TVISION.md) for requirements,
+shortcuts and console preview restrictions. For private SSH projects, see
+[Team Project](platform/linux64/TEAM.md) and [Job Server](platform/linux64/JOBS.md).
 
 ## Contributors wanted
 
-We would welcome practical help from C, X11/Cairo, Linux desktop, audio/MIDI,
-DTP and compiler developers, as well as users who can reproduce bugs and
-test real workflows. High-impact opportunities:
+We are looking for C, Pascal, Lua, terminal UI, Linux desktop, document,
+database and audio/MIDI developers — including people new to open source.
 
-- Native Linux IDE (clipboard, compiler processes, SQL and GUI adapter).
-- Professional word processing/spreadsheet/DTP features with a compact core.
-- ALSA device/timing, MIDI and audio export interoperability.
-- Demand-driven video frame server, 2D effects and optional Lua scripting.
-- Tests on different distributions, window managers, HiDPI and accessibility.
+- Choose a [good first issue](https://github.com/alpagutd/arderius-studio-linux64/issues?q=is%3Aopen+label%3A%22good+first+issue%22).
+- Test a real workflow on your Linux distribution or window manager.
+- Send a focused patch, reproducible bug report, test fixture or improvement to
+  the documentation.
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md), open an issue with a small
-reproduction or proposal, or send a focused pull request. Contributions
-should be portable, testable, economical and preserve copyright notices.
-No runtime LLM is required.
+Start with [CONTRIBUTING.md](CONTRIBUTING.md). Stay within the scope of a
+small, testable change. To run local regression tests:
+
+```sh
+bash platform/linux64/build.sh --test
+bash platform/linux64/team-build.sh --test
+bash platform/linux64/tvision-build.sh --test
+```
+
+The [CI workflows](.github/workflows) exercise actual X11 and terminal
+applications, compiler/debugger integration and real document/media fixtures.
+See the [roadmap](docs/ROADMAP.md) for work in progress and future directions.
+
+## Technical documentation
+
+- [Linux64 platform and dependencies](platform/linux64/README.md)
+- [Terminal frontend](platform/linux64/TVISION.md)
+- [Lua and Studio macros](platform/linux64/LUA.md)
+- [IDE debugger](platform/linux64/DEBUGGER.md)
+- [SQLite and Office data](platform/linux64/DATABASE.md)
+- [SSH team projects](platform/linux64/TEAM.md) · [Job Server](platform/linux64/JOBS.md)
+- [Detailed technical overview](docs/TECHNICAL-OVERVIEW.md)
 
 ## License and transparency
 
-Original Arderius source in this repository is distributed under
-[Apache License 2.0](LICENSE), copyright 2026 Alpagut Develioglu.
-See [NOTICE](NOTICE), [licensing scope](LICENSE-SCOPE.md) and
-[third-party components](THIRD_PARTY_LICENSES.md). Independent dependencies
-retain their own terms. No bundled external toolchains, user data, private
-development history or separately licensed KolibriOS distribution.
+Original source is [Apache-2.0](LICENSE), copyright 2026 Alpagut Develioglu.
+See [NOTICE](NOTICE), [license scope](LICENSE-SCOPE.md) and
+[third-party licenses](THIRD_PARTY_LICENSES.md). Upstream dependencies retain
+their own licenses. No proprietary user files or third-party music are included.
 
-Development has received substantial LLM assistance, including ChatGPT,
-for architecture, code, debugging, tests and documentation. The maintainer
-directs design and release decisions. Generated code is reviewed and tested;
-the applications and rule-based Wizard are designed to run locally without
-an external LLM.
-
-### Shared Database palette (Linux64 source preview)
-
-The Database toolbar button opens a right-hand palette in the IDE and
-Spreadsheet. Use a separate SQLite user database, not the IDE project or
-Wizard catalog. Create/open databases, inspect tables/fields, edit and
-explicitly execute a single SQL statement; query previews are bounded.
-Spreadsheet can import complete results into an empty cell range in a
-single Undo operation, or build a grouped/cross-tab Pivot Table from a
-table, row/column/value fields, optional filter, and SUM/COUNT/AVG/MIN/MAX.
-The first version imports a snapshot, not a saved auto-refresh connection.
-
-The IDE Wizard's Data toggle combines a database schema, category, palette,
-layout, two/all fields and CRUD/Add/Browse operation modes. Eleven catalog
-categories contain typed profiles. It generates a real editable C source
-application using a shared parameterized SQLite model and GUI runtime.
-The generated application can add, update, find, list and confirm deletion
-according to its selected mode. Native C is the initial data-bound GUI
-backend; Pascal/Lua retain their existing compile/run and normal Wizard
-features. See [Database details](platform/linux64/DATABASE.md).
-
-
-### Lua 5.5 and Studio automation
-
-Linux64 prefers the installed Lua 5.5 SDK; if unavailable, the build downloads
-the verified upstream Lua 5.5.1 release and builds one shared local runtime.
-For older distributions explicitly set `ARDERIUS_LUA_SERIES=5.4` and install
-the Lua 5.4 development package. `build/linux64/arderius-lua --version` shows
-the actual selected runtime. Office and Media expose native Lua macro actions.
-See [Studio Lua guide](platform/linux64/LUA.md) for APIs, examples and limits.
-
-### Optional terminal IDE (Magiblot Turbo Vision)
-
-`bash platform/linux64/tvision-build.sh --test` builds the initial terminal
-debugger workbench as `build/linux64/arderius-ide-tui`. The existing X11
-suite remains the default. See [terminal build and controls](platform/linux64/TVISION.md).
-
-The optional [SSH multi-user and Git Team Project launcher](platform/linux64/TEAM.md) uses ordinary
-Linux accounts, private Git clones, branches, explicit stage/commit/sync/merge and
-read-only Git views in X11 and Tvision, without a custom authentication daemon.
-
-
-Terminal Office includes Word Processor, Spreadsheet and an initial DTP wireframe designer using the same ARP
-documents, calculation engine, SQLite/Pivot and PDF pipeline as X11: `bash platform/linux64/tvision-office-build.sh --test` builds
-`build/linux64/arderius-office-tui`. Pango/Cairo runtime packages enable rich PDF.
-
-Launch the Spreadsheet directly with `build/linux64/arderius-office-tui --sheet`.
-
-The optional terminal Office print preview uses F9 on a physical active Linux
-TTY, with Poppler and a separate libdrm/KMS presenter; Ctrl+F9 exports PDF.
-No desktop server is required. Install `libdrm-dev poppler-utils` on Debian/Ubuntu
-(`libdrm poppler` on Arch) to build and use the optional presenter.
-See [console requirements and limitations](platform/linux64/TVISION.md#phase-5-direct-linux-console-print-preview).
-Physical GPU/console acceptance testing is still pending.
-
-Start DTP with `build/linux64/arderius-office-tui --dtp`; the same ARP document opens in both frontends. See the Tvision guide for editing controls and limits.
+Development has received substantial LLM assistance, including ChatGPT, for
+architecture, implementation, debugging, documentation and tests. The
+maintainer directs design and release decisions. The applications and
+rule-based Wizard run locally without an external LLM.
