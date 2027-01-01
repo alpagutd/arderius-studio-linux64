@@ -87,7 +87,7 @@ int editor_selection_delete(EditorBuffer *e)
     return 1;
 }
 
-static int editor_reserve(EditorBuffer *e,size_t need)
+int editor_reserve(EditorBuffer *e,size_t need)
 {
     if(!e||!need||need>EDITOR_CAPACITY)return 0;
     if(need<=e->capacity)return 1;

@@ -35,10 +35,11 @@ enum : ushort {
     cBuild,cRun,cStop,cDebug,cBreak,cCondition,cStep,cNext,cFinish,cInterrupt,
     cWatch,cClearWatch,cLocals,cWatches,cStack,cBreaks,cTrace,cMemory,cRegs,cThreads,
     cOutput,cMemoryRead,cReport,cMeasure,cChecks,cValgrind,cCoverage,cProfile,cSuite,
-    cLuaTrace,cHelp,cQuit
+    cLuaTrace,cHelp,cProjectPane,cProjectNew,cProjectOpen,cProjectSave,cProjectSaveAs,
+    cProjectAdd,cProjectAddCurrent,cProjectOpenSelected,cProjectMain,cProjectRemove,cProjectClose,cQuit
 };
 const char *const langs[]={"Pascal","C","Lua"};
-const char *const panes[]={"Locals","Watch","Stack","Breakpoints","Trace","Memory","Registers","Threads","Output"};
+const char *const panes[]={"Locals","Watch","Stack","Breakpoints","Trace","Memory","Registers","Threads","Output","Project Explorer"};
 const TColorAttr normal=0x17,selected=0x70,heading=0x1F,marked=0x3F,active=0x4F;
 static std::string clean(const char *p,size_t n)
 {
@@ -118,6 +119,7 @@ public:
         ensure();
         std::string title="Arderius IDE | "+std::string(langs[s.language])+" | "+(s.path[0]?safe(s.path):"Untitled");
         if(s.dirty)title+=" *";
+        if(s.project_active)title+=" | Project"+std::string(s.project_dirty?"*":"");
         line(0,title,heading);
         const auto *m=ard_ide_debug_model();
         size_t offset=editor_line_start(&s.editor,top),current=row();
@@ -152,7 +154,22 @@ public:
         std::string state=m->state==ARD_DBG_PAUSED?"Paused":ard_ide_running()?"Running":"Idle";
         line(sourceHeight()+1,std::string(panelFocus?"[":" ")+panes[pane]+(panelFocus?"] ":"  ")+state+"  "+safe(m->reason)+"  (F6 next pane, Ctrl-Tab focus)",heading);
         const int rows=panelHeight();
-        if(const auto *l=list()){
+        if(pane==9){
+            if(s.project_selected!=SIZE_MAX){
+                if(s.project_selected<first)first=s.project_selected;
+                if(s.project_selected>=first+static_cast<size_t>(std::max(1,rows)))first=s.project_selected-static_cast<size_t>(std::max(1,rows))+1;
+            }
+            for(int i=0;i<rows;i++){
+                size_t at=first+static_cast<size_t>(i);std::string str;
+                if(!s.project_active&&i==0)str="Project > New Project or Open Project";
+                else if(s.project_active&&!s.files.count&&i==0)str="No source registered. Project > Add File.";
+                else if(at<s.files.count){
+                    const auto &f=s.files.items[at];str=f.main?"[MAIN] ":"       ";
+                    str+=!strcmp(f.path,s.path)?"> ":"  ";str+=safe(f.path);
+                }
+                line(sourceHeight()+2+i,str,at==s.project_selected?selected:normal);
+            }
+        }else if(const auto *l=list()){
             for(int i=0;i<rows;i++){
                 size_t at=first+static_cast<size_t>(i);std::string str;
                 if(at<l->count){const auto &r=l->rows[at];str=safe(r.name);
@@ -171,7 +188,24 @@ public:
         cursorUpdate();
     }
     void gotoLine(size_t ln){s.editor.cursor=editor_line_start(&s.editor,ln);editor_selection_clear(&s.editor);s.editor.preferred_column_valid=0;panelFocus=false;}
+    void sendCommand(ushort c){
+        TEvent event{};event.what=evCommand;event.message.command=c;putEvent(event);
+    }
     bool panelKey(ushort key){
+        if(pane==9){
+            size_t count=s.files.count;
+            if(!count)return key==kbUp||key==kbDown||key==kbEnter||key==kbHome||key==kbEnd||key==kbPgUp||key==kbPgDn;
+            size_t i=s.project_selected<count?s.project_selected:0,step=static_cast<size_t>(std::max(1,panelHeight()));
+            switch(key){
+            case kbUp:if(i)--i;break;case kbDown:if(i+1<count)++i;break;
+            case kbPgUp:i=i>step?i-step:0;break;case kbPgDn:i=std::min(i+step,count-1);break;
+            case kbHome:i=0;break;case kbEnd:i=count-1;break;
+            case kbEnter:sendCommand(cProjectOpenSelected);return true;
+            case kbDel:sendCommand(cProjectRemove);return true;
+            default:return false;
+            }
+            s.project_selected=i;return true;
+        }
         size_t count=list()?list()->count:ard_ide_log_page(0,0,nullptr,0),step=static_cast<size_t>(std::max(1,panelHeight()));
         switch(key){case kbUp:if(first)--first;break;case kbDown:if(first+1<count)++first;break;
         case kbPgUp:first=first>step?first-step:0;break;
@@ -187,15 +221,17 @@ public:
                 size_t a=s.editor.cursor,end=a;while(end<s.editor.length&&s.editor.data[end]!='\n')++end;
                 auto str=clean(s.editor.data+a,end-a);
                 s.editor.cursor=a+TText::scroll(tv(str),static_cast<int>(left)+std::max(0,p.x-8),False);
-                if(p.x<7&&s.path[0]&&!s.dirty)ard_ide_breakpoint_toggle(s.path,row()+1);
+                if(p.x<7&&s.path[0]&&!s.dirty)ar_tui_breakpoint(&s,row()+1);
             }else if(p.y>sourceHeight()+1){panelFocus=true;
+                if(pane==9){size_t i=first+p.y-sourceHeight()-2;
+                    if(i<s.files.count){s.project_selected=i;if(e.mouse.eventFlags&meDoubleClick)sendCommand(cProjectOpenSelected);}}
                 if(pane==2){size_t i=first+p.y-sourceHeight()-2;const auto *l=list();
                     if(l&&i<l->count)ard_ide_debug_select_frame(i);}}
             notice.clear();drawView();clearEvent(e);return;
         }
         if(e.what!=evKeyDown){TView::handleEvent(e);return;}
         auto &b=s.editor;ushort key=e.keyDown.keyCode;
-        if(key==kbF6){setPane((pane+1)%9);clearEvent(e);return;}
+        if(key==kbF6){setPane((pane+1)%10);clearEvent(e);return;}
         if(key==kbCtrlTab){panelFocus=!panelFocus;drawView();clearEvent(e);return;}
         if(panelFocus&&key==kbTab){panelFocus=false;drawView();clearEvent(e);return;}
         if(panelFocus&&panelKey(key)){drawView();clearEvent(e);return;}
@@ -258,9 +294,35 @@ class IdeApp : public TApplication {
         auto r=messageBox("Save modified source?",mfConfirmation|mfYesNoCancel);
         return r==cmNo||(r==cmYes&&save(false));
     }
+    bool projectSave(bool as){
+        if(!s.project_active||ard_ide_running()){
+            messageBox("Open a project and stop the program before saving.",mfWarning|mfOKButton);return false;
+        }
+        char path[sizeof s.project_path]={};
+        if(s.project_path[0])std::strcpy(path,s.project_path);
+        if(as||!path[0]){
+            if(!path[0])std::strcpy(path,"project.db");
+            if(!ask("Save project","SQLite project path",path,sizeof path))return false;
+        }
+        if(!ar_tui_project_save(&s,path)){messageBox("Project not saved. Check SQLite, path or protected destination.",mfError|mfOKButton);return false;}
+        work->notice="SQLite project saved";return true;
+    }
+    bool projectSwitchOk(){
+        if(!switchOk())return false;
+        if(!s.project_dirty)return true;
+        ushort r=messageBox("Save modified project and debugger settings?",mfConfirmation|mfYesNoCancel);
+        return r==cmNo||(r==cmYes&&projectSave(false));
+    }
     bool ready(){return !ard_ide_running()&&((!s.dirty&&s.path[0])||save(false));}
+    bool buildReady(){
+        if(ard_ide_running())return false;
+        if(!s.project_active)return ready();
+        if(s.dirty&&!save(false))return false;
+        if(!art_files_main(&s.files)){messageBox("Select an executable project file as Main first.",mfWarning|mfOKButton);return false;}
+        return true;
+    }
     void start(int mode,const char *suite=nullptr){
-        if(!ready())return;
+        if(!buildReady())return;
         work->notice.clear();
         if(!ar_tui_start(&s,mode,suite))work->notice="Cannot start. Check source extension and tools. "+safe(ard_ide_build_message());
         else work->setPane(mode==AR_TUI_DEBUG?0:8);
@@ -278,12 +340,15 @@ class IdeApp : public TApplication {
         case cBuild:start(AR_TUI_BUILD);break;case cRun:start(AR_TUI_RUN);break;
         case cStop:ard_ide_stop();break;
         case cDebug:if(ard_ide_debugging())ard_ide_debug_command(ARD_DEBUG_CONTINUE);else start(AR_TUI_DEBUG);break;
-        case cBreak:if(ready())ard_ide_breakpoint_toggle(s.path,work->row()+1);break;
-        case cCondition:if(ready()&&s.language!=2&&ask("Conditional breakpoint","Expression (empty clears)",buf,sizeof buf))ard_ide_breakpoint_condition(s.path,work->row()+1,buf);break;
+        case cBreak:if(ready())ar_tui_breakpoint(&s,work->row()+1);break;
+        case cCondition:
+            if(s.language==2)messageBox("Conditional breakpoints are native GDB only.",mfInformation|mfOKButton);
+            else if(ready()&&ask("Conditional breakpoint","Expression (empty clears)",buf,sizeof buf))ar_tui_condition(&s,work->row()+1,buf);
+            break;
         case cStep:ard_ide_debug_command(ARD_DEBUG_STEP);break;case cNext:ard_ide_debug_command(ARD_DEBUG_NEXT);break;
         case cFinish:ard_ide_debug_command(ARD_DEBUG_FINISH);break;case cInterrupt:ard_ide_debug_command(ARD_DEBUG_INTERRUPT);break;
-        case cWatch:if(ask("Watch","Expression",buf,sizeof buf)&&*buf){ard_ide_watch_add(buf);work->setPane(1);}break;
-        case cClearWatch:ard_ide_watch_clear();work->setPane(1);break;
+        case cWatch:if(ask("Watch","Expression",buf,sizeof buf)&&*buf){ar_tui_watch(&s,buf);work->setPane(1);}break;
+        case cClearWatch:ar_tui_watch_clear(&s);work->setPane(1);break;
         case cRegs:ard_ide_debug_inspect(ARD_INSPECT_REGISTERS);work->setPane(6);break;
         case cThreads:ard_ide_debug_inspect(ARD_INSPECT_THREADS);work->setPane(7);break;
         case cLocals:case cWatches:case cStack:case cBreaks:case cTrace:case cMemory:work->setPane(c-cLocals);break;
@@ -295,7 +360,44 @@ class IdeApp : public TApplication {
         case cValgrind:start(ARD_VERIFY_VALGRIND);break;case cCoverage:start(ARD_VERIFY_COVERAGE);break;
         case cProfile:start(ARD_VERIFY_PROFILE);break;case cLuaTrace:start(ARD_VERIFY_TRACE);break;
         case cSuite:if(ask("Regression suite","Existing TSV manifest",buf,sizeof buf))start(ARD_VERIFY_TEST,buf);break;
-        case cHelp:messageBox("F2 Save, F3 Open, F5 Breakpoint, F7 Step, F8 Next, F9 Debug/Continue.\nF6 cycles panels; Ctrl-Tab changes focus. Click source gutter to toggle breakpoint.\nUses shared editor, file I/O, GDB and Lua runtime.",mfInformation|mfOKButton);break;
+        case cProjectPane:work->setPane(9);break;
+        case cProjectNew:
+            if(projectSwitchOk()&&ar_tui_project_new(&s,s.language,1)){work->reset();work->setPane(9);work->notice="New project";}
+            break;
+        case cProjectOpen:
+            if(projectSwitchOk()&&ask("Open project","Existing SQLite project",buf,sizeof buf)){
+                if(ar_tui_project_open(&s,buf,1)){work->reset();work->setPane(9);work->notice=s.path[0]?"SQLite project opened":"Project opened; no readable main source";}
+                else messageBox("Invalid project or debugger settings.",mfError|mfOKButton);
+            }break;
+        case cProjectSave:projectSave(false);break;
+        case cProjectSaveAs:projectSave(true);break;
+        case cProjectAdd:
+            if(s.project_active&&ask("Register source","Existing Pascal, C or Lua file",buf,sizeof buf)){
+                if(ar_tui_project_add(&s,buf)){work->setPane(9);work->notice="Source registered (not copied)";}
+                else messageBox("Cannot register this source file.",mfError|mfOKButton);
+            }else if(!s.project_active)messageBox("Create or open a project first.",mfInformation|mfOKButton);
+            break;
+        case cProjectAddCurrent:
+            if(s.project_active&&ready()&&ar_tui_project_add(&s,s.path)){work->setPane(9);work->notice="Current source registered";}
+            else work->notice="Create a project and save the current source first";
+            break;
+        case cProjectOpenSelected:
+            if(s.project_selected<s.files.count&&switchOk()){
+                if(ar_tui_project_select(&s,s.project_selected,1)){work->reset();work->pane=9;work->notice="Project source opened";}
+                else messageBox("Selected source is unavailable.",mfError|mfOKButton);
+            }break;
+        case cProjectMain:
+            if(ar_tui_project_main(&s,s.project_selected)){work->setPane(9);work->notice="Main source selected";}
+            else messageBox("Select an executable source while stopped.",mfWarning|mfOKButton);
+            break;
+        case cProjectRemove:
+            if(s.project_selected<s.files.count&&!ard_ide_running()&&messageBox("Remove reference only? The source file stays on disk.",mfConfirmation|mfYesNoCancel)==cmYes){
+                ar_tui_project_remove(&s,s.project_selected);work->setPane(9);work->notice="Project reference removed";
+            }break;
+        case cProjectClose:
+            if(s.project_active&&projectSwitchOk()&&ar_tui_project_close(&s,1)){work->reset();work->pane=0;work->notice="Project closed";}
+            break;
+        case cHelp:messageBox("F2 Save, F3 Open, F5 Breakpoint, F7 Step, F8 Next, F9 Debug/Continue.\nF4 Project Explorer, F6 cycles panels; Ctrl-Tab changes focus. Click source gutter to toggle breakpoint.\nUses shared editor, file I/O, GDB and Lua runtime.",mfInformation|mfOKButton);break;
         }
         if(c!=cSave&&c!=cSaveAs&&c!=cReport&&c!=cBuild&&c!=cRun&&c!=cDebug&&c<cMeasure)work->notice.clear();
         work->drawView();
@@ -303,6 +405,7 @@ class IdeApp : public TApplication {
 public:
     IdeApp(ArTuiSession &session):TProgInit(&initStatusLine,&initMenuBar,&initDeskTop),s(session){
         work=new Workspace(deskTop->getExtent(),s);deskTop->insert(work);work->select();
+        if(s.project_active)work->setPane(9);
     }
     static TMenuBar *initMenuBar(TRect r){
         r.b.y=r.a.y+1;
@@ -311,6 +414,13 @@ public:
               *new TMenuItem("New Pascal",cNewPas,kbNoKey)+*new TMenuItem("New C",cNewC,kbNoKey)+*new TMenuItem("New Lua",cNewLua,kbNoKey)+newLine()+
               *new TMenuItem("~O~pen...",cOpen,kbF3,hcNoContext,"F3")+*new TMenuItem("~S~ave",cSave,kbF2,hcNoContext,"F2")+*new TMenuItem("Save As...",cSaveAs,kbShiftF2)+newLine()+*new TMenuItem("E~x~it",cQuit,kbAltX)+
             *new TSubMenu("~E~dit",kbAltE)+*new TMenuItem("Undo",cUndo,kbCtrlZ)+*new TMenuItem("Redo",cRedo,kbCtrlY)+*new TMenuItem("Select All",cSelect,kbCtrlA)+
+            *new TSubMenu("~P~roject",kbAltP)+
+              *new TMenuItem("Project Explorer",cProjectPane,kbF4,hcNoContext,"F4")+
+              *new TMenuItem("New Project",cProjectNew,kbNoKey)+*new TMenuItem("Open Project...",cProjectOpen,kbNoKey)+
+              *new TMenuItem("Save Project",cProjectSave,kbCtrlF4)+*new TMenuItem("Save Project As...",cProjectSaveAs,kbNoKey)+newLine()+
+              *new TMenuItem("Add File...",cProjectAdd,kbNoKey)+*new TMenuItem("Add Current Source",cProjectAddCurrent,kbNoKey)+
+              *new TMenuItem("Open Selected",cProjectOpenSelected,kbNoKey)+*new TMenuItem("Set Main File",cProjectMain,kbNoKey)+
+              *new TMenuItem("Remove Selected",cProjectRemove,kbNoKey)+newLine()+*new TMenuItem("Close Project",cProjectClose,kbNoKey)+
             *new TSubMenu("~B~uild",kbAltB)+*new TMenuItem("Compile / Check",cBuild,kbCtrlF9)+*new TMenuItem("Run",cRun,kbCtrlR)+*new TMenuItem("Stop",cStop,kbCtrlF2)+
             *new TSubMenu("~D~ebug",kbAltD)+*new TMenuItem("Debug / Continue",cDebug,kbF9)+*new TMenuItem("Toggle Breakpoint",cBreak,kbF5)+*new TMenuItem("Conditional Breakpoint...",cCondition,kbNoKey)+
               *new TMenuItem("Step Into",cStep,kbF7)+*new TMenuItem("Step Over",cNext,kbF8)+*new TMenuItem("Step Out",cFinish,kbShiftF8)+*new TMenuItem("Interrupt",cInterrupt,kbNoKey)+
@@ -323,7 +433,7 @@ public:
         r.a.y=r.b.y-1;
         return new TStatusLine(r,*new TStatusDef(0,0xFFFF)+
             *new TStatusItem("~F2~ Save",kbF2,cSave)+*new TStatusItem("~F3~ Open",kbF3,cOpen)+
-            *new TStatusItem("~F5~ Break",kbF5,cBreak)+*new TStatusItem("~F9~ Debug",kbF9,cDebug)+
+            *new TStatusItem("~F4~ Project",kbF4,cProjectPane)+*new TStatusItem("~F5~ Break",kbF5,cBreak)+*new TStatusItem("~F9~ Debug",kbF9,cDebug)+
             *new TStatusItem("~Alt-X~ Exit",kbAltX,cQuit)+*new TStatusItem(nullptr,kbF10,cmMenu));
     }
     void idle() override{
@@ -332,7 +442,7 @@ public:
     }
     void handleEvent(TEvent &e) override{
         if(e.what==evCommand&&(e.message.command==cQuit||e.message.command==cmQuit)){
-            if(switchOk()){e.message.command=cmQuit;TApplication::handleEvent(e);}else clearEvent(e);
+            if(projectSwitchOk()){e.message.command=cmQuit;TApplication::handleEvent(e);}else clearEvent(e);
             return;
         }
         TApplication::handleEvent(e);
@@ -343,13 +453,13 @@ public:
 int main(int argc,char **argv)
 {
     if(argc>2 || (argc==2&&!strcmp(argv[1],"--help"))){
-        std::printf("Usage: %s [source.pas|source.c|source.lua]\n",argv[0]);return argc>2?2:0;
+        std::printf("Usage: %s [source.pas|source.c|source.lua|project.db]\n",argv[0]);return argc>2?2:0;
     }
     if(!isatty(STDIN_FILENO)||!isatty(STDOUT_FILENO)){std::fprintf(stderr,"A terminal is required.\n");return 2;}
     if(!ard_ide_host_init(argv[0]))return 1;
     ArTuiSession s;
     if(!ar_tui_init(&s)){ard_ide_shutdown();return 1;}
-    if(argc==2&&!ar_tui_open(&s,argv[1],0)){
+    if(argc==2&&!(art_file_language(argv[1])>=0?ar_tui_open(&s,argv[1],0):ar_tui_project_open(&s,argv[1],0))){
         std::fprintf(stderr,"Cannot open source: %s\n",argv[1]);ar_tui_free(&s);ard_ide_shutdown();return 1;
     }
     {IdeApp app(s);app.run();}

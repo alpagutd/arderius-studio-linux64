@@ -19,6 +19,8 @@ typedef struct {
 /* Initialize with {0}; failed load preserves previous data. */
 int editor_init(EditorBuffer *, const char *);
 void editor_free(EditorBuffer *);
+/* Prepare capacity without changing contents, cursor or history. */
+int editor_reserve(EditorBuffer *,size_t);
 int editor_validate(const EditorBuffer *);
 int editor_insert(EditorBuffer *, char);
 int editor_insert_text(EditorBuffer *, const char *);

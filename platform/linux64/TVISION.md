@@ -9,6 +9,8 @@ executable instead of pulling C++ or ncurses into the existing binaries.
 # Arch-family: base-devel cmake git curl ncurses
 bash platform/linux64/tvision-build.sh --test
 build/linux64/arderius-ide-tui path/to/main.lua
+# Or open the same SQLite project as the X11 IDE:
+build/linux64/arderius-ide-tui path/to/project.db
 ```
    
 The Tvision build alone creates the existing Lua/verification helpers and
@@ -29,15 +31,31 @@ Use `--test-core` for editor/host integration tests without Tvision SDK.
   step/next/finish, watches, stack, trace, native memory/register/thread views.
 - Shared runtime checks, coverage, profiles, benchmark, TSV regression runner,
   local exportable debug report. Availability follows installed toolchains.
-- F2 Save, F3 Open, F5 breakpoint, F6 cycle panel, F7 Step Into, F8 Step Over,
+- F2 Save, F3 Open, F4 Project Explorer, F5 breakpoint, F6 cycle panel, F7 Step Into, F8 Step Over,
   F9 Debug/Continue, F10 menu, Ctrl-Tab source/panel, Alt-X exit.
 - Source and diagnostics remain local. No AI or network service in the IDE.
    
-## Boundaries of phase 1
-This is a single-source terminal debugger workbench, not full X11 feature
-parity. Project tree and project database UI, RAD design, syntax palette,
-clipboard, advanced editor assistance, Office, DAW and Video terminal workspaces
-remain separate future phases. The terminal displays UTF-8 with Tvision and
+## Phase 2: Project Explorer and SQLite projects
+- Project menu: new/open/save/save as/close, register source, select main, remove reference.
+- F4 opens the Project Explorer pane; use arrows and Enter, or double-click a row.
+  Ctrl-F4 saves the project; F2 still saves only source. The project database stores
+  source references, so no source contents are copied or deleted by project actions.
+- Mixed Pascal, C and Lua files; Build, Run, Debug and Verify target the chosen main
+  while a different file can remain open in the editor.
+- On a breakpoint stop the debugger navigates into another registered source when
+  needed (read-only until the process ends). Watches and breakpoints persist.
+- Source and project unsaved guards are separate. Loaded X11 RAD forms and events
+  are retained unchanged in the same SQLite schema and save transaction.
+- Relative source references prefer the project directory, then the legacy working
+  directory when present. Saved references are resolved to absolute paths to keep
+  their meaning on Save As. Missing files remain registered.
+- One editable source buffer; switching source prompts for unsaved text and resets
+  that buffer's undo history.
+
+## Boundaries
+This is a terminal debugger and source-project workbench, not full X11 feature
+parity. Visual RAD editing, syntax palette, clipboard, advanced editor assistance,
+Office, DAW and Video terminal workspaces remain separate future phases. The terminal displays UTF-8 with Tvision and
 keeps cursor movement/deletion on code-point boundaries; full grapheme-aware
 editing, tab alignment and clipboard support are not yet implemented.
 The existing language-specific debugger limits still apply.
