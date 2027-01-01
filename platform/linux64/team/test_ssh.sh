@@ -13,7 +13,9 @@ A="ardci${RANDOM}a";B="ardci${RANDOM}b"
 G="ardci${RANDOM}g"
 made_a=0;made_b=0;made_g=0
 cleanup(){
-    if [[ -f "$W/job-socket/pid" ]] ;then sudo kill "$(sudo cat "$W/job-socket/pid")" 2>/dev/null || true;fi
+    if [[ $made_a == 1 ]] && sudo -u "$A" test -f "$W/job-socket/pid";then
+        sudo kill "$(sudo -u "$A" cat "$W/job-socket/pid")" 2>/dev/null || true
+    fi
     if [[ -r "$W/sshd.pid" ]] ;then sudo kill "$(cat "$W/sshd.pid")" 2>/dev/null || true;fi
     if [[ $made_a == 1 ]];then sudo userdel -r "$A" >/dev/null 2>&1 || true;fi
     if [[ $made_b == 1 ]];then sudo userdel -r "$B" >/dev/null 2>&1 || true;fi
@@ -117,8 +119,10 @@ if [[ $# -ge 2 ]];then
     sudo install -d -o "$A" -g "$G" -m700 "$W/job-state"
     socket="$W/job-socket/queue.sock"
     sudo -u "$A" sh -c 'echo $$ > "$1/job-socket/pid"; exec "$1/arderius-job" --socket "$2" serve "$1/job-state" --slots 1 --wall 15' sh "$W" "$socket" > "$W/queue.log" 2>&1 &
-    for i in {1..100};do [[ -S "$socket" ]] && break;sleep .1;done
-    [[ -S "$socket" ]] || { cat "$W/queue.log";exit 1; }
+    # The CI runner is intentionally outside the socket group (directory 2750).
+    # Probe as the broker account; do not relax group permissions.
+    for i in {1..100};do sudo -u "$A" test -S "$socket" && break;sleep .1;done
+    sudo -u "$A" test -S "$socket" || { cat "$W/queue.log";exit 1; }
     J="$W/arderius-job --socket $socket"
     connect "$A" "printf 'int main(void){return 0;}\n' > ~/.arderius/workspaces/alpha/main.c"
     connect "$B" "printf 'int main(void){return 0;}\n' > ~/.arderius/workspaces/beta/main.c"
