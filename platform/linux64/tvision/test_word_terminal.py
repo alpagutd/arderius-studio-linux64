@@ -21,11 +21,15 @@ with tempfile.TemporaryDirectory(prefix="ard-word-pty-") as tmp:
         # Tvision emits only changed cells, so intervening ANSI cursor
         # moves may split a status phrase. The actual ARP is checked below.
         t.wait_for(b"applied", t.send(b"\x02"))  # Ctrl+B
-        t.wait_for(b"saved", t.send(b"\x1bOQ")) # F2
+        original = doc.read_bytes()
+        t.send(b"\x1bOQ")  # F2
+        t.wait_until(lambda: doc.exists() and doc.read_bytes() != original, "updated ARP")
+        assert doc.with_suffix(".arp.bak.1").read_bytes() == original
         subprocess.run([str(fixture), "--check", str(doc)], check=True)
         t.wait_for(b"Export PDF", t.send(b"\x1b[20~")) # F9
-        t.wait_for(b"exported", t.send(b"\r"))
+        t.send(b"\r")
         pdf = Path(tmp)/"document.pdf"
+        t.wait_until(lambda: pdf.exists() and pdf.read_bytes().rstrip().endswith(b"%%EOF"), "complete PDF")
         assert pdf.read_bytes().startswith(b"%PDF-")
         pdftotext = shutil.which("pdftotext")
         if pdftotext:

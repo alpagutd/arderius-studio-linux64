@@ -51,6 +51,16 @@ class Terminal:
             assert self.proc.poll() is None, f"TUI died: {self.proc.returncode}"
         raise AssertionError(f"Missing terminal output: {pattern!r}")
 
+    def wait_until(self, predicate, description, timeout=15):
+        """Wait for an observable side effect, not a fragmented ANSI status."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self.pump()
+            if predicate():
+                return
+            assert self.proc.poll() is None, f"TUI died: {self.proc.returncode}"
+        raise AssertionError(f"Missing result: {description}")
+
     def send(self, data):
         start = len(self.captured)
         os.write(self.master, data)
