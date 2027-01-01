@@ -166,7 +166,8 @@ class OfficeApp : public TApplication {
         if(as||!path[0]){if(!path[0])std::strcpy(path,"document.arp");if(!ask("Save document","Arderius Office document",path,sizeof path))return false;}
         bool replace=doc.path[0]&&!strcmp(path,doc.path);
         if(!replace&&access(path,F_OK)==0){
-            if(messageBox("Replace document? A backup will be kept.",mfConfirmation|mfYesNoCancel)!=cmYes)return false;replace=true;
+            if(messageBox("Replace document? A backup will be kept.",mfConfirmation|mfYesNoCancel)!=cmYes)return false;
+            replace=true;
         }
         if(!ar_word_save(&doc,path,replace)){messageBox("Document save failed.",mfError|mfOKButton);return false;}
         view->status="Document saved";return true;
@@ -194,7 +195,9 @@ class OfficeApp : public TApplication {
         case cItalic:p.mask=AR_R_ITALIC;p.italic=!old.italic;apply(p);break;
         case cUnder:p.mask=AR_R_UNDER;p.under=!old.under;apply(p);break;
         case cFont:std::snprintf(path,sizeof path,"%s",ar_rich_font_name(&f->rich,old.mask&AR_R_FONT?old.font:0));
-            if(ask("Font family","System font name (used for PDF)",path,sizeof path))view->status=ar_word_font(&doc,path)?"Font applied":"Select text or enter a valid font name";break;
+            if(ask("Font family","System font name (used for PDF)",path,sizeof path))
+                view->status=ar_word_font(&doc,path)?"Font applied":"Select text or enter a valid font name";
+            break;
         case cSize:std::snprintf(path,sizeof path,"%u",old.mask&AR_R_SIZE?old.size:12);
             if(ask("Point size","4 to 144 points",path,sizeof path)){char *end=nullptr;long v=std::strtol(path,&end,10);if(*end||v<4||v>144)view->status="Invalid point size";else{p.mask=AR_R_SIZE;p.size=static_cast<uint32_t>(v);apply(p);}}break;
         case cLeft:case cCenter:case cRight:case cJustify:p.mask=AR_R_ALIGN;p.align=c-cLeft;apply(p,0,true);break;

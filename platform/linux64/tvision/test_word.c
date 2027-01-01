@@ -34,6 +34,6 @@ int main(int argc,char **argv){
     PageDoc other;page_init(&other);assert(page_new(&other,AR_MODE_SHEET));assert(page_save(&other,"sheet.arp"));page_free(&other);
     assert(!ar_word_open(&w,"sheet.arp",0));assert(strstr(ar_word_text(&w),"dünya"));
     page_init(&other);assert(page_load(&other,"word.arp"));assert(page_word(&other)->rich.count);page_free(&other);
-    ar_word_free(&w);unlink("plain.pdf");unlink("rich.pdf");unlink("word.arp");unlink("word.arp.bak");unlink("word.arp.bak.1");unlink("word.arp.bak.2");unlink("sheet.arp");chdir("/");rmdir(tmp);
+    ar_word_free(&w);unlink("plain.pdf");unlink("rich.pdf");unlink("word.arp");unlink("word.arp.bak");unlink("word.arp.bak.1");unlink("word.arp.bak.2");unlink("sheet.arp");assert(!chdir("/"));rmdir(tmp);
     puts("PASS: shared Office ARP word document, rich format and font, UTF-8 edit, history, safe save, PDF and non-word isolation");
 }

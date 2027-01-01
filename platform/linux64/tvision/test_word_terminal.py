@@ -18,11 +18,13 @@ with tempfile.TemporaryDirectory(prefix="ard-word-pty-") as tmp:
         t.pump(.2)
         t.send(b"\x01")  # Ctrl+A: Select All
         t.pump(.2)
-        t.wait_for(b"Format applied", t.send(b"\x02"))  # Ctrl+B
-        t.wait_for(b"Document saved", t.send(b"\x1bOQ")) # F2
+        # Tvision emits only changed cells, so intervening ANSI cursor
+        # moves may split a status phrase. The actual ARP is checked below.
+        t.wait_for(b"applied", t.send(b"\x02"))  # Ctrl+B
+        t.wait_for(b"saved", t.send(b"\x1bOQ")) # F2
         subprocess.run([str(fixture), "--check", str(doc)], check=True)
         t.wait_for(b"Export PDF", t.send(b"\x1b[20~")) # F9
-        t.wait_for(b"PDF exported", t.send(b"\r"))
+        t.wait_for(b"exported", t.send(b"\r"))
         pdf = Path(tmp)/"document.pdf"
         assert pdf.read_bytes().startswith(b"%PDF-")
         pdftotext = shutil.which("pdftotext")
