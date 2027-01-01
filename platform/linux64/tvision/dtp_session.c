@@ -56,7 +56,7 @@ int ar_dtp_image(ArOfficeSession *s,const char *path){
 int ar_dtp_transform(ArOfficeSession *s,ArTransform t){
     Frame *f=ar_dtp_selected(s);if(!f||t.flip>3)return 0;
     ArTransform old=f->transform;
-    f->transform=t;page_normalize(f);
+    f->transform=t;page_normalize(&s->doc,f);
     if(!memcmp(&old,&f->transform,sizeof old))return 1;
     record_transform(&s->history,f,old);s->dirty=1;return 1;
 }
@@ -64,8 +64,8 @@ static int bound(int64_t x,int max){return x<0?0:x>max?max:(int)x;}
 int ar_dtp_step(ArOfficeSession *s,int dx,int dy,int resize){
     Frame *f=ar_dtp_selected(s);if(!f)return 0;
     ArTransform t=f->transform;
-    if(resize){t.rect.w=bound((int64_t)t.rect.w+dx,PAGE_W);t.rect.h=bound((int64_t)t.rect.h+dy,PAGE_H);}
-    else{t.rect.x=bound((int64_t)t.rect.x+dx,PAGE_W);t.rect.y=bound((int64_t)t.rect.y+dy,PAGE_H);}
+    if(resize){t.rect.w=bound((int64_t)t.rect.w+dx,page_canvas_width(&s->doc));t.rect.h=bound((int64_t)t.rect.h+dy,page_canvas_height(&s->doc));}
+    else{t.rect.x=bound((int64_t)t.rect.x+dx,page_canvas_width(&s->doc));t.rect.y=bound((int64_t)t.rect.y+dy,page_canvas_height(&s->doc));}
     return ar_dtp_transform(s,t);
 }
 int ar_dtp_delete(ArOfficeSession *s){

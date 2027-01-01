@@ -54,13 +54,18 @@ static void check_surface(cairo_surface_t *surface){
     if(cairo_surface_status(surface)!=CAIRO_STATUS_SUCCESS)fatal(cairo_status_to_string(cairo_surface_status(surface)));
 }
 static void set_font(cairo_t *cr,unsigned scale){
-    cairo_select_font_face(cr,"monospace",CAIRO_FONT_SLANT_NORMAL,CAIRO_FONT_WEIGHT_NORMAL);
-    cairo_set_font_size(cr,13.0*scale);
+    const char *family=getenv("ARDERIUS_UI_FONT");if(!family||!*family)family="monospace";
+    const char *point=getenv("ARDERIUS_UI_POINT");int pt=point?atoi(point):0;
+    /* The native UI uses fixed cells. Use actual points at 96 dpi, preserving
+       eight-pixel character advances and the existing hit-test grid. */
+    double size=pt>=8&&pt<=11?pt*96.0/72.0:13.0;
+    cairo_select_font_face(cr,family,CAIRO_FONT_SLANT_NORMAL,CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_set_font_size(cr,size*scale);
     cairo_text_extents_t ext;
     cairo_text_extents(cr,"M",&ext);
     if(ext.x_advance>0){
         cairo_matrix_t font;
-        cairo_matrix_init_scale(&font,13.0*scale*(8.0*scale/ext.x_advance),13.0*scale);
+        cairo_matrix_init_scale(&font,size*scale*(8.0*scale/ext.x_advance),size*scale);
         cairo_set_font_matrix(cr,&font);
     }
 }
@@ -209,8 +214,10 @@ static void draw_text(unsigned long xy,unsigned long flags,const char *s,
         char utf[3]={0,0,0};
         if(ch<128)utf[0]=(char)ch;
         else{utf[0]=(char)(0xc0|(ch>>6));utf[1]=(char)(0x80|(ch&63));}
-        cairo_move_to(cr,x+(double)i*8*scale,y+11*scale);
-        cairo_show_text(cr,utf);
+        if(getenv("ARDERIUS_UI_FONT")||getenv("ARDERIUS_UI_POINT")){
+            cairo_save(cr);cairo_rectangle(cr,x+(double)i*8*scale,y,8*scale,14*scale);cairo_clip(cr);
+            cairo_move_to(cr,x+(double)i*8*scale,y+11*scale);cairo_show_text(cr,utf);cairo_restore(cr);
+        }else{cairo_move_to(cr,x+(double)i*8*scale,y+11*scale);cairo_show_text(cr,utf);}
     }
     done:
     if(surface){cairo_destroy(cr);cairo_surface_flush(surface);cairo_surface_destroy(surface);}

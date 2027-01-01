@@ -41,6 +41,8 @@ int main(void){
     ar_history_init(&mh,1024*1024);ar_synth_init(&session_synth);ar_file_init(&browser);
     assert(getcwd(home,sizeof home));unified_mode=1;midi_mode=0;
     media_menu_init();assert(media_menu.count==9);
+    click_at(690,18+YOFF);assert(media_display.open==1);click_at(690,18+YOFF+23+22);assert(!media_display.open&&media_display.family==1&&!strcmp(getenv("ARDERIUS_UI_FONT"),"Sans"));
+    click_at(760,18+YOFF);assert(media_display.open==2);click_at(760,18+YOFF+23+3*22);assert(!media_display.open&&media_display.point==3&&!strcmp(getenv("ARDERIUS_UI_POINT"),"11"));
     /* disabled actions stay open and cannot change the project */
     command(6,MM_UNAVAILABLE);assert(media_menu.open==6&&tl.count==0&&!modal);
     assert(key(1u<<16)&&media_menu.open<0);

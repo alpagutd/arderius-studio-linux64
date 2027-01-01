@@ -35,7 +35,7 @@ static int change_format_name(PageDoc *d,ArHistory *h,uint32_t id,size_t a,size_
 int change_format(PageDoc *d,ArHistory *h,uint32_t id,size_t a,size_t b,ArFormat patch,unsigned clear){return change_format_name(d,h,id,a,b,patch,clear,NULL);}
 int change_font(PageDoc *d,ArHistory *h,uint32_t id,size_t a,size_t b,const char *name){return name&&a<b&&change_format_name(d,h,id,a,b,(ArFormat){.mask=AR_R_FONT},0,name);}
 
-int change_layout(PageDoc *d,ArHistory *h,ArOfficeLayout layout){if(!page_layout_valid(layout))return 0;if(!memcmp(&d->layout,&layout,sizeof layout))return 1;Delta *c=calloc(1,sizeof *c);if(!c)return 0;c->kind=6;c->before_l=d->layout;c->after_l=layout;d->layout=layout;record(h,c);return 1;}
+int change_layout(PageDoc *d,ArHistory *h,ArOfficeLayout layout){if(!page_layout_fits(d,layout))return 0;if(!memcmp(&d->layout,&layout,sizeof layout))return 1;Delta *c=calloc(1,sizeof *c);if(!c)return 0;c->kind=6;c->before_l=d->layout;c->after_l=layout;d->layout=layout;record(h,c);return 1;}
 
 /* Prepare a replacement sparse table before committing. No grid-size array,
    no partial write when allocation fails. History holds only changed cells. */
@@ -63,4 +63,15 @@ int change_cells(PageDoc *d,ArHistory *h,const ArCellEdit *edits,size_t n){
  if(!ar_history_record(h,(ArChange){b,batch_apply,batch_free,bytes})){sheet_free(&next);goto bad;}
  sheet_free(&d->data.sheet);d->data.sheet=next;return 1;
  bad:batch_free(b);return 0;
+}
+
+typedef struct {size_t at;ArSheetStyle style;} SheetStyleDelta;
+static int sheet_style_delta(void *ctx,void *payload,int forward){PageDoc *d=ctx;SheetStyleDelta *a=payload;
+ if(forward)return d->sheet_style_count==a->at&&page_sheet_style_append(d,a->style);
+ if(d->sheet_style_count!=a->at+1)return 0;d->sheet_style_count--;return 1;
+}
+int change_sheet_style(PageDoc *d,ArHistory *h,ArSheetStyle style){
+ SheetStyleDelta *a=malloc(sizeof *a);if(!a)return 0;*a=(SheetStyleDelta){d->sheet_style_count,style};
+ if(!page_sheet_style_append(d,style)){free(a);return 0;}
+ if(!ar_history_record(h,(ArChange){a,sheet_style_delta,free,sizeof *a})){d->sheet_style_count--;free(a);return 0;}return 1;
 }

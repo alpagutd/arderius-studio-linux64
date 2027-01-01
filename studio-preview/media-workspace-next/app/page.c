@@ -3,17 +3,26 @@
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
+#include <ctype.h>
+#include <errno.h>
 static char *copy(const char *s){size_t n=strlen(s)+1;char *p=malloc(n);if(p)memcpy(p,s,n);return p;}
-void page_init(PageDoc *d){memset(d,0,sizeof *d);office_init(&d->data);d->page_count=1;d->next_id=DTP_FIRST_ID;d->mode=AR_MODE_DTP;d->layout=(ArOfficeLayout){35,0,80,28,1};}
+void page_init(PageDoc *d){memset(d,0,sizeof *d);office_init(&d->data);d->page_count=1;d->next_id=DTP_FIRST_ID;d->mode=AR_MODE_DTP;d->layout=(ArOfficeLayout){.word_margin=35,.sheet_width=80,.sheet_height=28,.sheet_grid=1};}
 static void frame_free(Frame *f){free(f->text);ar_rich_free(&f->rich);ar_image_free(&f->image);}
-void page_free(PageDoc *d){for(size_t i=0;i<d->count;i++)frame_free(&d->frames[i]);free(d->frames);office_free(&d->data);memset(d,0,sizeof *d);}
+void page_free(PageDoc *d){for(size_t i=0;i<d->count;i++)frame_free(&d->frames[i]);free(d->frames);free(d->sheet_styles);office_free(&d->data);memset(d,0,sizeof *d);}
+static int sheet_style_valid(ArSheetStyle q){return q.r0<=q.r1&&q.c0<=q.c1&&q.r1<SHEET_ROWS&&q.c1<SHEET_COLS&&memchr(q.font,0,sizeof q.font)&&(!q.font[0]||ar_font_name_valid(q.font))&&(!q.point||(q.point>=6&&q.point<=24))&&(q.point||q.font[0]);}
+int page_sheet_style_append(PageDoc *d,ArSheetStyle q){
+ if(!d||d->mode!=AR_MODE_SHEET||!sheet_style_valid(q)||d->sheet_style_count>=AR_SHEET_STYLE_LIMIT)return 0;
+ if(d->sheet_style_count==d->sheet_style_cap){size_t cap=d->sheet_style_cap?d->sheet_style_cap*2:16;if(cap>AR_SHEET_STYLE_LIMIT)cap=AR_SHEET_STYLE_LIMIT;ArSheetStyle *v=realloc(d->sheet_styles,cap*sizeof *v);if(!v)return 0;d->sheet_styles=v;d->sheet_style_cap=cap;}
+ d->sheet_styles[d->sheet_style_count++]=q;return 1;
+}
+ArSheetFont page_sheet_font(const PageDoc *d,uint32_t r,uint32_t c){ArSheetFont out={NULL,0};for(size_t i=d->sheet_style_count;i&&(!out.font||!out.point);i--){const ArSheetStyle *q=d->sheet_styles+i-1;if(r<q->r0||r>q->r1||c<q->c0||c>q->c1)continue;if(!out.font&&*q->font)out.font=q->font;if(!out.point&&q->point)out.point=q->point;}return out;}
 Frame *page_find(PageDoc *d,uint32_t id){if(id)for(size_t i=0;i<d->count;i++)if(d->frames[i].id==id)return d->frames+i;return NULL;}
 static int clamp(int v,int low,int high){return v<low?low:v>high?high:v;}
-void page_normalize(Frame *f){ArRect *r=&f->transform.rect;r->w=clamp(r->w,FRAME_MIN,PAGE_W);r->h=clamp(r->h,FRAME_MIN,PAGE_H);r->x=clamp(r->x,0,PAGE_W-r->w);r->y=clamp(r->y,0,PAGE_H-r->h);f->transform.angle=ar_angle(f->transform.angle);if(f->kind<=F_CHART){f->transform.angle=0;f->transform.flip=0;}}
+void page_normalize(const PageDoc *d,Frame *f){int pw=page_canvas_width(d),ph=page_canvas_height(d);ArRect *r=&f->transform.rect;r->w=clamp(r->w,FRAME_MIN,pw);r->h=clamp(r->h,FRAME_MIN,ph);r->x=clamp(r->x,0,pw-r->w);r->y=clamp(r->y,0,ph-r->h);f->transform.angle=ar_angle(f->transform.angle);if(f->kind<=F_CHART){f->transform.angle=0;f->transform.flip=0;}}
 Frame *page_add(PageDoc *d,uint32_t page,FrameKind kind,ArRect r){
  if(page>=d->page_count||!d->next_id||d->next_id==UINT32_MAX||kind<F_TEXT||kind>F_ELLIPSE)return NULL;
  if(d->count==d->capacity){size_t cap=d->capacity?d->capacity*2:16;if(cap<d->capacity||cap>SIZE_MAX/sizeof *d->frames)return NULL;Frame *p=realloc(d->frames,cap*sizeof *p);if(!p)return NULL;d->frames=p;d->capacity=cap;}
- Frame f={0};f.id=d->next_id++;f.page=page;f.kind=kind;f.transform.rect=r;f.color=0x3E8480;f.style=(ArTextStyle){0x24343D,1,0,AR_TEXT_LEFT};f.row=kind==F_CHART?1:0;f.col=kind==F_CHART?3:0;if(kind==F_TEXT){f.text=copy("");if(!f.text)return NULL;f.text_root=f.id;}page_normalize(&f);d->frames[d->count++]=f;return d->frames+d->count-1;
+ Frame f={0};f.id=d->next_id++;f.page=page;f.kind=kind;f.transform.rect=r;f.color=0x3E8480;f.style=(ArTextStyle){0x24343D,1,0,AR_TEXT_LEFT};f.row=kind==F_CHART?1:0;f.col=kind==F_CHART?3:0;if(kind==F_TEXT){f.text=copy("");if(!f.text)return NULL;f.text_root=f.id;}page_normalize(d,&f);d->frames[d->count++]=f;return d->frames+d->count-1;
 }
 const char *page_text(PageDoc *d,const Frame *f){Frame *root=f&&f->kind==F_TEXT?page_find(d,f->text_root):NULL;return root&&root->text?root->text:"";}
 int page_set_text(PageDoc *d,uint32_t id,const char *text){Frame *f=page_find(d,id);Frame *r=f&&f->kind==F_TEXT?page_find(d,f->text_root):NULL;if(!r||!text)return 0;char *p=copy(text);if(!p)return 0;free(r->text);ar_rich_free(&r->rich);r->text=p;return 1;}
@@ -37,9 +46,10 @@ int page_type_frame(PageDoc *d,const Frame *f,ArTypeLayout *out,size_t *start,si
  if(!f||f->kind!=F_TEXT||!ar_type_available())return 0;
  const char *text=page_text(d,f);size_t len=strlen(text),off=0;
  Frame *cur=page_find(d,f->text_root);if(!cur)return 0;const ArRich *rich=&cur->rich;
+ ArPaperGeometry g;if(!page_paper_geometry(d->mode,d->layout,&g))return 0;
  for(size_t i=0;cur&&i<d->count;i++){
   ArRect r=cur->transform.rect;ArTypeLayout a={0};
-  if(!ar_type_build_rich(&a,text,off,r.w-2*TEXT_PAD,cur->style,0,rich,400./595.2756))return 0;
+  if(!ar_type_build_rich(&a,text,off,r.w-2*TEXT_PAD,cur->style,0,rich,g.point_scale))return 0;
   size_t n=ar_type_fit(&a,0,r.h-2*TEXT_PAD);
   size_t end=n?off+a.story.lines[n-1].next:off;if(end>len){ar_type_free(&a);return 0;}
   if(cur->id==f->id){*start=off;*rows=n;if(overset)*overset=!cur->next&&end<len;ar_type_free(out);*out=a;return 1;}
@@ -63,9 +73,41 @@ int page_demo(PageDoc *d){PageDoc t;page_init(&t);if(!office_demo(&t.data))goto 
 
 /* One shared document format; Word stores a single story, Sheet stores cells only. */
 Frame *page_word(PageDoc *d){return d->mode==AR_MODE_WORD&&d->count==1&&d->frames[0].kind==F_TEXT?d->frames:NULL;}
-int page_layout_valid(ArOfficeLayout a){return a.word_margin>=15&&a.word_margin<=75&&a.word_landscape<=1&&a.sheet_width>=48&&a.sheet_width<=160&&a.sheet_height>=18&&a.sheet_height<=44&&a.sheet_grid<=1;}
+static const char *const paper_names[]={"A4","A3","A5","A6","Letter","Legal","Custom"};
+static const uint32_t paper_sizes[][2]={{2100,2970},{2970,4200},{1480,2100},{1050,1480},{2159,2794},{2159,3556}};
+const char *page_paper_name(unsigned paper){return paper<AR_PAPER_COUNT?paper_names[paper]:"Unknown";}
+int page_layout_valid(ArOfficeLayout a){
+ return a.word_margin>=15&&a.word_margin<=75&&a.word_landscape<=1&&a.sheet_width>=48&&a.sheet_width<=160&&a.sheet_height>=18&&a.sheet_height<=44&&a.sheet_grid<=1&&a.dtp_portrait<=1&&a.paper<AR_PAPER_COUNT&&
+ (a.paper==AR_PAPER_CUSTOM?(a.custom_w10>=1000&&a.custom_h10>=a.custom_w10&&a.custom_h10<=10000):(!a.custom_w10&&!a.custom_h10));
+}
+int page_paper_custom(ArOfficeLayout *a,const char *value){
+ if(!a||!value)return 0;char *end;errno=0;double w=strtod(value,&end);if(end==value||errno||!isfinite(w)||!isspace((unsigned char)*end))return 0;
+ const char *second=end;while(isspace((unsigned char)*second))second++;errno=0;double h=strtod(second,&end);if(end==second||errno||!isfinite(h))return 0;while(isspace((unsigned char)*end))end++;
+ if(*end||w<100||h<100||w>1000||h>1000)return 0;
+ uint32_t x=(uint32_t)lround(w*10),y=(uint32_t)lround(h*10);a->paper=AR_PAPER_CUSTOM;a->custom_w10=x<y?x:y;a->custom_h10=x<y?y:x;return 1;
+}
+int page_paper_geometry(ArOfficeMode mode,ArOfficeLayout a,ArPaperGeometry *g){
+ if(!g||!page_layout_valid(a)||mode<AR_MODE_DTP||mode>AR_MODE_SHEET)return 0;
+ uint32_t w=a.paper==AR_PAPER_CUSTOM?a.custom_w10:paper_sizes[a.paper][0],h=a.paper==AR_PAPER_CUSTOM?a.custom_h10:paper_sizes[a.paper][1];
+ int landscape=mode==AR_MODE_WORD?a.word_landscape:mode==AR_MODE_SHEET||!a.dtp_portrait;
+ if(landscape){uint32_t t=w;w=h;h=t;}
+ g->mm_w10=w;g->mm_h10=h;g->pt_w=w*72.0/254.0;g->pt_h=h*72.0/254.0;
+ if(a.paper==AR_PAPER_A4){g->w=mode==AR_MODE_WORD?(landscape?790:560):(landscape?PAGE_W:PAGE_H);g->h=mode==AR_MODE_WORD?(landscape?560:790):(landscape?PAGE_H:PAGE_W);}
+ else{double units=mode==AR_MODE_WORD?560./2100:400./2100;g->w=(int)lround(w*units);g->h=(int)lround(h*units);}
+ g->point_scale=fmin(g->w/g->pt_w,g->h/g->pt_h);return 1;
+}
+int page_canvas_width(const PageDoc *d){ArPaperGeometry g;return d->mode==AR_MODE_DTP&&page_paper_geometry(d->mode,d->layout,&g)?g.w:PAGE_W;}
+int page_canvas_height(const PageDoc *d){ArPaperGeometry g;return d->mode==AR_MODE_DTP&&page_paper_geometry(d->mode,d->layout,&g)?g.h:PAGE_H;}
+int page_layout_fits(const PageDoc *d,ArOfficeLayout l){
+ ArPaperGeometry g;if(!page_paper_geometry(d->mode,l,&g))return 0;
+ if(d->mode==AR_MODE_SHEET)return l.paper==AR_PAPER_A4&&!l.dtp_portrait;
+ if(d->mode==AR_MODE_WORD)return g.w>(int)(2*l.word_margin+32)&&g.h>(int)(2*l.word_margin+40);
+ for(size_t i=0;i<d->count;i++){ArRect r=d->frames[i].transform.rect;if(r.x<0||r.y<0||r.w<FRAME_MIN||r.h<FRAME_MIN||r.w>g.w-r.x||r.h>g.h-r.y)return 0;}
+ return 1;
+}
 int page_mode_valid(const PageDoc *d){
- if(!page_layout_valid(d->layout))return 0;
+ if(!page_layout_fits(d,d->layout)||d->sheet_style_count>AR_SHEET_STYLE_LIMIT||(d->sheet_style_count&&(!d->sheet_styles||d->mode!=AR_MODE_SHEET)))return 0;
+ for(size_t i=0;i<d->sheet_style_count;i++)if(!sheet_style_valid(d->sheet_styles[i]))return 0;
  if(d->mode==AR_MODE_DTP)return 1;
  if(d->page_count!=1)return 0;
  if(d->mode==AR_MODE_SHEET)return d->count==0;

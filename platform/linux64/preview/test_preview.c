@@ -21,8 +21,14 @@ int main(int argc,char **argv){
     uint32_t screen[320*240];assert(ar_preview_blit(&a,screen,sizeof screen,320,240,320*4));
     assert(!ar_preview_blit(&a,screen,4,320,240,320*4));
     unsigned red=0;for(size_t i=0;i<320*240;i++)if(screen[i]==0xff0000)red++;assert(red>100);
+    uint32_t copy[320*240];memcpy(copy,screen,sizeof copy);int x=0,y=0;
+    assert(ar_preview_blit_zoom(&a,screen,sizeof screen,320,240,320*4,400,&x,&y)&&memcmp(copy,screen,sizeof copy));
+    memcpy(copy,screen,sizeof copy);x=y=100000;assert(ar_preview_blit_zoom(&a,screen,sizeof screen,320,240,320*4,400,&x,&y)&&x<100000&&y<100000&&memcmp(copy,screen,sizeof copy));
+    assert(ar_preview_blit_zoom(&a,screen,sizeof screen,320,240,320*4,25,&x,&y)&&x==0&&y==0);
+    assert(ar_preview_blit_zoom(&a,screen,sizeof screen,320,240,320*4,-1,&x,&y));
+    assert(!ar_preview_blit_zoom(&a,screen,sizeof screen,320,240,320*4,401,&x,&y));
     assert(!ar_preview_pages("missing.pdf",&pages));
     if(argc==2)assert(page_pdf(&d,argv[1]));
     page_free(&d);ar_preview_free(&a);ar_preview_free(&b);unlink("preview.pdf");assert(!chdir("/")&&!rmdir(tmp));
-    puts("PASS: real shared DTP PDF through Poppler, separate colored pages, XRGB8888 aspect-fit, invalid page isolation");
+    puts("PASS: real shared DTP PDF through Poppler, separate colored pages, XRGB8888 aspect-fit, zoom, pan, fit width and invalid page isolation");
 }

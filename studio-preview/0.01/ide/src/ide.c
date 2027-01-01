@@ -1,3 +1,6 @@
+#if defined(ARD_LINUX_IDE) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include <ctype.h>
 #include <stdint.h>
 #include <kolibrios/syscall.h>
@@ -15,6 +18,7 @@
 #include "compiler.h"
 #include "platform/toolchains.h"
 #include "editor.h"
+#include "../../../media-workspace-next/core/toolbar.h"
 #include "components/component.h"
 #include "lua/runtime.h"
 #ifdef ARD_LINUX_IDE
@@ -1230,79 +1234,20 @@ static const char *resource_path(const char *leaf){
 #else
 static const char *resource_path(const char *leaf){return leaf;}
 #endif
-/* Basit, bitmap gerektirmeyen araç ikonları */
-static void icon(int x, int y, int type)
+/* The same native toolbar vocabulary is used by Office and Media. */
+static void ide_tool_text(int x,int y,unsigned c,const char *s,size_t n){txt(x,y,c,s,(unsigned)n);}
+#ifdef ARD_LINUX_IDE
+static ArToolDisplay ide_display={0,2,0};
+static void ide_display_apply(void){char pt[8];snprintf(pt,sizeof pt,"%u",ar_display_points[ide_display.point]);setenv("ARDERIUS_UI_FONT",ar_display_families[ide_display.family],1);setenv("ARDERIUS_UI_POINT",pt,1);}
+#endif
+static int menu_action_enabled(int action);
+static void toolbar_button(int x,int type)
 {
-    unsigned c = 0x404040;
-
-    if (type == 0) {                 /* New */
-        rect(x+3,y+1,11,15,c);
-        rect(x+5,y+3,7,1,WHITE);
-        rect(x+5,y+6,7,1,WHITE);
-        rect(x+5,y+9,5,1,WHITE);
-        rect(x+5,y+12,6,1,WHITE);
-    }
-    else if (type == 1) {            /* Open */
-        rect(x+1,y+5,17,11,c);
-        rect(x+3,y+3,7,3,c);
-        rect(x+3,y+7,13,1,0xE5B94D);
-        rect(x+2,y+9,15,5,0xE5B94D);
-    }
-    else if (type == 2) {            /* Save */
-        rect(x+2,y+1,15,16,c);
-        rect(x+5,y+2,8,5,WHITE);
-        rect(x+5,y+10,9,6,WHITE);
-        rect(x+7,y+11,5,4,0xA0A0A0);
-    }
-    else if (type == 3) {            /* Undo */
-        rect(x+2,y+4,8,3,c);
-        rect(x+2,y+4,4,7,c);
-        rect(x+5,y+10,3,3,c);
-        rect(x+8,y+13,7,3,c);
-        rect(x+12,y+9,4,4,c);
-    }
-    else if (type == 4) {            /* Build */
-        rect(x+7,y+1,5,4,c);
-        rect(x+7,y+13,5,4,c);
-        rect(x+1,y+7,5,5,c);
-        rect(x+13,y+7,5,5,c);
-        rect(x+5,y+5,9,9,c);
-        rect(x+8,y+8,3,3,WHITE);
-    }
-    else if (type == 5) {            /* Run */
-        rect(x+4,y+2,3,14,c);
-        rect(x+7,y+4,3,10,c);
-        rect(x+10,y+6,3,6,c);
-        rect(x+13,y+8,3,2,c);
-    }
-    else if (type == 6) {            /* Search */
-        rect(x+3,y+1,10,10,c);
-        rect(x+5,y+3,6,6,WHITE);
-        rect(x+12,y+11,3,3,c);
-        rect(x+14,y+13,4,3,c);
-    }
-    else if (type == 7) {            /* Pascal source file */
-        rect(x+3,y+1,11,15,0x3879B9);
-        rect(x+5,y+4,7,1,WHITE);
-        rect(x+5,y+7,7,1,WHITE);
-        rect(x+5,y+10,5,1,WHITE);
-        rect(x+5,y+13,6,1,WHITE);
-    }
+    static const ArToolIcon icons[]={AR_TI_NEW,AR_TI_OPEN,AR_TI_SAVE,AR_TI_UNDO,AR_TI_BUILD,AR_TI_PLAY,AR_TI_FIND};
+    static const char *const names[]={"New","Open","Save","Undo","Build","Run","Find"};
+    static const int actions[]={ACT_NEW,ACT_OPEN,ACT_SAVE,ACT_UNDO,ACT_COMPILE,ACT_RUN,ACT_FIND};
+    ar_tool_button(rect,ide_tool_text,x,53,29,28,names[type],icons[type],menu_action_enabled(actions[type])?type==5:-1);
 }
-
-static void toolbar_button(int x, int type)
-{
-    unsigned bg = type == 5 ? 0xDDF0DF : TOOL;
-    unsigned edge = type == 5 ? 0x65A56B : WHITE;
-
-    rect(x, 53, 29, 28, bg);
-    rect(x, 53, 29, 1, edge);
-    rect(x, 53, 1, 28, edge);
-    icon(x+5, 58, type);
-}
-
-
-
 
 static void set_status(const char *message)
 {
@@ -4154,6 +4099,7 @@ static void handle_mouse(void)
 
     if(wizard_visible){if(wizard_mouse(x,y,pressed)&&pressed)draw_interface();return;}
 #ifdef ARD_LINUX_IDE
+    if(menu_state.depth==0){int choice=ar_display_click(&ide_display,460,53,28,x,y,pressed);if(choice){if(choice==2){ide_display_apply();set_status("Editor display typography updated.");}draw_interface();return;}}
     if(menu_state.depth==0&&pressed&&x>=350&&x<440&&y>=53&&y<81){sql_visible=!sql_visible;set_status(sql_visible?"Database workspace":"Source Editor");draw_interface();return;}
 #endif
 
@@ -4216,6 +4162,7 @@ static void handle_mouse(void)
 
     /* Preserve existing toolbar actions. */
 
+    if(!pressed&&((y>=53&&y<81)||ar_tool_hover.tip)){draw_interface();return;}
     if (pressed && y >= 53 && y < 81) {
 
         if (x >= 8 && x < 37)
@@ -4232,6 +4179,13 @@ static void handle_mouse(void)
             action = ACT_RUN;
         else if (x >= 223 && x < 252)
             action = ACT_FIND;
+#ifdef ARD_LINUX_IDE
+        else if (x>=592&&x<621) action=ACT_REDO;
+        else if (x>=626&&x<655) action=ACT_DEBUG_TOGGLE;
+        else if (x>=660&&x<689) action=ACT_DEBUG_START;
+        else if (x>=694&&x<723) action=ACT_DEBUG_NEXT;
+        else if (x>=728&&x<757) action=ACT_DEBUG_END;
+#endif
 
         if (action && menu_action_enabled(action)) {
 
@@ -4247,6 +4201,7 @@ static void handle_mouse(void)
 static void draw_interface(void)
 {
     editor_ensure_cursor_visible();
+    unsigned long mp=_ksys1(SF_MOUSE_GET,SSF_WINDOW_POSITION);ar_tool_begin((int16_t)(mp>>16),(int16_t)mp,81,!menu_state.depth&&!rad_confirm_action&&!rad_input_mode&&!(_ksys1(SF_MOUSE_GET,2)&1));
     _ksys1(SF_REDRAW, SSF_BEGIN_DRAW);
 
     _ksys5(SF_CREATE_WINDOW,
@@ -4273,7 +4228,11 @@ static void draw_interface(void)
         (unsigned)strlen(language_names[active_language]));
 
     #ifdef ARD_LINUX_IDE
-    rect(350,54,90,25,sql_visible?0xB8D6F5:TOOL);T(355,61,TEXT,"Database");
+    ar_tool_button(rect,ide_tool_text,350,53,90,28,"Database",AR_TI_DB,sql_visible);
+    ar_display_fields(rect,ide_tool_text,&ide_display,460,53,28);
+    const struct {int x,action;const char *name;ArToolIcon icon;} extra[]={
+       {592,ACT_REDO,"Redo",AR_TI_REDO},{626,ACT_DEBUG_TOGGLE,"Breakpoint",AR_TI_FLAG},{660,ACT_DEBUG_START,"Run to cursor",AR_TI_PLAY},{694,ACT_DEBUG_NEXT,"Step over",AR_TI_NEXT},{728,ACT_DEBUG_END,"End debug",AR_TI_STOP}};
+    for(size_t i=0;i<sizeof extra/sizeof *extra;i++)ar_tool_button(rect,ide_tool_text,extra[i].x,53,29,28,extra[i].name,extra[i].icon,menu_action_enabled(extra[i].action)?0:-1);
 #endif
     /* Project Explorer / form toolbox */
     if(rad_visible&&rad_ready&&!wizard_visible)draw_palette();
@@ -4340,6 +4299,9 @@ static void draw_interface(void)
     }
 #endif
 
+#ifdef ARD_LINUX_IDE
+    if(!menu_state.depth){if(ide_display.open)ar_display_popup(rect,ide_tool_text,&ide_display,460,53,28);else ar_tool_tip(rect,ide_tool_text,800);}
+#endif
     draw_dropdown();
     _ksys1(SF_REDRAW, SSF_END_DRAW);
 }
@@ -4388,6 +4350,10 @@ int main(void)
         else if (event == 2) {
             unsigned long key = _ksys0(SF_GET_KEY);
 
+#ifdef ARD_LINUX_IDE
+            if(ide_display.open){ide_display.open=0;}
+            else
+#endif
             if (!rad_handle_key(key))
                 handle_key(key);
             if (!exit_requested)

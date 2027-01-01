@@ -88,8 +88,14 @@ This separate executable uses the existing Office PageDoc, ARP files, history
 deltas, rich-text runs and PDF renderer. The Document menu and native Tvision
 dialogs support new/open/save/save as with unsaved guards and backups.
 Select with Shift+arrow or Ctrl+A, then apply bold/italic/underline, font family,
-point size, alignment or clear formatting. Page orientation and margins are
-stored in the original Office layout. Ctrl+F9 exports through the existing PDF engine. F9 opens live console preview.
+point size, alignment or clear formatting. F8 / Page > Paper Size selects
+A3, A4, A5, A6, Letter, Legal or Custom (100–1000 mm per side, 0.1 mm
+precision). Page > Portrait/Landscape sets orientation. Word also has margins.
+The physical page size is written to the shared ARP document and all exported
+PDF pages. New non-default papers use ARDPG09; old A4 documents still load.
+DTP uses one paper setup for the entire document, and rejects a smaller page
+when existing object rectangles do not fit. The report/catalog wizard still
+requires its original A4 landscape template. Ctrl+F9 exports through the existing PDF engine. F9 opens live console preview.
 Pango/Cairo are optional dynamically loaded runtime libraries; rich PDF requires
 them, but the terminal editor itself has no graphical link dependency.
 The terminal uses fixed-width screen cells, so stored typeface/size and precise
@@ -145,7 +151,10 @@ There is no X11 or Wayland requirement for the direct console presenter.
   a permanent PDF. The temporary PDF is private and removed when the helper exits.
 - On a physical active Linux virtual terminal, the helper uses the kernel's DRM/KMS
   driver and a dumb scanout buffer, not vendor-specific graphics code.
-  Use N/P (or Page Down/Page Up) to browse pages, Esc or Q to return.
+  Use N/P (or Page Down/Page Up) to browse pages, +/− for 25–400% zoom
+  relative to the fitted page, F to fit page, W to fit width, arrow keys to pan,
+  and Esc or Q to return. The raster is bounded to 4096 pixels on its long edge.
+  The terminal editor itself remains a fixed-cell view.
 - Ordinary terminal emulators, SSH PTYs, inactive consoles and unavailable DRM
   devices are rejected without modifying the document. The initial KMS backend
   supports an active single-connector display only. It does not change the

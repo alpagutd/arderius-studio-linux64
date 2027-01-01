@@ -202,15 +202,16 @@ int ar_font_match(const char *family,const char *query){
  char *a=p.casefold(family,-1),*b=p.casefold(query,-1);int ok=a&&b&&strstr(a,b)!=NULL;p.free_mem(a);p.free_mem(b);return ok;
 }
 void ar_type_free(ArTypeLayout *a){if(a->owner_count){for(size_t i=0;i<a->owner_count;i++)p.unref(a->owners[i]);}else if(a->native)p.unref(a->native);free(a->owners);free(a->metrics);ar_rich_free(&a->rich);free(a->text);free(a->origins);ar_story_free(&a->story);memset(a,0,sizeof *a);}
-static void *new_layout(const char *text,int len,int width,ArTextStyle style){
+static void *new_layout_font(const char *text,int len,int width,ArTextStyle style,const char *family,unsigned points){
  void *l=p.layout(font_context);if(!l)return NULL;
- const char *family=getenv("ARDERIUS_TEXT_FONT");if(!family||!*family)family="Sans";
+ if(!family||!*family)family=getenv("ARDERIUS_TEXT_FONT");if(!family||!*family)family="Sans";
  void *font=p.font_desc(family);if(!font){p.unref(l);return NULL;}
- p.font_size(font,13.0*style.scale*PU);p.font_weight(font,style.bold?700:400);
+ p.font_size(font,(points?points:13.0*style.scale)*PU);p.font_weight(font,style.bold?700:400);
  p.set_font(l,font);p.font_free(font);p.set_text(l,text,len);
  p.set_width(l,width*PU);p.set_wrap(l,2);p.set_align(l,(int)style.align);
  return l;
 }
+static void *new_layout(const char *text,int len,int width,ArTextStyle style){return new_layout_font(text,len,width,style,NULL,0);}
 int ar_type_build(ArTypeLayout *a,const char *text,int width,ArTextStyle style,int gap){
  if(!ar_type_available()||!text||width<1||width>INT_MAX/PU||!ar_style_valid(style)||gap<0)return 0;
  size_t len=strlen(text);
@@ -329,20 +330,26 @@ void ar_type_paint(void *cr,const ArTypeLayout *a,size_t row,int x,int y,double 
  c.save(cr);c.translate(cr,x,y);c.scale(cr,zoom,zoom);c.rectangle(cr,0,0,a->width,ar_type_line_height(a,row));c.clip(cr);rgb(cr,a->style.color);
  c.move(cr,origin(a,row)/(double)PU,-r.y/(double)PU);p.show(cr,l);c.restore(cr);
 }
+void ar_type_paint_clipped(void *cr,const ArTypeLayout *a,size_t row,int x,int y,double zoom,ArRect clip){
+ if(!cr||!a->native||clip.w<=0||clip.h<=0)return;
+ c.save(cr);c.rectangle(cr,clip.x,clip.y,clip.w,clip.h);c.clip(cr);ar_type_paint(cr,a,row,x,y,zoom);c.restore(cr);
+}
 void ar_type_paint_buffer(uint32_t *data,int w,int h,const ArTypeLayout *a,size_t row,int x,int y){
  if(!data||!a->native||w<=0||h<=0||w>INT_MAX/4)return;
  void *surf=c.image_data((unsigned char *)data,RGB24,w,h,w*4);
  if(!c.surface_status(surf)){c.dirty(surf);void *cr=c.create(surf);ar_type_paint(cr,a,row,x,y,1);c.destroy(cr);c.flush(surf);}c.surface_destroy(surf);
 }
-int ar_type_cell_n(void *cr,const char *text,size_t n,int x,int y,int width,int height,ArTextStyle style){
+static int type_cell_font_n(void *cr,const char *text,size_t n,int x,int y,int width,int height,ArTextStyle style,const char *family,unsigned points){
  if(!cr||!ar_type_available()||!text||width<=0||width>INT_MAX/PU||height<=0)return 0;
  if(n>INT_MAX||!p.valid_utf8(text,(long)n,NULL))return 0;
- void *l=new_layout(text,(int)n,width,style);if(!l)return 0;
+ void *l=new_layout_font(text,(int)n,width,style,family,points);if(!l)return 0;
  p.set_single(l,1);p.set_ellipsize(l,3);
  void *line=p.line(l,0);if(!line){p.unref(l);return 0;}PRect r;p.extents(line,NULL,&r);void *it=p.iter(l);PRect full;p.iter_extents(it,NULL,&full);p.iter_free(it);
  c.save(cr);c.rectangle(cr,x,y,width,height);c.clip(cr);rgb(cr,style.color);c.move(cr,x+(full.x-r.x)/(double)PU,y+(height-r.height/(double)PU)/2-r.y/(double)PU);p.show(cr,line);c.restore(cr);p.unref(l);return 1;
 }
 
+int ar_type_cell_n(void *cr,const char *text,size_t n,int x,int y,int width,int height,ArTextStyle style){return type_cell_font_n(cr,text,n,x,y,width,height,style,NULL,0);}
+int ar_type_cell_font(void *cr,const char *text,int x,int y,int width,int height,ArTextStyle style,const char *family,unsigned points){return text&&points>=6&&points<=24&&type_cell_font_n(cr,text,strlen(text),x,y,width,height,style,family,points);}
 int ar_type_cell(void *cr,const char *text,int x,int y,int width,int height,ArTextStyle style){
  return text&&ar_type_cell_n(cr,text,strlen(text),x,y,width,height,style);
 }
@@ -361,6 +368,9 @@ static int fit_pdf(void *v,int x,int y,int width,const char *s,size_t n,ArTextSt
  Print *d=v;int ok=ar_type_cell_n(d->cr,s,n,x,y,width,(int)(AR_GLYPH_H*style.scale),style);
  /* Do not silently replace invalid UTF-8 in an advanced PDF. */
  if(!ok)d->ok=0;return 1;
+}
+int ar_type_pdf_cell_font(ArPainter *painter,const char *s,int x,int y,int w,int h,ArTextStyle style,const char *family,unsigned points){
+ if(!painter||painter->fit!=fit_pdf)return 0;Print *d=painter->ctx;if(!ar_type_cell_font(d->cr,s,x,y,w,h,style,family,points))d->ok=0;return 1;
 }
 static void text_pdf(void *v,int x,int y,const char *s,size_t n,ArTextStyle style){
  Print *d=v;if(!n)return;

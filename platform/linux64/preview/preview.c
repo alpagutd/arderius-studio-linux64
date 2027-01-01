@@ -82,25 +82,35 @@ int ar_preview_render(const char *pdf,unsigned page,unsigned scale,ArPreviewImag
     fclose(f);if(!wait_child(child)||!ok){ar_preview_free(&im);return 0;}
     ar_preview_free(out);*out=im;return 1;
 }
-int ar_preview_blit(const ArPreviewImage *im,void *dst,size_t bytes,uint32_t width,uint32_t height,size_t pitch){
+int ar_preview_blit_zoom(const ArPreviewImage *im,void *dst,size_t bytes,uint32_t width,uint32_t height,size_t pitch,int zoom,int *pan_x,int *pan_y){
     if(!im||!im->rgb||!im->width||!im->height||!dst||!width||!height||
-       (uint64_t)width*4>pitch||pitch%4||height>bytes/pitch||
-       (uint64_t)im->width*im->height>SIZE_MAX/3)return 0;
-    uint32_t w=width,h=(uint32_t)((uint64_t)width*im->height/im->width);
-    if((uint64_t)width*im->height>(uint64_t)height*im->width){h=height;w=(uint32_t)((uint64_t)height*im->width/im->height);}
-    if(!w)w=1;if(!h)h=1;
-    uint32_t left=(width-w)/2,top=(height-h)/2;
-    for(uint32_t y=0;y<height;y++){
-        uint32_t *line=(uint32_t *)((unsigned char *)dst+(size_t)y*pitch);
-        for(uint32_t x=0;x<width;x++)line[x]=0x0020252b;
-        if(y<top||y-top>=h)continue;
-        uint32_t sy=(uint32_t)((uint64_t)(y-top)*im->height/h);
+       width>INT_MAX/4||height>INT_MAX/4||(uint64_t)width*4>pitch||pitch%4||height>bytes/pitch||
+       (uint64_t)im->width*im->height>SIZE_MAX/3||(zoom!=-1&&zoom!=0&&(zoom<25||zoom>400)))return 0;
+    int64_t w=width,h=(int64_t)((uint64_t)width*im->height/im->width);
+    if(zoom!=-1&&(uint64_t)width*im->height>(uint64_t)height*im->width){h=height;w=(int64_t)((uint64_t)height*im->width/im->height);}
+    if(zoom>0){w=w*zoom/100;h=h*zoom/100;}
+    if(w<1)w=1;if(h<1)h=1;
+    if(w>INT_MAX||h>INT_MAX)return 0;
+    int64_t x=pan_x?*pan_x:0,y=pan_y?*pan_y:0;
+    int64_t mx=w>width?w-width:0,my=h>height?h-height:0;
+    if(x<0)x=0;if(x>mx)x=mx;if(y<0)y=0;if(y>my)y=my;
+    if(pan_x)*pan_x=(int)x;if(pan_y)*pan_y=(int)y;
+    int64_t left=w<=width?((int64_t)width-w)/2:-x,top=h<=height?((int64_t)height-h)/2:-y;
+    for(uint32_t dy=0;dy<height;dy++){
+        uint32_t *line=(uint32_t *)((unsigned char *)dst+(size_t)dy*pitch);
+        for(uint32_t dx=0;dx<width;dx++)line[dx]=0x0020252b;
+        int64_t sy0=(int64_t)dy-top;if(sy0<0||sy0>=h)continue;
+        uint32_t sy=(uint32_t)((uint64_t)sy0*im->height/h);
         const unsigned char *row=im->rgb+(size_t)sy*im->width*3;
-        for(uint32_t x=0;x<w;x++){
-            const unsigned char *p=row+(size_t)((uint64_t)x*im->width/w)*3;
-            line[left+x]=(uint32_t)p[0]<<16|(uint32_t)p[1]<<8|p[2];
+        int64_t begin=left>0?left:0,end=left+w<width?left+w:width;
+        for(int64_t dx=begin;dx<end;dx++){
+            const unsigned char *p=row+(size_t)((uint64_t)(dx-left)*im->width/w)*3;
+            line[dx]=(uint32_t)p[0]<<16|(uint32_t)p[1]<<8|p[2];
         }
     }return 1;
+}
+int ar_preview_blit(const ArPreviewImage *im,void *dst,size_t bytes,uint32_t width,uint32_t height,size_t pitch){
+    return ar_preview_blit_zoom(im,dst,bytes,width,height,pitch,0,NULL,NULL);
 }
 int ar_preview_console(void){
     int mode;struct vt_stat state;char path[128],*end;

@@ -19,6 +19,7 @@
 #include "../core/filebrowse.h"
 #include "../core/dropmenu.h"
 #include "../core/story.h"
+#include "../core/toolbar.h"
 #ifdef ARD_LINUX_OFFICE_LIBS
 #include "office_libraries.h"
 #define IMAGE_FILTER ".bmp|.png|.jpg|.jpeg"
@@ -80,6 +81,7 @@ static int ui_dispatch_mouse(void);
 static void ui_cleanup(void);
 static PageDoc model;
 static int has_doc=0,sheet_chart=0;
+
 static int sheet_chart_visible(void){return model.mode==AR_MODE_DTP||sheet_chart;}
 static void mode_refresh(void);
 static void word_reset(void);
@@ -111,6 +113,22 @@ static uint32_t sheet_anchor_row,sheet_anchor_col;
 static int sheet_multi,sheet_drag;
 static ArSheetClip sheet_clip;
 static int tool_dialog,tool_field,tool_case,tool_whole;
+/* Zoom/pan are transient view state, never document attributes. */
+static int word_view_zoom=-1,dtp_view_zoom=0,word_pan_x,dtp_pan_x,dtp_pan_y,view_percent=100;
+static int is_word_view(void){return model.mode==AR_MODE_WORD||story_edit_id;}
+static int current_zoom(void){return is_word_view()?word_view_zoom:dtp_view_zoom;}
+static void message(const char *s);
+static void zoom_set(int z){if(is_word_view()){
+#ifdef ARD_LINUX_TYPOGRAPHY
+ if(z!=-1&&!ar_type_available()){message("Word zoom requires Pango/Cairo.");return;}
+#else
+ if(z!=-1){message("Word zoom requires Pango/Cairo.");return;}
+#endif
+word_view_zoom=z;word_pan_x=0;}else{dtp_view_zoom=z;dtp_pan_x=dtp_pan_y=0;}}
+static void zoom_step(int dir){static const int steps[]={25,50,75,100,125,150,200,300,400};int z=current_zoom();if(z<=0)z=view_percent;if(dir>0){for(size_t i=0;i<sizeof steps/sizeof *steps;i++)if(steps[i]>z){zoom_set(steps[i]);return;}zoom_set(400);}else{for(size_t i=sizeof steps/sizeof *steps;i>0;i--)if(steps[i-1]<z){zoom_set(steps[i-1]);return;}zoom_set(25);}}
+static void zoom_pan(int dx,int dy){if(is_word_view())word_pan_x+=dx;else{dtp_pan_x+=dx;dtp_pan_y+=dy;}}
+static void paper_open(void);
+static void zoom_open(void);
 static char tool_find[256],tool_replace[256],tool_address[256],tool_note[128];
 static void pro_open(int which);
 static void pro_find_next(void);
@@ -127,16 +145,13 @@ static void txt(int x,int y,unsigned color,const char *s,size_t n){if(!s||!n)ret
 static void label(int x,int y,unsigned color,const char *s){txt(x,y,color,s,strlen(s));}
 static int start_draw(void){const char *mode=!has_doc?"Choose Workspace":model.mode==AR_MODE_WORD?"Word Processor":model.mode==AR_MODE_SHEET?"Spreadsheet":"DTP / Page Layout";const char *name=strrchr(document_path,'/');name=name?name+1:document_path;snprintf(title,sizeof title,"Arderius Office 0.01 - %s%s%.65s",mode,has_doc?" - ":"",has_doc&&*name?name:has_doc?"Untitled":"");_ksys1(SF_REDRAW,SSF_BEGIN_DRAW);_ksys5(SF_CREATE_WINDOW,(30UL<<16)|W,(30UL<<16)|H,0x13000000UL|BG,(unsigned long)title,0);window_metrics();if(TOO_SMALL){label(12,39,INK,"Resize or maximize the window (minimum 800 x 560).");_ksys1(SF_REDRAW,SSF_END_DRAW);return 0;}return 1;}
 static void cliptext(int x,int y,unsigned color,const char *s,size_t limit){size_t n=strlen(s);if(n>limit)n=limit;txt(x,y,color,s,n);}
-/* Tiny native glyphs: common document actions look identical across workspaces,
-   while menu labels and keyboard shortcuts remain discoverable. */
-static int toolbar_icon(int x,int y,const char *s,unsigned c){
- if(!strcmp(s,"New")){rect(x+2,y,9,1,c);rect(x+2,y,1,13,c);rect(x+10,y,1,13,c);rect(x+2,y+12,9,1,c);rect(x+4,y+4,5,1,c);rect(x+4,y+7,5,1,c);return 1;}
- if(!strcmp(s,"Open")){rect(x,y+4,13,8,c);rect(x+1,y+2,5,3,c);rect(x+2,y+6,10,4,0xD1AF68);return 1;}
- if(!strcmp(s,"Save")){rect(x+1,y+1,12,12,c);rect(x+4,y+2,6,4,0xFFFFFF);rect(x+3,y+8,8,4,0xFFFFFF);return 1;}
- if(!strcmp(s,"Undo")||!strcmp(s,"Redo")){int redo=s[0]=='R';for(int i=0;i<4;i++)rect(x+(redo?9-i:i),y+5-i,2,1,c),rect(x+(redo?9-i:i),y+5+i,2,1,c);rect(x+2,y+5,10,2,c);rect(x+(redo?1:10),y+7,2,4,c);return 1;}
- return 0;
-}
-static void button(int x,int w,const char *s,int strong){rect(x,52,w,26,strong?ACCENT:0xFAFCFC);rect(x,52,w,1,strong?ACCENT:0xFFFFFF);rect(x,77,w,1,EDGE);rect(x,53,1,24,EDGE);rect(x+w-1,53,1,24,EDGE);unsigned c=strong?PAPER:INK;int use=w>=(int)strlen(s)*8+24&&toolbar_icon(x+5,58,s,c);int inset=use?21:5;cliptext(x+inset,59,c,s,(size_t)(w-inset-3)/8);}
+static void button(int x,int w,const char *s,int strong){ar_tool_button(rect,cliptext,x,52,w,26,s,ar_tool_name(s),strong);}
+static void word_tool(int x,int y,int w,const char *s,ArToolIcon icon,int active){ar_tool_button(rect,cliptext,x,y,w,23,s,icon,active);}
+#ifdef ARD_LINUX_TYPOGRAPHY
+static void font_picker_open(void);
+static void word_size_open(void);
+static void word_all(void);
+#endif
 static void palette_rule(int x){rect(x,54,1,22,EDGE);}
 static void side_button(int x,int y,int w,const char *s,int on){rect(x,y,w,23,on?ACCENT:0xFAFCFC);rect(x,y,w,1,on?ACCENT:PAPER);rect(x,y+22,w,1,EDGE);rect(x,y+1,1,21,EDGE);rect(x+w-1,y+1,1,21,EDGE);cliptext(x+5,y+5,on?PAPER:INK,s,(size_t)(w-8)/8);}
 static int reserve(size_t n){if(n<=capacity)return 1;size_t c=capacity?capacity:64;while(c<n){if(c>SIZE_MAX/2)return 0;c*=2;}char *p=realloc(input,c);if(!p)return 0;capacity=c;input=p;return 1;}
@@ -161,7 +176,7 @@ static void draw_chart(void){
  for(size_t i=0;i<6;i++){int y=179+(int)i*36;cliptext(cx+12,y+4,MUTED,p[i].label,7);if(p[i].valid){int x=x0+(int)((x1-x0)*chart_fraction(scale,p[i].value));int l=x<zero?x:zero,r=x>zero?x:zero;rect(l,y,r-l,16,p[i].value<0?0xC87961:ACCENT);snprintf(b,sizeof b,"%.9g",p[i].value);cliptext(cx+69,y+17,INK,b,20);}else label(cx+69,y+4,MUTED,"- ");}
  rect(cx+12,410,225,1,EDGE);label(cx+12,426,MUTED,"Bind: select first value,");label(cx+12,444,MUTED,"then click Bind chart.");
 }
-static int layout_apply(ArOfficeLayout layout){if(!memcmp(&layout,&model.layout,sizeof layout))return 1;if(!change_layout(&model,&history,layout)){message("Layout update failed.");return 0;}dirty=1;message("Layout updated.");return 1;}
+static int layout_apply(ArOfficeLayout layout){if(!memcmp(&layout,&model.layout,sizeof layout))return 1;if(!change_layout(&model,&history,layout)){message("Page size or margins cannot fit the existing content/objects.");return 0;}dirty=1;message("Layout updated.");return 1;}
 static void sheet_calc(const char *fn){
  if(!commit())return;uint32_t r0=row,c0=col,r1=row,c1=col;
  uint32_t target_r=row,target_c=col;
@@ -212,11 +227,16 @@ button(719,76,"Database",office_db_panel);
 button(719,64,"Clear",0);
 #endif
 label(CHART_X+8,78,MUTED,"SPREADSHEET");}
- sheet_column(col,cl,sizeof cl);snprintf(b,sizeof b,"%s%u",cl,row+1);rect(8,77,92,28,PAPER);label(15,85,INK,b);rect(108,77,CHART_X-120,28,editing?SELECT:PAPER);label(115,85,ACCENT,"fx");const char *s=editing?input:sheet_input(&doc.sheet,row,col);size_t n=strlen(s);size_t max=(size_t)(CHART_X-186)/8;const char *v=editing&&n>max?s+n-max:s;cliptext(141,85,INK,v,max);if(editing){size_t vis=strlen(v);if(vis>max)vis=max;rect(141+(int)vis*8,83,1,16,ACCENT);}
+ sheet_column(col,cl,sizeof cl);snprintf(b,sizeof b,"%s%u",cl,row+1);rect(8,77,92,28,PAPER);label(15,85,INK,b);int formula_right=CHART_X-12;
+#ifdef ARD_LINUX_TYPOGRAPHY
+ if(model.mode==AR_MODE_SHEET){formula_right-=176;ArSheetFont sf=page_sheet_font(&model,row,col);char pts[16];snprintf(pts,sizeof pts,"%u pt",sf.point?sf.point:13);ar_tool_field(rect,cliptext,formula_right+4,78,110,26,sf.font?sf.font:"Sans",0);ar_tool_field(rect,cliptext,formula_right+118,78,62,26,pts,0);}
+#endif
+ rect(108,77,formula_right-108,28,editing?SELECT:PAPER);label(115,85,ACCENT,"fx");const char *s=editing?input:sheet_input(&doc.sheet,row,col);size_t n=strlen(s);size_t max=(size_t)(formula_right-174)/8;const char *v=editing&&n>max?s+n-max:s;cliptext(141,85,INK,v,max);if(editing){size_t vis=strlen(v);if(vis>max)vis=max;rect(141+(int)vis*8,83,1,16,ACCENT);}
  rect(8,GY,40,RH,HEADER);for(unsigned c=0;c<COLS&&left+c<SHEET_COLS;c++){int x=GX+(int)c*CW;sheet_column(left+c,cl,sizeof cl);rect(x,GY,CW-1,RH-1,left+c>=selection.c0&&left+c<=selection.c1?SELECT:HEADER);label(x+7,GY+8,INK,cl);}
  for(unsigned r=0;r<ROWS&&top+r<SHEET_ROWS;r++){int y=GY+RH+(int)r*RH;snprintf(b,sizeof b,"%u",top+r+1);rect(8,y,39,RH-1,top+r>=selection.r0&&top+r<=selection.r1?SELECT:HEADER);cliptext(11,y+8,MUTED,b,5);for(unsigned c=0;c<COLS&&left+c<SHEET_COLS;c++){int x=GX+(int)c*CW;int selected=row==top+r&&col==left+c;int inrange=model.mode==AR_MODE_SHEET&&top+r>=selection.r0&&top+r<=selection.r1&&left+c>=selection.c0&&left+c<=selection.c1;rect(x,y,CW-(model.mode==AR_MODE_SHEET&&!model.layout.sheet_grid?0:1),RH-(model.mode==AR_MODE_SHEET&&!model.layout.sheet_grid?0:1),(selected||inrange)?SELECT:PAPER);sheet_format(&doc.sheet,top+r,left+c,cell,sizeof cell); 
 #ifdef ARD_LINUX_TYPOGRAPHY
- if(model.mode!=AR_MODE_SHEET||!ar_type_cell(ar_linux_cairo_context(),cell,x+4,y,CW-8,RH-1,(ArTextStyle){cell[0]=='#'?WARN:INK,1,0,0}))
+ ArSheetFont sf=page_sheet_font(&model,top+r,left+c);
+ if(model.mode!=AR_MODE_SHEET||!ar_type_cell_font(ar_linux_cairo_context(),cell,x+4,y,CW-8,RH-1,(ArTextStyle){cell[0]=='#'?WARN:INK,1,0,0},sf.font,sf.point?sf.point:13))
 #endif
  cliptext(x+4,y+(RH-14)/2,cell[0]=='#'?WARN:INK,cell,(size_t)(CW-8)/8);if(selected){rect(x,y,CW-1,1,ACCENT);rect(x,y+RH-2,CW-1,1,ACCENT);rect(x,y,1,RH-1,ACCENT);rect(x+CW-2,y,1,RH-1,ACCENT);}}}
  if(model.mode==AR_MODE_SHEET)sheet_panel();else if(sheet_chart_visible())draw_chart();rect(8,STATUS_Y,win_w-20,1,EDGE);cliptext(12,STATUS_Y+9,pending?WARN:MUTED,status,(size_t)(win_w-40)/8);label(12,win_h-20,INK,"Shift+arrows select | Ctrl+C / V | Ctrl+G go to | F2 edit");if(dirty)label(win_w-96,win_h-20,WARN,"Modified");ui_overlay();_ksys1(SF_REDRAW,SSF_END_DRAW);}
@@ -224,7 +244,7 @@ static void reset_selection(void){
 #ifdef ARD_LINUX_DATABASE
  office_db_reset();
 #endif
- sheet_multi=sheet_drag=tool_dialog=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;inline_edit=place_kind=placing=dragging=modal=editing=0;story_edit_id=0;word_reset();}
+ sheet_multi=sheet_drag=tool_dialog=0;word_view_zoom=-1;dtp_view_zoom=0;word_pan_x=dtp_pan_x=dtp_pan_y=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;inline_edit=place_kind=placing=dragging=modal=editing=0;story_edit_id=0;word_reset();}
 static void activate_document(void){has_doc=1;page_mode=model.mode==AR_MODE_DTP;sheet_chart=0;if(model.mode!=AR_MODE_DTP)free_page_preview();mode_refresh();}
 /* execute_action never prompts. Call only after a clean document or an explicit
    Discard / successful Save choice. Open/import remain transactional. */
@@ -277,13 +297,16 @@ static int mouse(void){if(TOO_SMALL)return 0;unsigned long pos=ui_pos,e=ui_event
 }}return 1;}
  if(model.mode==AR_MODE_SHEET&&x>=CHART_X&&y>=94&&y<STATUS_Y)return sheet_panel_click(x,y);
  pending=0;if(y>=77&&y<105&&x>=8&&x<100&&model.mode==AR_MODE_SHEET){if(commit()){tool_address[0]=0;pro_open(2);}return 1;}
+ #ifdef ARD_LINUX_TYPOGRAPHY
+ if(model.mode==AR_MODE_SHEET&&y>=78&&y<104&&x>=CHART_X-184&&x<CHART_X-4){if(commit()){if(x<CHART_X-72)font_picker_open();else if(ar_type_available())word_size_open();else message("Point size needs Linux typography.");}return 1;}
+#endif
  if(y>=77&&y<105&&x>=108&&x<CHART_X-12){if(!editing){sheet_multi=0;begin(1);}return 1;}if(grid&&commit()){uint32_t nr=top+(unsigned)(y-GY-RH)/RH,nc=left+(unsigned)(x-GX)/CW;if(nr<SHEET_ROWS&&nc<SHEET_COLS){sheet_select(nr,nc,model.mode==AR_MODE_SHEET&&!!(_ksys1(66,3)&3));sheet_drag=model.mode==AR_MODE_SHEET&&held;}return 1;}return 0;}
 /* Page view uses the same event loop and spreadsheet instance. */
 #include "page_ui.inc"
 #include "word_ui.inc"
 #include "office_pro.inc"
 #include "ui_common.inc"
-static void draw_active(void){if(!has_doc)draw_home();else if(model.mode==AR_MODE_WORD||story_edit_id)draw_word();else if(page_mode)draw_page();else draw_sheet();}
+static void draw_active(void){unsigned long pos=_ksys1(SF_MOUSE_GET,SSF_WINDOW_POSITION);ar_tool_begin((int16_t)(pos>>16),(int16_t)pos,110,!picker_mode&&!tool_dialog&&!modal&&!pending&&menu.open<0&&!(_ksys1(SF_MOUSE_GET,2)&1));if(!has_doc)draw_home();else if(model.mode==AR_MODE_WORD||story_edit_id)draw_word();else if(page_mode)draw_page();else draw_sheet();}
 int main(void){ar_history_init(&history,4u*1024u*1024u);page_init(&model);ui_initialize();mode_refresh();message("Choose a workspace or open an existing document.");_ksys2(66,1,0);_ksys1(SF_SET_EVENTS_MASK,0xC0000027UL);draw_active();while(!quit){unsigned long event=_ksys0(SF_WAIT_EVENT);int redraw=0;if(event==1)redraw=1;else if(event==2){unsigned long k=_ksys0(SF_GET_KEY);
 #ifdef ARD_LINUX_DATABASE
 if(office_db_dialog)office_db_dialog_key(k);else
