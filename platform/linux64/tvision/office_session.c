@@ -10,6 +10,7 @@ static void reset(ArOfficeSession *s){
     ar_history_clear(&s->history);
     ar_sheet_clip_free(&s->clip);
     s->cursor=s->anchor=0;s->selecting=s->dirty=0;
+    s->pending_font[0]=0;s->pending_point=0;
     s->row=s->col=s->anchor_row=s->anchor_col=0;
     s->dtp_page=s->dtp_selected=0;
 }

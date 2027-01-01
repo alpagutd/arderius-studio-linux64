@@ -25,8 +25,17 @@ actions are visually muted and retain the menu's availability checks.
 - **Media Workspace:** shared native icons for project I/O, clip and
   arrangement commands, recording-free preview/export, MIDI and mixer
   workspace navigation, plus a common display-font/point selector.
-- **Terminal UI:** the existing Turbo Vision menu/keyboard controls remain;
-  terminal emulator settings determine font family and size.
+- **Word / DTP story in the terminal:** two compact clickable toolbar rows
+  reuse the native menu commands, including Font and Point Size (F6 / F7).
+  Choose an installed family by name from the shared font catalogue and
+  4–144 pt. Selected text is formatted directly; with no selection, the
+  next insertion adopts the chosen typography. Font family and size are
+  saved in the document and rendered by the exact same PDF engine as X11.
+  F9 displays the actual PDF on a physical Linux console (DRM/KMS and
+  Poppler). On remote or pseudoterminal sessions, Ctrl+F9 saves that PDF
+  for viewing separately. The fixed-cell editing screen itself cannot
+  show different typefaces or sizes; terminal emulator settings apply to
+  that screen. Other terminal workspaces still use their existing menus.
 
 The font catalogue and document point-size selector use the optional
 Linux Pango/Cairo typography backend. UI font settings are process-local;

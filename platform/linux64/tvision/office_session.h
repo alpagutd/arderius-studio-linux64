@@ -14,6 +14,8 @@ typedef struct {
     int dirty;
     size_t cursor,anchor;
     int selecting;
+    char pending_font[256];
+    unsigned pending_point;
     uint32_t row,col,anchor_row,anchor_col;
     ArSheetClip clip;
     uint32_t dtp_page,dtp_selected;
