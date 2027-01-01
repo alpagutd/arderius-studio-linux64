@@ -1,0 +1,41 @@
+name: Capture Developer Preview gallery
+on:
+  push:
+    branches: [preview-gallery]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  x11:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install capture and native SDK
+        run: sudo apt-get update && sudo apt-get install -y build-essential curl git pkg-config libx11-dev libcairo2-dev xvfb xauth fonts-dejavu-core ffmpeg xdotool imagemagick liblua5.4-dev libsqlite3-dev libgdk-pixbuf-2.0-0 libenchant-2-2 hunspell-en-us liblapack3 libpangocairo-1.0-0
+      - name: Compile actual X11 applications
+        run: bash platform/linux64/build.sh
+      - name: Capture live application windows
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" bash tools/preview/capture.sh x11 "$PWD/build/gallery-x11"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gallery-x11
+          path: build/gallery-x11/*.png
+  tui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native terminal SDK and capture tools
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake curl git pkg-config libncurses-dev libdrm-dev libsqlite3-dev liblapack3 libpangocairo-1.0-0 fonts-dejavu-core poppler-utils python3-pyte libasound2t64 xterm xvfb xauth xdotool imagemagick
+      - name: Compile actual Turbo Vision applications
+        run: |
+          ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-build.sh --test
+          ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-office-build.sh
+          ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-daw-build.sh --test
+      - name: Capture actual terminal windows
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" bash tools/preview/capture.sh tui "$PWD/build/gallery-tui"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gallery-tui
+          path: build/gallery-tui/*.png
