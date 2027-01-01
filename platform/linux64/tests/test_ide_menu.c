@@ -41,6 +41,110 @@ static void debug_wait(const char *needle){
  for(int i=0;i<1500;i++){ard_ide_poll();ard_ide_read_log(log,sizeof log);if(strstr(log,needle))return;nanosleep(&delay,NULL);}
  fprintf(stderr,"Missing GDB output: %s\n%s\n",needle,log);assert(0);
 }
+static void debugger_menu(const char *label){top("Build");item("Debugger");item(label);}
+static int row_is(const ArDebugList *l,const char *name,const char *value){
+ for(size_t i=0;i<l->count;i++)if(!strcmp(l->rows[i].name,name)&&!strcmp(l->rows[i].value,value))return 1;
+ return 0;
+}
+static void wait_pause(size_t line,size_t after,const char *watch,const char *value){
+ struct timespec delay={0,5000000};
+ for(int i=0;i<3000;i++){
+  ard_ide_poll();debug_sync();const ArDebugModel *d=ard_ide_debug_model();
+  if(d->state==ARD_DBG_PAUSED&&d->line==line&&d->stop_revision>after&&d->stack.count&&(!watch||row_is(&d->watches,watch,value)))return;
+  nanosleep(&delay,NULL);
+ }
+ const ArDebugModel *d=ard_ide_debug_model();
+ fprintf(stderr,"Pause expected at %zu; actual %zu state %d: %s\n",line,d->line,d->state,ard_ide_build_message());
+ for(size_t j=0;j<d->watches.count;j++)fprintf(stderr,"%s = %s\n",d->watches.rows[j].name,d->watches.rows[j].value);
+ assert(0);
+}
+static void wait_local(const char *name,const char *value){
+ struct timespec delay={0,5000000};
+ for(int i=0;i<2000;i++){
+  ard_ide_poll();if(row_is(&ard_ide_debug_model()->locals,name,value))return;
+  nanosleep(&delay,NULL);
+ }
+ fprintf(stderr,"Missing local %s=%s\n",name,value);assert(0);
+}
+static void test_debug_model(void){
+ ArDebugModel m={0};
+ assert(ar_debug_row_add(&m.watches,"x","Not evaluated","",1002));
+ assert(ar_debug_model_record(&m,"*stopped,reason=\"breakpoint-hit\",frame={func=\"main\",fullname=\"/tmp/test.c\",line=\"5\"}"));
+ assert(m.state==ARD_DBG_PAUSED&&m.line==5&&!strcmp(m.path,"/tmp/test.c"));
+ assert(ar_debug_model_record(&m,"^done,variables=[{name=\"x\",value=\"a,b{}[]\"},{name=\"y\",value=\"42\"}]"));
+ assert(row_is(&m.locals,"x","a,b{}[]")&&row_is(&m.locals,"y","42"));
+ assert(ar_debug_model_record(&m,"^done,stack=[frame={level=\"0\",func=\"main\",file=\"test.c\",line=\"5\"}]"));
+ assert(m.stack.count==1&&!strcmp(m.stack.rows[0].path,"test.c"));
+ assert(!ar_debug_model_record(&m,"1001^done,value=\"stale\""));
+ assert(ar_debug_model_record(&m,"1002^done,value=\"42\"")&&row_is(&m.watches,"x","42"));
+ assert(ar_debug_model_record(&m,"^done,variables=[]")&&!m.locals.count);
+ assert(ar_debug_model_record(&m,"*running,thread-id=\"all\""));
+ assert(m.state==ARD_DBG_RUNNING);ar_debug_model_clear(&m);
+ puts("PASS: debugger MI model, nested/comma values, empty variables and late watch token isolation.");
+}
+static void test_native_debugger(void){
+ if(!ard_ide_debug_available())return;
+ FILE *f=fopen("conditional.c","wb");assert(f);
+ fputs("#include <stdio.h>\nint main(void){\n for(int i=0;i<4;i++){\n  printf(\"NATIVE_I=%d\\n\",i);\n }\n return 0;\n}\n",f);assert(!fclose(f));
+ assert(ard_ide_breakpoint_condition("conditional.c",4,"i == 2"));
+ assert(ard_ide_watch_add("i"));size_t stop=ard_ide_debug_model()->stop_revision;
+ assert(ard_ide_debug_file(1,"conditional.c",0));wait_pause(4,stop,"i","2");
+ wait_local("i","2");assert(ard_ide_debug_command(ARD_DEBUG_CONTINUE));
+ debug_wait("reason=\"exited-normally\"");assert(ard_ide_debug_command(ARD_DEBUG_EXIT));until_done();
+ assert(ard_ide_breakpoint_toggle("conditional.c",4));ard_ide_watch_clear();
+ puts("PASS: native C conditional breakpoint skips earlier loop iterations and populates live watch/local model.");
+ if(ard_ide_tool_available(0)){
+  f=fopen("native-debug.pas","wb");assert(f);
+  fputs("program native_debug;\nvar n: Integer;\nbegin\n n:=41;\n n:=n+1;\n writeln('PASCAL_DEBUG_OK=',n);\nend.\n",f);assert(!fclose(f));
+  stop=ard_ide_debug_model()->stop_revision;assert(ard_ide_debug_file(0,"native-debug.pas",5));
+  wait_pause(5,stop,NULL,NULL);assert(ard_ide_debug_command(ARD_DEBUG_CONTINUE));
+  debug_wait("PASCAL_DEBUG_OK=42");debug_wait("reason=\"exited-normally\"");assert(ard_ide_debug_command(ARD_DEBUG_EXIT));until_done();
+  puts("PASS: native Free Pascal DWARF source breakpoint and actual execution.");
+ }
+}
+static void test_lua_debugger(void){
+ menu("File","Discard Changes");menu("File","New File");
+ assert(editor_init(&editor,"local total=10\nlocal function calc(x)\n  local doubled=x*2\n  local info={value=doubled}\n  return info.value\nend\nlocal result=calc(total)\ntotal=result+1\nprint('LUA_DEBUG_OK',total)\n"));
+ menu("File","Save As...");enter_value("trace.lua");assert(active_language==2&&!source_dirty());
+ editor.cursor=editor_line_start(&editor,6);
+ debugger_menu("Toggle Breakpoint");assert(ard_ide_has_breakpoint("trace.lua",7));
+ debugger_menu("Add Watch...");enter_value("total");
+ debugger_menu("Add Watch...");enter_value("info.value");
+ debugger_menu("Add Watch...");enter_value("x");
+ size_t stop=ard_ide_debug_model()->stop_revision;
+ debugger_menu("Run with Breakpoints");assert(debug_panel);
+ wait_pause(7,stop,"total","10");assert(editor_current_line(&editor)==6);
+ stop=ard_ide_debug_model()->stop_revision;debugger_menu("Step Into (F7)");
+ wait_pause(3,stop,"x","10");assert(ard_ide_debug_model()->stack.count>=2);
+ stop=ard_ide_debug_model()->stop_revision;debugger_menu("Step Over (F8)");
+ wait_pause(4,stop,"x","10");
+ stop=ard_ide_debug_model()->stop_revision;debugger_menu("Step Over (F8)");
+ wait_pause(5,stop,"info.value","20");
+ debugger_menu("Call Stack (F10)");assert(debug_tab==DBG_STACK);
+ click(250,442);assert(ard_ide_debug_model()->selected_frame==1);wait_local("total","10");
+ click(250,425);assert(ard_ide_debug_model()->selected_frame==0);wait_local("doubled","20");
+ stop=ard_ide_debug_model()->stop_revision;debugger_menu("Step Out (F6)");
+ wait_pause(8,stop,"total","10");
+ debugger_menu("Continue (F5)");until_done();assert(strstr(ard_ide_build_message(),"LUA_DEBUG_OK"));
+ debugger_menu("Clear Watches");assert(!ard_ide_debug_model()->watches.count);
+ debugger_menu("Debugger Panel");assert(!debug_panel);
+ menu("File","New File");assert(editor_init(&editor,"local value=17\nerror('test runtime error')\n"));
+ menu("File","Save As...");enter_value("error.lua");
+ editor.cursor=0;stop=ard_ide_debug_model()->stop_revision;
+ debugger_menu("Run to Cursor");wait_pause(1,stop,NULL,NULL);
+ stop=ard_ide_debug_model()->stop_revision;debugger_menu("Continue (F5)");wait_pause(2,stop,NULL,NULL);wait_local("value","17");assert(!strcmp(ard_ide_debug_model()->reason,"lua-error"));
+ debugger_menu("Continue (F5)");until_done();
+ char log[4096];ard_ide_read_log(log,sizeof log);assert(strstr(log,"test runtime error"));
+ debugger_menu("Debugger Panel");
+ menu("File","New File");assert(editor_init(&editor,"local n=0\nwhile true do n=n+1 end\n"));
+ menu("File","Save As...");enter_value("pause.lua");editor.cursor=0;
+ stop=ard_ide_debug_model()->stop_revision;debugger_menu("Run to Cursor");wait_pause(1,stop,NULL,NULL);
+ debugger_menu("Continue (F5)");
+ struct timespec delay={0,5000000};for(int i=0;i<1000&&ard_ide_debug_model()->state!=ARD_DBG_RUNNING;i++){ard_ide_poll();nanosleep(&delay,NULL);}
+ stop=ard_ide_debug_model()->stop_revision;debugger_menu("Pause");wait_pause(2,stop,NULL,NULL);assert(!strcmp(ard_ide_debug_model()->reason,"interrupt"));
+ debugger_menu("End Session");until_done();debugger_menu("Debugger Panel");
+ puts("PASS: real Lua debugger UI, breakpoints, locals, watches, stack frame selection, step into/over/out and runtime error.");
+}
 int main(int argc,char **argv){
  (void)argc;assert(ard_ide_host_init(argv[0]));config_defaults(&ide_config);assert(select_language(1));
  assert(editor_init(&editor,"#include <stdio.h>\nint main(void){puts(\"IDE_C_OK\");return 0;}\n"));source_clean=rad_copy(editor.data);
@@ -75,6 +179,7 @@ int main(int argc,char **argv){
   assert(ard_ide_debug_command(ARD_DEBUG_EXIT));until_done();
   puts("PASS: actual GDB breakpoint, inspect variable, step, stack, continue and exit.");
  }else puts("SKIP local GDB: debugger unavailable (required by CI)");
+ test_debug_model();test_native_debugger();
  menu("View","Compiler Messages");assert(compiler_view);rad_handle_key(1UL<<16);assert(!compiler_view);
  menu("Tools","Toggle Line Numbers");assert(!ide_config.line_numbers);menu("Tools","Toggle Syntax Colors");assert(!ide_config.syntax_highlight);
  menu("File","New File");menu("File","Open File...");click(280,292);assert(ide_browse);
@@ -123,6 +228,7 @@ int main(int argc,char **argv){
  menu("File","New File");top("Project");item("Language");item("Lua");
  assert(editor_init(&editor,"print('IDE_LUA_OK')"));menu("Build","Compile");until_done();assert(strstr(ard_ide_build_message(),"Lua syntax OK"));menu("Build","Run");until_done();assert(strstr(ard_ide_build_message(),"IDE_LUA_OK"));
  assert(editor_init(&editor,"while true do end"));menu("Build","Run");assert(ard_ide_running());assert(ard_ide_stop());until_done();
+ test_lua_debugger();
 #else
  puts("SKIP local embedded Lua: headers unavailable (required by CI)");
 #endif

@@ -216,7 +216,16 @@ static const MenuItem component_items[] = {
 
 #ifdef ARD_LINUX_IDE
 static const MenuItem profile_items[]={ITEM("Release (-O2)",ACT_PROFILE_RELEASE),ITEM("Debug (symbols)",ACT_PROFILE_DEBUG)};
-static const MenuItem debug_items[]={ITEM("Run to Cursor",ACT_DEBUG_START),ITEM("Continue (F5)",ACT_DEBUG_CONTINUE),ITEM("Step Into (F7)",ACT_DEBUG_STEP),ITEM("Step Over (F8)",ACT_DEBUG_NEXT),ITEM("Local Variables (F9)",ACT_DEBUG_LOCALS),ITEM("Call Stack (F10)",ACT_DEBUG_STACK),ITEM("Interrupt",ACT_DEBUG_INTERRUPT),ITEM("End Session",ACT_DEBUG_END)};
+static const MenuItem debug_items[]={
+ ITEM("Run to Cursor",ACT_DEBUG_START),ITEM("Run with Breakpoints",ACT_DEBUG_START_BREAKS),
+ ITEM("Continue (F5)",ACT_DEBUG_CONTINUE),ITEM("Step Into (F7)",ACT_DEBUG_STEP),
+ ITEM("Step Over (F8)",ACT_DEBUG_NEXT),ITEM("Step Out (F6)",ACT_DEBUG_FINISH),
+ ITEM("Pause",ACT_DEBUG_INTERRUPT),ITEM("End Session",ACT_DEBUG_END),SEPARATOR,
+ ITEM("Toggle Breakpoint",ACT_DEBUG_TOGGLE),ITEM("Breakpoint Condition...",ACT_DEBUG_CONDITION),
+ ITEM("Add Watch...",ACT_DEBUG_WATCH_ADD),ITEM("Clear Watches",ACT_DEBUG_WATCH_CLEAR),
+ ITEM("Local Variables (F9)",ACT_DEBUG_LOCALS),ITEM("Call Stack (F10)",ACT_DEBUG_STACK),
+ ITEM("Debugger Panel",ACT_DEBUG_PANEL)};
+
 #endif
 static const MenuItem build_items[] = {
     ITEM("Compile", ACT_COMPILE),

@@ -17,6 +17,8 @@
 #include <time.h>
 #include <unistd.h>
 #include <limits.h>
+#include <stdint.h>
+#include <poll.h>
 #include <lua.h>
 static char assets[PATH_MAX], root[PATH_MAX], tmp[PATH_MAX], binary[PATH_MAX];
 static char logpath[PATH_MAX], message[256], lua_exe[PATH_MAX], lua_temp[PATH_MAX];
@@ -26,6 +28,13 @@ static char child_source[PATH_MAX];
 static int run_after_compile;
 static int debug_profile,debug_fd=-1;
 static size_t debug_line;
+static int debug_lua;
+static ArDebugModel debugger;
+static off_t debug_offset;
+static char *debug_input;
+static size_t debug_length,debug_capacity,watch_token=1000;
+const ArDebugModel *ard_ide_debug_model(void){return &debugger;}
+
 static off_t visible_log_size;
 void ard_ide_profile(int debug){debug_profile=!!debug;}
 int ard_ide_debug_profile(void){return debug_profile;}
@@ -47,6 +56,21 @@ const char *ard_ide_assets(void){return assets;}
 const char *ard_ide_build_message(void){return message;}
 int ard_ide_tool_available(int lang){char x[PATH_MAX];return lang==0?tool_path("fpc",x,sizeof x):lang==1?tool_path("gcc",x,sizeof x):lang==2&&access(lua_exe,X_OK)==0;}
 int ard_ide_debug_available(void){char p[PATH_MAX];return tool_path("gdb",p,sizeof p);}
+int ard_ide_debug_available_for(int lang){return lang==2?ard_ide_tool_available(2):ard_ide_debug_available();}
+static size_t bp_index(const char *path,size_t line){char abs[PATH_MAX];if(!path||!realpath(path,abs))return SIZE_MAX;for(size_t i=0;i<debugger.breakpoints.count;i++){ArDebugRow *b=debugger.breakpoints.rows+i;if(b->line==line&&!strcmp(b->path,abs))return i;}return SIZE_MAX;}
+int ard_ide_has_breakpoint(const char *path,size_t line){return bp_index(path,line)!=SIZE_MAX;}
+int ard_ide_breakpoint_toggle(const char *path,size_t line){
+ if(child>0||!path||!line){setmsg("Save source and stop debugging before changing breakpoints");return 0;}
+ char abs[PATH_MAX];if(!realpath(path,abs)){setmsg("Save source before adding breakpoints");return 0;}
+ size_t i=bp_index(abs,line);if(i!=SIZE_MAX){ar_debug_row_remove(&debugger.breakpoints,i);setmsg("Breakpoint removed");return 1;}
+ if(!ar_debug_row_add(&debugger.breakpoints,"Breakpoint","",abs,line)){setmsg("Cannot allocate breakpoint");return 0;}setmsg("Breakpoint added");return 1;
+}
+int ard_ide_breakpoint_condition(const char *path,size_t line,const char *condition){
+ if(child>0||!path||!line||!condition)return 0;
+ size_t i=bp_index(path,line);if(i==SIZE_MAX){if(!ard_ide_breakpoint_toggle(path,line))return 0;i=bp_index(path,line);}
+ if(i==SIZE_MAX||!ar_debug_row_value(debugger.breakpoints.rows+i,condition))return 0;setmsg(*condition?"Conditional breakpoint set":"Breakpoint condition cleared");return 1;
+}
+
 int ard_ide_host_init(const char *argv0){
  (void)argv0;char exe[PATH_MAX];ssize_t n=readlink("/proc/self/exe",exe,sizeof exe-1);
  if(n<1||n>=(ssize_t)sizeof exe-1)return 0;exe[n]=0;
@@ -75,27 +99,90 @@ static int start_with_input(char *const argv[],int compile,int interactive){
 }
 static int start(char *const argv[],int compile){return start_with_input(argv,compile,0);}
 static int debug_send(const char *line){
- if(debug_fd<0)return 0;size_t n=strlen(line);ssize_t sent=send(debug_fd,line,n,MSG_NOSIGNAL|MSG_DONTWAIT);
- if(sent!=(ssize_t)n){setmsg("Debugger command failed");return 0;}return 1;
+ if(debug_fd<0)return 0;size_t n=strlen(line);
+ while(n){ssize_t k=send(debug_fd,line,n,MSG_NOSIGNAL|MSG_DONTWAIT);if(k<0&&errno==EINTR)continue;
+  if(k<0&&(errno==EAGAIN||errno==EWOULDBLOCK)){struct pollfd p={debug_fd,POLLOUT,0};if(poll(&p,1,100)>0)continue;}
+  if(k<=0){setmsg("Debugger communication failed");return 0;}line+=k;n-=(size_t)k;
+ }return 1;
 }
+static int send_watch(size_t i){
+ char *q=ar_debug_quote(debugger.watches.rows[i].name);if(!q)return 0;
+ size_t n=strlen(q)+80;char *cmd=malloc(n);if(!cmd){free(q);return 0;}
+ snprintf(cmd,n,"%zu-data-evaluate-expression %s\n",debugger.watches.rows[i].line,q);int ok=debug_send(cmd);free(cmd);free(q);return ok;
+}
+static void debug_refresh(void){debug_send("-stack-list-variables --all-values\n-stack-list-frames\n");for(size_t i=0;i<debugger.watches.count;i++)send_watch(i);}
+int ard_ide_debug_select_frame(size_t index){
+ if(!ard_ide_debugging()||debugger.state!=ARD_DBG_PAUSED||index>=debugger.stack.count)return 0;
+ char cmd[96];size_t lv=strtoul(debugger.stack.rows[index].value,NULL,10);
+ snprintf(cmd,sizeof cmd,"-stack-select-frame %zu\n",lv);
+ if(!debug_send(cmd))return 0;debugger.selected_frame=index;debug_refresh();return 1;
+}
+
+int ard_ide_watch_add(const char *expression){
+ if(!expression||!*expression)return 0;
+ for(size_t i=0;i<debugger.watches.count;i++)if(!strcmp(debugger.watches.rows[i].name,expression)){setmsg("Watch already present");return 1;}
+ if(!ar_debug_row_add(&debugger.watches,expression,"Not evaluated","",watch_token++))return 0;
+ if(debugger.state==ARD_DBG_PAUSED&&ard_ide_debugging())send_watch(debugger.watches.count-1);
+ setmsg("Watch added");return 1;
+}
+void ard_ide_watch_clear(void){ar_debug_list_clear(&debugger.watches);setmsg("Watches cleared");}
 int ard_ide_debug_command(int command){
- static const char *const commands[]={"-exec-continue\n","-exec-step\n","-exec-next\n","-stack-list-variables --all-values\n","-stack-list-frames\n","-exec-interrupt\n","-gdb-exit\n"};
- if(command<0||command>ARD_DEBUG_EXIT||!ard_ide_debugging())return 0;
- if(!debug_send(commands[command]))return 0;setmsg("GDB command sent; see messages");return 1;
+ static const char *const commands[]={"-exec-continue\n","-exec-step\n","-exec-next\n","-stack-list-variables --all-values\n","-stack-list-frames\n","-exec-interrupt\n","-gdb-exit\n","-exec-finish\n"};
+ if(command<0||command>ARD_DEBUG_FINISH||!ard_ide_debugging())return 0;
+ if(command!=ARD_DEBUG_EXIT&&command!=ARD_DEBUG_INTERRUPT&&debugger.state!=ARD_DBG_PAUSED){setmsg("Debugger must be paused");return 0;}
+ if(command==ARD_DEBUG_INTERRUPT&&debugger.state!=ARD_DBG_RUNNING)return 0;
+ if(!debug_send(commands[command]))return 0;setmsg("Debugger command sent");return 1;
+}
+static int send_breakpoint(const char *path,size_t line,int temp,const char *condition){
+ size_t n=strlen(path)+32;char *loc=malloc(n);if(!loc)return 0;
+ snprintf(loc,n,"%s:%zu",path,line);char *q=ar_debug_quote(loc);free(loc);if(!q)return 0;
+ char *c=condition&&*condition&&!debug_lua?ar_debug_quote(condition):NULL;
+ if(condition&&*condition&&!debug_lua&&!c){free(q);return 0;}
+ n=strlen(q)+(c?strlen(c):0)+64;char *cmd=malloc(n);if(!cmd){free(q);free(c);return 0;}
+ snprintf(cmd,n,"-break-insert %s%s%s%s%s\n",temp?"-t ":"",c?"-c ":"",c?c:"",c?" ":"",q);
+ int ok=debug_send(cmd);free(cmd);free(q);free(c);return ok;
 }
 static int launch_debugger(void){
- char *argv[]={"gdb","--nx","--quiet","--interpreter=mi2",binary,NULL};
- if(!start_with_input(argv,0,1))return 0;
- char cmd[PATH_MAX*2+96];size_t j=0;const char *head="-gdb-set mi-async on\n-break-insert \"";
- /* MI quoted string: escape path delimiters; never send arbitrary commands. */
- size_t n=strlen(head);memcpy(cmd,head,n);j=n;
- for(const unsigned char *p=(const unsigned char *)child_source;*p;p++){
-  if(*p<32||*p==127){ard_ide_stop();setmsg("Unsupported debugger source path");return 0;}
-  if(*p=='"'||*p=='\\')cmd[j++]='\\';cmd[j++]=(char)*p;
+ char *gdb[]={"gdb","--nx","--quiet","--interpreter=mi2",binary,NULL};
+ char *lua[]={lua_exe,"--debug",child_source,NULL};
+ ar_debug_model_reset(&debugger);debug_offset=0;debug_length=0;
+ if(!start_with_input(debug_lua?lua:gdb,0,1))return 0;
+ debugger.state=ARD_DBG_RUNNING;
+ int ok=debug_lua||debug_send("-gdb-set mi-async on\n-gdb-set may-call-functions off\n");
+ for(size_t i=0;ok&&i<debugger.breakpoints.count;i++){ArDebugRow *b=debugger.breakpoints.rows+i;
+  /* Lua conditional breakpoints are not silently treated as unconditional. */
+  if(debug_lua&&*b->value)continue;ok=send_breakpoint(b->path,b->line,0,b->value);
  }
- int k=snprintf(cmd+j,sizeof cmd-j,":%zu\"\n-exec-run\n",debug_line);
- if(k<0||(size_t)k>=sizeof cmd-j||!debug_send(cmd)){ard_ide_stop();return 0;}
- setmsg("GDB started; waiting for source breakpoint");return 1;
+ if(ok&&debug_line){size_t i=bp_index(child_source,debug_line);
+  if(i==SIZE_MAX||*debugger.breakpoints.rows[i].value)ok=send_breakpoint(child_source,debug_line,1,NULL);}
+ if(ok)ok=debug_send("-exec-run\n");
+ if(!ok){ard_ide_stop();return 0;}
+ setmsg(debug_lua?"Lua debugger started":"GDB debugger started");return 1;
+}
+static int parse_debug_line(const char *line){
+ ArDebugState before=debugger.state;int changed=ar_debug_model_record(&debugger,line);
+ if(!changed&&!strncmp(line,"^error",6)){snprintf(message,sizeof message,"Debugger: %.220s",line);return 1;}
+ if(changed&&!strncmp(line,"*stopped",8)){
+  if(debugger.state==ARD_DBG_PAUSED){
+   snprintf(message,sizeof message,"Paused: %.60s%s%zu",debugger.reason?debugger.reason:"",debugger.line?" | line ":" ",debugger.line);
+   debug_refresh();
+  }else setmsg("Debuggee finished");
+ }else if(changed&&before!=debugger.state&&debugger.state==ARD_DBG_RUNNING)setmsg("Debuggee running");
+ return changed;
+}
+static int debug_pump(void){
+ int changed=0;if(debug_fd<0)return 0;
+ if(debug_lua){
+  char b[4096];ssize_t n;while((n=recv(debug_fd,b,sizeof b,MSG_DONTWAIT))>0){
+   if((size_t)n>debug_capacity-debug_length){size_t cap=debug_length+(size_t)n+4096;char *p=realloc(debug_input,cap);if(!p){setmsg("Debugger output allocation failed");ard_ide_stop();return 1;}debug_input=p;debug_capacity=cap;}
+   memcpy(debug_input+debug_length,b,(size_t)n);debug_length+=(size_t)n;
+   char *p;while((p=memchr(debug_input,'\n',debug_length))){*p=0;changed|=parse_debug_line(debug_input);size_t used=(size_t)(p-debug_input)+1;memmove(debug_input,debug_input+used,debug_length-used);debug_length-=used;}
+  }
+ }else{
+  FILE *f=fopen(logpath,"rb");if(!f)return 0;if(fseeko(f,debug_offset,SEEK_SET)){fclose(f);return 0;}char *line=NULL;size_t cap=0;ssize_t n;
+  while((n=getline(&line,&cap,f))>0&&line[n-1]=='\n'){line[n-1]=0;debug_offset+=(off_t)n;changed|=parse_debug_line(line);}
+  free(line);fclose(f);
+ }return changed;
 }
 static int launch_binary(void){
  char *argv[]={binary,NULL};
@@ -162,8 +249,11 @@ int ard_ide_run_file(int lang,const char *path){
  run_after_compile=1;return 1;
 }
 int ard_ide_debug_file(int lang,const char *path,size_t line){
- if(child>0||!line||lang<0||lang>1)return 0;
- if(!ard_ide_debug_available()){setmsg("GDB unavailable; install gdb");return 0;}
+ if(child>0||lang<0||lang>2||!path){setmsg("Debugger cannot start");return 0;}
+ if(!ard_ide_debug_available_for(lang)){setmsg(lang==2?"Lua runner missing; rebuild Studio":"GDB unavailable; install gdb");return 0;}
+ debug_lua=lang==2;debug_line=line;
+ if(debug_lua){if(!realpath(path,child_source)){setmsg("Lua source not found");return 0;}return launch_debugger();}
+
  run_after_compile=0;int keep=debug_profile;debug_profile=1;
  int result=compiler_compile_file(lang,path);debug_profile=keep;
  if(result!=COMPILER_OK)return 0;debug_line=line;run_after_compile=2;return 1;
@@ -190,12 +280,12 @@ size_t ard_ide_read_log(char *out,size_t cap){
  size_t n=fread(out,1,cap-1,f);out[n]=0;fclose(f);return n;
 }
 int ard_ide_poll(void){
- if(child<1)return 0;int status=0;pid_t p=waitpid(child,&status,WNOHANG);if(p==0){
-  struct stat st;if(stat(logpath,&st)==0&&st.st_size!=visible_log_size){visible_log_size=st.st_size;return 1;}return 0;
+ if(child<1)return 0;int changed=debug_pump();int status=0;pid_t p=waitpid(child,&status,WNOHANG);if(p==0){
+  struct stat st;if(stat(logpath,&st)==0&&st.st_size!=visible_log_size){visible_log_size=st.st_size;return 1;}return changed;
  }
  if(p<0&&errno==EINTR)return 0;
  int ok=p>0&&WIFEXITED(status)&&WEXITSTATUS(status)==0;
- int compile=child_compiling;child=-1;if(debug_fd>=0){close(debug_fd);debug_fd=-1;}
+ int compile=child_compiling;child=-1;if(debug_fd>=0){debug_pump();close(debug_fd);debug_fd=-1;debugger.state=ARD_DBG_EXITED;debugger.revision++;}
  char tail[160];last_log(tail,sizeof tail);
  if(compile){
   int again=run_after_compile;run_after_compile=0;
@@ -212,6 +302,7 @@ int ard_ide_poll(void){
 void ard_ide_shutdown(void){
  if(child>0){kill(-child,SIGKILL);while(waitpid(child,NULL,0)<0&&errno==EINTR){}child=-1;}
  if(debug_fd>=0){close(debug_fd);debug_fd=-1;}
+ ar_debug_model_clear(&debugger);free(debug_input);debug_input=NULL;debug_length=debug_capacity=0;
  if(tmp[0]){unlink(binary);unlink(logpath);if(lua_temp[0])unlink(lua_temp);/* FPC object/unit files are inside the private temp directory. */
   /* Keep only if compiler produced additional artifacts; never recursively delete user paths. */
   rmdir(tmp);}

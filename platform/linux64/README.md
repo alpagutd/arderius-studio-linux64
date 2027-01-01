@@ -124,11 +124,11 @@ Newly functional:
   portable event-based form model. The native widgets are lightweight, not an
   implementation of desktop toolkit parity.
 - Build > Build Profile provides Release and Debug compiler flags for C and
-  Pascal. Build > Debugger > Run to Cursor compiles with debug symbols and
-  starts GDB/MI; Continue, Step Into/Over, Locals, Stack, Interrupt and End
-  Session control the actual process. GDB is optional on user machines.
-  The compiler message panel displays the GDB/MI output (not yet a full source-level
-  graphical debugger). Build profiles are session choices, not persisted project settings.
+  Pascal. Build > Debugger runs the saved source with GDB/MI for C/Pascal,
+  or the isolated Lua runner for Lua. The debugger panel shows Locals,
+  Watches, Call Stack and Breakpoints, with source-line marking, frame
+  selection, stepping, pause and resume. See [DEBUGGER.md](DEBUGGER.md).
+  GDB remains optional on user machines; Lua debugging does not require it.
 - The SQLite palette and catalog-driven C data application wizard remain available.
   System clipboard, language-wide semantic completion, richer multi-file
   build configuration, Lua native GUI, Pascal/Lua database bindings and a

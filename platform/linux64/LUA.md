@@ -19,8 +19,9 @@ check without executing the code. The runner also works from a shell:
     build/linux64/arderius-lua --check program.lua
     build/linux64/arderius-lua program.lua argument
 
-The IDE's current process runner does not provide interactive stdin or a Lua
-debugger. Full Lua programs have normal user privileges; only run trusted code.
+The IDE supports source-level Lua debugging of saved scripts through the
+[Debugger panel](DEBUGGER.md). The process runner does not provide interactive
+stdin. Full Lua programs have normal user privileges; only run trusted code.
 
 ## Office
 
