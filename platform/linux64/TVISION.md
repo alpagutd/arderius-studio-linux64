@@ -78,7 +78,7 @@ deltas, rich-text runs and PDF renderer. The Document menu and native Tvision
 dialogs support new/open/save/save as with unsaved guards and backups.
 Select with Shift+arrow or Ctrl+A, then apply bold/italic/underline, font family,
 point size, alignment or clear formatting. Page orientation and margins are
-stored in the original Office layout. F9 exports through the existing PDF engine.
+stored in the original Office layout. Ctrl+F9 exports through the existing PDF engine. F9 opens live console preview.
 Pango/Cairo are optional dynamically loaded runtime libraries; rich PDF requires
 them, but the terminal editor itself has no graphical link dependency.
 The terminal uses fixed-width screen cells, so stored typeface/size and precise
@@ -114,7 +114,7 @@ guards and PDF remain shared. Only one document model is active at a time.
   Small calculations run internally; advanced matrices lazily load system
   LAPACK. Without it, advanced matrix functions return #N/A; basic formulas work.
   SQLite is likewise loaded only when requested.
-- F2 saves ARP with numbered backups; F9 exports PDF. No graphical library is
+- F2 saves ARP with numbered backups; Ctrl+F9 exports PDF; F9 opens live console preview. No graphical library is
   linked directly into the terminal executable. Rich print libraries are optional.
 - Internal spreadsheet clipboard is per active document. Multiple worksheets,
   rich cell styles, GUI charts and DTP are not yet exposed by this terminal view.
@@ -122,3 +122,34 @@ guards and PDF remain shared. Only one document model is active at a time.
 Acceptance tests verify the same ARP model, sparse cells and translations,
 real SQLite SELECT/Pivot, non-overwrite and undo, optional LAPACK, and real PTY
 formula entry, range copy/paste, database import, PDF and workspace switch.
+
+
+## Phase 5: Direct Linux console print preview
+
+The optional preview helper shares the Office PDF output pipeline. It rasterizes
+only the selected PDF page with Poppler and fits it to the active display.
+There is no X11 or Wayland requirement for the direct console presenter.
+
+- F9 previews the current in-memory document without saving it; Ctrl+F9 exports
+  a permanent PDF. The temporary PDF is private and removed when the helper exits.
+- On a physical active Linux virtual terminal, the helper uses the kernel's DRM/KMS
+  driver and a dumb scanout buffer, not vendor-specific graphics code.
+  Use N/P (or Page Down/Page Up) to browse pages, Esc or Q to return.
+- Ordinary terminal emulators, SSH PTYs, inactive consoles and unavailable DRM
+  devices are rejected without modifying the document. The initial KMS backend
+  supports an active single-connector display only. It does not change the
+  system's display resolution or install a GPU driver.
+- Build with `libdrm-dev` (Debian/Ubuntu) or `libdrm` (Arch); Poppler command
+  line utilities (`poppler-utils` or `poppler`) are required for rasterization.
+  Pango/Cairo runtime libraries are required for rich PDF output. If the DRM
+  SDK is missing, the build still provides the PDF page-count/raster helper,
+  but not physical-console presentation. No root execution is requested.
+- The presenter saves the console state and attempts to restore it on normal
+  exit, VT switches and handled signals. Forced termination, driver failure
+  and hardware-specific modesetting/permissions remain hardware test cases.
+
+`bash platform/linux64/tvision-office-build.sh --test-core` exercises real
+multipage DTP PDF rendering through Poppler and the scanout pixel conversion
+without a graphics device. Physical DRM/VT switching still needs an actual
+console acceptance test. This phase provides the common preview engine; a
+terminal DTP design canvas is a separate next step.

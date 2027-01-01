@@ -21,6 +21,7 @@
 #include <tvision/tv.h>
 #include "word.h"
 #include "sheet_session.h"
+#include "../preview/preview.h"
 #include "ui.h"
 #include <algorithm>
 #include <cstdio>
@@ -31,11 +32,13 @@
 #include <new>
 #include <vector>
 #include <unistd.h>
+#include <cerrno>
+#include <sys/wait.h>
 namespace {
 using namespace ard_tv;
 enum : ushort { cNew=150,cOpen,cSave,cSaveAs,cUndo,cRedo,cAll,cBold,cItalic,cUnder,cFont,cSize,
     cLeft,cCenter,cRight,cJustify,cClear,cPortrait,cLandscape,cMargins,cPDF,cHelp,cNewWord,cNewSheet,cEditCell,cGoto,cCopy,cCut,cPaste,cCellClear,
-    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cQuit };
+    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cQuit };
 const TColorAttr paper=0x70,bar=0x1F,selection=0x3F;
 struct Line {size_t a,b,next;};
 class WordView : public TView {
@@ -273,6 +276,35 @@ class OfficeApp : public TApplication {
     void apply(ArFormat p,unsigned clear=0,bool para=false){
         view->status=ar_word_format(&doc,p,clear,para)?"Format applied":"Select text or a nonempty paragraph first";
     }
+    void preview(){
+        if(!commit())return;
+        if(!ar_preview_console()){
+            messageBox("Live KMS preview needs an active physical Linux TTY. Ctrl+F9 exports PDF here.",mfInformation|mfOKButton);
+            return;
+        }
+        char executable[4096];ssize_t len=readlink("/proc/self/exe",executable,sizeof executable-1);
+        if(len<1||static_cast<size_t>(len)>=sizeof executable-1){note("Cannot locate preview helper");return;}
+        executable[len]=0;std::string helper=executable;helper.resize(helper.find_last_of('/')+1);helper+="arderius-preview";
+        if(access(helper.c_str(),X_OK)!=0){note("Build arderius-preview with preview-build.sh");return;}
+        char tmp[]="/tmp/arderius-preview.XXXXXX";
+        if(!mkdtemp(tmp)){note("Cannot create private preview directory");return;}
+        std::string pdf=std::string(tmp)+"/page.pdf";
+        bool made=ar_office_pdf(&doc,pdf.c_str());int result=-1;
+        if(made){
+            // Leave Tvision's terminal state before the helper takes over the
+            // physical console. The helper restores the original scanout/VT.
+            suspend();
+            pid_t pid=fork();
+            if(pid==0){execl(helper.c_str(),helper.c_str(),"--kms",pdf.c_str(),static_cast<char *>(nullptr));_exit(127);}
+            if(pid>0){int status;pid_t got;do got=waitpid(pid,&status,0);while(got<0&&errno==EINTR);
+                if(got==pid&&WIFEXITED(status))result=WEXITSTATUS(status);}
+            resume();
+        }
+        unlink(pdf.c_str());unlink((pdf+".new").c_str());unlink((pdf+".tmp").c_str());rmdir(tmp);
+        if(!made)note("Preview PDF failed; document unchanged");
+        else if(result==0)note("Preview closed");
+        else messageBox("Preview unavailable. Check Poppler, DRM console access and optional libdrm build. Document unchanged.",mfInformation|mfOKButton);
+    }
     void command(ushort c){
         char path[4096]={};
         switch(c){
@@ -295,11 +327,12 @@ class OfficeApp : public TApplication {
             // Keep the active cell at A1 while selecting the whole sparse grid.
             doc.anchor_row=doc.row;doc.anchor_col=doc.col;doc.row=doc.col=0;
         }}else{ar_word_select(&doc,0,0);ar_word_select(&doc,std::strlen(ar_word_text(&doc)),1);}break;
+        case cPreview:preview();break;
         case cPDF:if(commit()){std::strcpy(path,grid?"sheet.pdf":"document.pdf");
             if(ask("Export PDF","New PDF path",path,sizeof path)){
                 if(ar_office_pdf(&doc,path))note("PDF exported");else messageBox("PDF export failed. Choose a new path; rich text needs Pango/Cairo.",mfError|mfOKButton);
             }}break;
-        case cHelp:messageBox(grid?"Type to replace a cell; F4 edits it. Enter/Tab applies; Esc cancels. Arrows and Shift+arrows navigate/select; Ctrl+G jumps to an address. Sheet/Data menus contain range, CSV, SQL and Pivot operations. F2 Save, F9 PDF.":"F2 Save, F3 Open, F9 Export PDF. Shift+arrows or Ctrl+A select. Ctrl+B/U and Alt+I format text. Font size and family are saved in the shared ARP document and used by PDF. Terminal display uses fixed-width cells.",mfInformation|mfOKButton);break;
+        case cHelp:messageBox(grid?"Type to replace a cell; F4 edits it. Enter/Tab applies; Esc cancels. Arrows and Shift+arrows navigate/select; Ctrl+G jumps to an address. Sheet/Data menus contain range, CSV, SQL and Pivot operations. F2 Save, F9 Preview, Ctrl+F9 PDF.":"F2 Save, F3 Open, F9 Preview, Ctrl+F9 Export PDF. Shift+arrows or Ctrl+A select. Ctrl+B/U and Alt+I format text. Font size and family are saved in the shared ARP document and used by PDF. Terminal display uses fixed-width cells.",mfInformation|mfOKButton);break;
         default:
             if(sheetCommand(c))break;
             if(view)wordCommand(c);
@@ -332,7 +365,7 @@ public:
         r.b.y=r.a.y+1;
         return new TMenuBar(r,*new TSubMenu("~F~ile",kbAltF)+
             *new TMenuItem("New",cNew,kbCtrlN)+*new TMenuItem("New Word Document",cNewWord,kbNoKey)+*new TMenuItem("New Spreadsheet",cNewSheet,kbNoKey)+newLine()+*new TMenuItem("Open...",cOpen,kbF3)+*new TMenuItem("Save",cSave,kbF2)+*new TMenuItem("Save As...",cSaveAs,kbShiftF2)+
-            *new TMenuItem("Export PDF...",cPDF,kbF9)+newLine()+*new TMenuItem("Exit",cQuit,kbAltX)+
+            *new TMenuItem("Print Preview",cPreview,kbF9)+*new TMenuItem("Export PDF...",cPDF,kbCtrlF9)+newLine()+*new TMenuItem("Exit",cQuit,kbAltX)+
             *new TSubMenu("~E~dit",kbAltE)+*new TMenuItem("Undo",cUndo,kbCtrlZ)+*new TMenuItem("Redo",cRedo,kbCtrlY)+*new TMenuItem("Select All",cAll,kbCtrlA)+
             *new TSubMenu("F~o~rmat",kbAltO)+*new TMenuItem("Bold",cBold,kbCtrlB)+*new TMenuItem("Italic",cItalic,kbAltI)+*new TMenuItem("Underline",cUnder,kbCtrlU)+
             *new TMenuItem("Font Family...",cFont,kbNoKey)+*new TMenuItem("Point Size...",cSize,kbNoKey)+newLine()+
@@ -346,7 +379,7 @@ public:
             *new TMenuItem("~E~xecute SQL...",cDbQuery,kbF6)+*new TMenuItem("~I~mport Result",cDbImport,kbF7)+*new TMenuItem("Build ~P~ivot...",cPivot,kbF8)+*new TMenuItem("Import Pi~v~ot",cPivotImport,kbNoKey)+
             *new TSubMenu("~H~elp",kbAltH)+*new TMenuItem("Keys...",cHelp,kbF1));
     }
-    static TStatusLine *initStatusLine(TRect r){r.a.y=r.b.y-1;return new TStatusLine(r,*new TStatusDef(0,0xFFFF)+*new TStatusItem("~F2~ Save",kbF2,cSave)+*new TStatusItem("~F3~ Open",kbF3,cOpen)+*new TStatusItem("~F9~ PDF",kbF9,cPDF)+*new TStatusItem("~Alt-X~ Exit",kbAltX,cQuit)+*new TStatusItem(nullptr,kbF10,cmMenu));}
+    static TStatusLine *initStatusLine(TRect r){r.a.y=r.b.y-1;return new TStatusLine(r,*new TStatusDef(0,0xFFFF)+*new TStatusItem("~F2~ Save",kbF2,cSave)+*new TStatusItem("~F3~ Open",kbF3,cOpen)+*new TStatusItem("~F9~ Preview",kbF9,cPreview)+*new TStatusItem("~Ctrl-F9~ PDF",kbCtrlF9,cPDF)+*new TStatusItem("~Alt-X~ Exit",kbAltX,cQuit)+*new TStatusItem(nullptr,kbF10,cmMenu));}
     void handleEvent(TEvent &e) override{
         if(e.what==evCommand&&(e.message.command==cQuit||e.message.command==cmQuit)){
             if(switchOk()){e.message.command=cmQuit;TApplication::handleEvent(e);}else clearEvent(e);return;

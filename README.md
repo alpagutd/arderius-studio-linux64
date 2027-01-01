@@ -153,3 +153,10 @@ documents, calculation engine, SQLite/Pivot and PDF pipeline as X11: `bash platf
 `build/linux64/arderius-office-tui`. Pango/Cairo runtime packages enable rich PDF.
 
 Launch the Spreadsheet directly with `build/linux64/arderius-office-tui --sheet`.
+
+The optional terminal Office print preview uses F9 on a physical active Linux
+TTY, with Poppler and a separate libdrm/KMS presenter; Ctrl+F9 exports PDF.
+No desktop server is required. Install `libdrm-dev poppler-utils` on Debian/Ubuntu
+(`libdrm poppler` on Arch) to build and use the optional presenter.
+See [console requirements and limitations](platform/linux64/TVISION.md#phase-5-direct-linux-console-print-preview).
+Physical GPU/console acceptance testing is still pending.

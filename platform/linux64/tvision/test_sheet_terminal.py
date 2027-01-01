@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory(prefix="ard-sheet-pty-") as tmp:
         t.wait_until(lambda: doc.exists() and doc.read_bytes()!=original,"changed spreadsheet ARP")
         assert doc.with_suffix(".arp.bak.1").read_bytes()==original
         subprocess.run([str(fixture),"--check",str(doc)],check=True)
-        t.wait_for(b"Export PDF",t.send(b"\x1b[20~"))
+        t.wait_for(b"Export PDF",t.send(b"\x1b[20;5~"))
         t.send(b"\r")
         pdf=Path(tmp)/"sheet.pdf"
         t.wait_until(lambda:pdf.exists() and pdf.read_bytes().rstrip().endswith(b"%%EOF"),"complete spreadsheet PDF")
@@ -63,7 +63,18 @@ with tempfile.TemporaryDirectory(prefix="ard-sheet-pty-") as tmp:
         t.wait_for(b"Open document",t.send(b"\x1bOR")) # F3 switch workspace
         t.send(b"word.arp")
         t.pump(.2)
-        t.send(b"\r")
-        t.wait_for(b"Word Processor")
+        t.wait_for(b"Font:",t.send(b"\r"))
+        # A real edit/save proves that the active workspace is Word,
+        # not merely a changed label in the terminal's ANSI redraw stream.
+        old_word=other.read_bytes()
+        t.send(b"Hello ")
+        t.pump(.2)
+        t.send(b"\x01")
+        t.pump(.2)
+        t.send(b"\x02")
+        t.pump(.2)
+        t.send(b"\x1bOQ")
+        t.wait_until(lambda:other.exists() and other.read_bytes()!=old_word,"updated Word ARP after workspace switch")
+        subprocess.run([str(word),"--check",str(other)],check=True)
         t.exit()
 print("PASS: real terminal Spreadsheet keyboard formulas, relative copy/paste, SQLite import, ARP/PDF save and automatic Word workspace switch")
