@@ -37,6 +37,8 @@ uint32_t ar_add(ArTimeline *t,unsigned kind,unsigned track,uint64_t start,uint64
 int ar_remove(ArTimeline *t,uint32_t id);
 uint32_t ar_split(ArTimeline *t,uint32_t id,uint64_t at);
 int ar_move(ArTimeline *t,uint32_t id,unsigned track,uint64_t start);
+/* Non-destructive clip controls. Values are validated before mutation. */
+int ar_clip_audio(ArTimeline *t,uint32_t id,int gain,int pan,uint64_t fadein,uint64_t fadeout);
 int ar_trim(ArTimeline *t,uint32_t id,uint64_t from,uint64_t to);
 uint64_t ar_duration(const ArTimeline *t);
 int ar_audible(const ArTimeline *t,unsigned track);

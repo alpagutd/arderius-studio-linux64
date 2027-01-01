@@ -20,16 +20,20 @@
 #include <tvision/tv.h>
 extern "C" {
 #include "../../../studio-preview/media-workspace-next/media/core/session.h"
+#include "../../../studio-preview/media-workspace-next/media/core/analysis.h"
 }
 #include "ui.h"
+#include "../vst3/catalog.h"
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <vector>
+#include <cstdlib>
 #include <unistd.h>
 namespace {
 using namespace ard_tv;
-enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32 };
+enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList };
 struct Session {
     ArTimeline timeline;ArSong song;ArHistory history;ArSessionTarget target{&timeline,&song};
     std::string path;bool dirty=false;
@@ -44,11 +48,20 @@ struct Session {
         ArSong before;ar_song_init(&before);
         if(!ar_song_clone(&before,&song))return false;
         bool ok=change()&&ar_session_record_song(&history,&target,&before);
-        ar_song_free(&before);if(ok)dirty=true;return ok;
+        ar_song_free(&before);if(ok)dirty=true;
+        return ok;
+    }
+    template<class F> bool editTimeline(F change){
+        ArTimeline before;ar_timeline_init(&before);
+        if(!ar_timeline_clone(&before,&timeline))return false;
+        bool ok=change()&&ar_session_record_timeline(&history,&target,&before);
+        ar_timeline_free(&before);if(ok)dirty=true;
+        return ok;
     }
     bool historyStep(bool redo){
         bool ok=redo?ar_history_redo(&history,&target):ar_history_undo(&history,&target);
-        if(ok)dirty=true;return ok;
+        if(ok)dirty=true;
+        return ok;
     }
     bool save(const char *p,bool replace){
         // Same shared checked/backup transaction as the X11 media workspace.
@@ -58,6 +71,8 @@ struct Session {
 };
 const TColorAttr bar=0x1F, field=0x07, audio=0x09, midi=0x0A, selected=0x6F, muted=0x08;
 #include "daw_piano.h"
+#include "daw_audio.h"
+#include "daw_vst3.h"
 class Arrangement : public TView {
     Session &s;
     unsigned first=0;uint64_t origin=0;uint32_t cursor=0;
@@ -127,9 +142,42 @@ public:
         ArPart *p=ar_part(&s.song,partId);
         if(p){id=ar_track_id(AR_LANE_MIDI,p->track);cursor=p->start;ensure();}
     }
+    ArClip *audioClip(){
+        ArLaneKind kind;unsigned slot;
+        if(!ar_track_route(id,&kind,&slot)||kind!=AR_LANE_AUDIO)return nullptr;
+        ArClip *found=nullptr;
+        for(size_t i=0;i<s.timeline.count;i++){ArClip &c=s.timeline.clips[i];if(c.track!=slot||c.kind!=AR_AUDIO)continue;
+            uint64_t a=ar_session_tick(&s.song,c.start),b=std::max(a+1,static_cast<uint64_t>(ar_session_tick(&s.song,c.start+c.len)));
+            if(cursor>=a&&cursor<b)found=&c;
+        }
+        return found;
+    }
+    void selectClip(uint32_t n){
+        ArClip *c=ar_clip(&s.timeline,n);
+        if(c){id=ar_track_id(AR_LANE_AUDIO,c->track);cursor=ar_session_tick(&s.song,c->start);ensure();}
+    }
+    void importAudio(){
+        ArLaneKind kind;unsigned slot;
+        if(!ar_track_route(id,&kind,&slot)||kind!=AR_LANE_AUDIO){status="Select an Audio track";drawView();return;}
+        char path[4096]={};if(!ask("Import Audio","PCM WAV 48kHz, mono/stereo, 16-bit",path,sizeof path))return;
+        char *full=realpath(path,nullptr);
+        if(!full||std::strlen(full)>=AR_PATH){free(full);status="Missing file or source path too long";drawView();return;}
+        ArSource src{};uint64_t at=0;uint32_t n=0;
+        bool ok=ar_source_open(&src,AR_AUDIO,full)&&ar_session_sample(&s.song,cursor,&at)&&s.editTimeline([&]{n=ar_add(&s.timeline,AR_AUDIO,slot,at,src.ticks,full);return n!=0;});
+        ar_source_close(&src);free(full);if(ok)selectClip(n);
+        status=ok?"Audio clip imported":"Import failed: require 48kHz 16-bit WAV";drawView();
+    }
     void nextPart(){
         ArLaneKind kind;unsigned slot;
-        if(!ar_track_route(id,&kind,&slot)||kind!=AR_LANE_MIDI)return;
+        if(!ar_track_route(id,&kind,&slot))return;
+        if(kind==AR_LANE_AUDIO){
+            ArClip *next=nullptr,*firstClip=nullptr;
+            for(size_t i=0;i<s.timeline.count;i++){ArClip &c=s.timeline.clips[i];if(c.track!=slot||c.kind!=AR_AUDIO)continue;
+                if(!firstClip||c.start<firstClip->start)firstClip=&c;
+                if(ar_session_tick(&s.song,c.start)>cursor&&(!next||c.start<next->start))next=&c;
+            }
+            if(!next)next=firstClip;if(next){selectClip(next->id);drawView();}return;
+        }
         ArPart *next=nullptr,*firstPart=nullptr;
         for(size_t i=0;i<s.song.count;i++){ArPart &p=s.song.parts[i];if(p.track!=slot)continue;
             if(!firstPart||p.start<firstPart->start)firstPart=&p;
@@ -165,7 +213,8 @@ public:
         int64_t value=static_cast<int64_t>(resize?p->length:p->start)+direction*static_cast<int64_t>(step());
         if(value<(resize?1:0)||value>UINT32_MAX){status="Part boundary reached";drawView();return;}
         bool ok=s.editSong([&]{return resize?ar_song_resize(&s.song,n,static_cast<uint32_t>(value))!=0:ar_song_move(&s.song,n,slot,static_cast<uint32_t>(value))!=0;});
-        if(ok)selectPart(n);status=ok?"Part updated":"Part overlaps or would truncate notes";drawView();
+        if(ok)selectPart(n);
+        status=ok?"Part updated":"Part overlaps or would truncate notes";drawView();
     }
     void zoom(bool in){scale=in?std::min(32u,scale*2):std::max(1u,scale/2);drawView();}
     void draw()override{
@@ -175,7 +224,7 @@ public:
         char info[128];uint64_t sample=0;ar_session_sample(&s.song,cursor,&sample);
         std::snprintf(info,sizeof info,"Bar %u Beat %u | Tick %u | %.2fs | %u cells/beat | Preview disabled",cursor/(4u*s.song.ppqn)+1,(cursor/s.song.ppqn)%4+1,cursor,static_cast<double>(sample)/AR_RATE,scale);
         line(1,info,field);
-        ArPart *activePart=part();
+        ArPart *activePart=part();ArClip *activeAudio=audioClip();
         for(int row=0;row<rows();row++){
             int y=row+2;unsigned pos=first+static_cast<unsigned>(row);
             if(pos>=AR_LANES){line(y,"",field);continue;}
@@ -190,7 +239,7 @@ public:
             b.moveStr(0,tv(safe(info)),lane==id?selected:color,gutter()-1);
             for(int x=gutter();x<size.x;x++)b.moveChar(x,(origin+static_cast<uint64_t>(x-gutter())*step())%s.song.ppqn==0?'|':'.',field,1);
             if(a){
-                for(size_t i=0;i<s.timeline.count;i++){const ArClip &c=s.timeline.clips[i];if(c.track==slot){uint64_t start=ar_session_tick(&s.song,c.start),end=ar_session_tick(&s.song,c.start+c.len);drawClip(b,start,std::max(start+1,end),c.kind==AR_VIDEO?'#':'=',color);}}
+                for(size_t i=0;i<s.timeline.count;i++){const ArClip &c=s.timeline.clips[i];if(c.track==slot){uint64_t start=ar_session_tick(&s.song,c.start),end=ar_session_tick(&s.song,c.start+c.len);drawClip(b,start,std::max(start+1,end),c.kind==AR_VIDEO?'#':'=',activeAudio==&c?selected:color);}}
             }else{
                 for(size_t i=0;i<s.song.count;i++){const ArPart &p=s.song.parts[i];if(p.track==slot)drawClip(b,p.start,static_cast<uint64_t>(p.start)+p.length,'+',activePart==&p?selected:color);}
             }
@@ -210,7 +259,7 @@ public:
                     cursor=static_cast<uint32_t>(std::min<uint64_t>(UINT32_MAX,t));
                 }
                 drawView();
-                if(p.x>=gutter()&&(e.mouse.eventFlags&meDoubleClick)&&part()){
+                if(p.x>=gutter()&&(e.mouse.eventFlags&meDoubleClick)&&(part()||audioClip())){
                     TEvent open{};open.what=evCommand;open.message.command=cPiano;putEvent(open);
                 }
                 if(p.x<gutter()){
@@ -234,7 +283,7 @@ public:
                 else {int64_t c=static_cast<int64_t>(cursor)+(k==kbLeft?-1:1)*static_cast<int64_t>(step());cursor=static_cast<uint32_t>(std::max<int64_t>(0,std::min<int64_t>(UINT32_MAX,c)));}
             }
             else if(k==kbTab)nextPart();
-            else if(k==kbIns)addPart();
+            else if(k==kbIns){ArLaneKind kind;if(ar_track_route(id,&kind,nullptr)&&kind==AR_LANE_AUDIO)importAudio();else addPart();}
             else if(k==kbDel)removePart();
             else if(k==kbHome)cursor=0;
             else {TView::handleEvent(e);return;}
@@ -244,27 +293,33 @@ public:
     }
 };
 class DawApp:public TApplication{
-    Session &s;Arrangement *view;PianoRoll *piano=nullptr;
+    Session &s;Arrangement *view;PianoRoll *piano=nullptr;AudioEditor *wave=nullptr;
+    bool editing()const{return piano||wave;}
     void updateMenus(){
-        for(ushort c=cPartAdd;c<=cPartLonger;c++){if(piano)disableCommand(c);else enableCommand(c);}
+        for(ushort c=cPartAdd;c<=cPartLonger;c++){if(editing())disableCommand(c);else enableCommand(c);}
         for(ushort c=cNoteAdd;c<=cGrid32;c++){if(piano)enableCommand(c);else disableCommand(c);}
-        for(ushort c=cRename;c<=cMoveDown;c++){if(piano)disableCommand(c);else enableCommand(c);}
+        for(ushort c=cRename;c<=cMoveDown;c++){if(editing())disableCommand(c);else enableCommand(c);}
+        if(editing())disableCommand(cAudioImport);else enableCommand(cAudioImport);
+        for(ushort c=cAudioSplit;c<=cAudioControls;c++){if(wave)enableCommand(c);else disableCommand(c);}
     }
-    void redraw(){if(piano)piano->drawView();else view->drawView();}
+    void redraw(){if(piano)piano->drawView();else if(wave)wave->drawView();else view->drawView();}
     void closePiano(){
-        if(!piano)return;
-        uint32_t n=piano->id;deskTop->remove(piano);TObject::destroy(piano);piano=nullptr;
-        view->selectPart(n);view->show();view->select();updateMenus();view->drawView();
+        if(!editing())return;
+        if(piano){uint32_t n=piano->id;deskTop->remove(piano);TObject::destroy(piano);piano=nullptr;view->selectPart(n);}
+        if(wave){uint32_t n=wave->id;deskTop->remove(wave);TObject::destroy(wave);wave=nullptr;view->selectClip(n);}
+        view->show();view->select();updateMenus();view->drawView();
     }
     void pianoToggle(){
-        if(piano){closePiano();return;}
-        ArPart *p=view->part();if(!p){view->status="Select a MIDI part, or Insert to create one";view->drawView();return;}
+        if(editing()){closePiano();return;}
+        ArClip *c=view->audioClip();if(c){uint32_t n=c->id;view->hide();wave=new AudioEditor(deskTop->getExtent(),s,n);deskTop->insert(wave);wave->select();updateMenus();return;}
+        ArPart *p=view->part();if(!p){view->status="Select an Audio clip or MIDI part (Insert to add)";view->drawView();return;}
         uint32_t id=p->id;view->hide();piano=new PianoRoll(deskTop->getExtent(),s,id);deskTop->insert(piano);piano->select();updateMenus();
     }
     void history(bool redo){
         bool ok=s.historyStep(redo);
-        if(piano&&!piano->part())closePiano();
+        if((piano&&!piano->part())||(wave&&!wave->clip()))closePiano();
         if(piano)piano->status=ok?"Edit restored":"Nothing to undo or redo";
+        else if(wave)wave->status=ok?"Edit restored":"Nothing to undo or redo";
         else view->status=ok?"Edit restored":"Nothing to undo or redo";
         redraw();
     }
@@ -276,7 +331,7 @@ class DawApp:public TApplication{
         bool exists=ar_fs_exists(path);
         if(exists&&s.path!=path&&messageBox("Replace project? Backup will be kept.",mfConfirmation|mfYesNoCancel)!=cmYes)return false;
         if(!s.save(path,exists)){messageBox("Cannot save project. Check path and backup.",mfError|mfOKButton);return false;}
-        if(piano)piano->status="Project saved";else view->status="Project saved";redraw();return true;
+        if(piano)piano->status="Project saved";else if(wave)wave->status="Project saved";else view->status="Project saved";redraw();return true;
     }
     bool switchOk(){if(!s.dirty)return true;auto r=messageBox("Save modified project?",mfConfirmation|mfYesNoCancel);return r==cmNo||(r==cmYes&&save(false));}
 public:
@@ -288,9 +343,11 @@ public:
         return new TMenuBar(r,*new TSubMenu("~F~ile",kbAltF)+
             *new TMenuItem("New",cNew,kbCtrlN)+*new TMenuItem("Open...",cOpen,kbF3)+*new TMenuItem("Save",cSave,kbF2)+*new TMenuItem("Save As...",cSaveAs,kbShiftF2)+newLine()+*new TMenuItem("Exit",cQuit,kbAltX)+
             *new TSubMenu("~T~rack",kbAltT)+*new TMenuItem("Rename...",cRename,kbF6)+*new TMenuItem("Move Up",cMoveUp,kbCtrlUp)+*new TMenuItem("Move Down",cMoveDown,kbCtrlDown)+
-            *new TSubMenu("~P~art",kbAltP)+*new TMenuItem("Piano Roll / Arrangement",cPiano,kbF4)+
+            *new TSubMenu("~P~art",kbAltP)+*new TMenuItem("Open Editor / Arrangement",cPiano,kbF4)+
             *new TMenuItem("New MIDI Part",cPartAdd,kbNoKey)+*new TMenuItem("Delete Part",cPartDelete,kbNoKey)+*new TMenuItem("Duplicate Part",cPartDuplicate,kbCtrlD)+
             *new TMenuItem("Move Left",cPartLeft,kbNoKey)+*new TMenuItem("Move Right",cPartRight,kbNoKey)+*new TMenuItem("Shorten",cPartShorter,kbNoKey)+*new TMenuItem("Lengthen",cPartLonger,kbNoKey)+
+            *new TSubMenu("~A~udio",kbAltA)+*new TMenuItem("Import WAV...",cAudioImport,kbNoKey)+*new TMenuItem("Split at Cursor",cAudioSplit,kbNoKey)+*new TMenuItem("Trim to Range",cAudioTrim,kbNoKey)+*new TMenuItem("Clip Controls...",cAudioControls,kbNoKey)+
+            *new TMenuItem("Find VST3 Plug-ins...",cVstList,kbNoKey)+
             *new TSubMenu("~N~ote",kbAltN)+*new TMenuItem("Insert Note",cNoteAdd,kbNoKey)+*new TMenuItem("Delete Note",cNoteDelete,kbNoKey)+*new TMenuItem("Quantize Part",cQuantize,kbCtrlQ)+newLine()+
             *new TMenuItem("Grid 1/4",cGrid4,kbNoKey)+*new TMenuItem("Grid 1/8",cGrid8,kbNoKey)+*new TMenuItem("Grid 1/16",cGrid16,kbNoKey)+*new TMenuItem("Grid 1/32",cGrid32,kbNoKey)+
             *new TSubMenu("~E~dit",kbAltE)+*new TMenuItem("Undo",cUndo,kbCtrlZ)+*new TMenuItem("Redo",cRedo,kbCtrlY)+
@@ -299,13 +356,13 @@ public:
     }
     static TStatusLine *initStatusLine(TRect r){
         r.a.y=r.b.y-1;
-        return new TStatusLine(r,*new TStatusDef(0,0xFFFF)+*new TStatusItem("~F2~ Save",kbF2,cSave)+*new TStatusItem("~F3~ Open",kbF3,cOpen)+*new TStatusItem("~F4~ Piano Roll",kbF4,cPiano)+*new TStatusItem("~F6~ Rename",kbF6,cRename)+*new TStatusItem("~Alt-X~ Exit",kbAltX,cQuit)+*new TStatusItem(nullptr,kbF10,cmMenu));
+        return new TStatusLine(r,*new TStatusDef(0,0xFFFF)+*new TStatusItem("~F2~ Save",kbF2,cSave)+*new TStatusItem("~F3~ Open",kbF3,cOpen)+*new TStatusItem("~F4~ Editor",kbF4,cPiano)+*new TStatusItem("~F6~ Rename",kbF6,cRename)+*new TStatusItem("~Alt-X~ Exit",kbAltX,cQuit)+*new TStatusItem(nullptr,kbF10,cmMenu));
     }
     void handleEvent(TEvent &e)override{
         if(e.what==evCommand&&(e.message.command==cQuit||e.message.command==cmQuit)){
             if(switchOk()){e.message.command=cmQuit;TApplication::handleEvent(e);}else clearEvent(e);return;
         }
-        if(e.what==evKeyDown&&((!piano&&e.keyDown.keyCode==kbEnter)||(piano&&e.keyDown.keyCode==kbEsc))){
+        if(e.what==evKeyDown&&((!editing()&&e.keyDown.keyCode==kbEnter)||(editing()&&e.keyDown.keyCode==kbEsc))){
             pianoToggle();clearEvent(e);return;
         }
         if(piano&&e.what==evKeyDown&&(e.keyDown.keyCode==kbCtrlUp||e.keyDown.keyCode==kbCtrlDown)){
@@ -320,15 +377,18 @@ public:
         case cRename:if(!piano)view->rename();break;
         case cMoveUp:if(piano)piano->transform(0,1,0,0);else view->adjacent(-1);break;case cMoveDown:if(piano)piano->transform(0,-1,0,0);else view->adjacent(1);break;
         case cUndo:history(false);break;case cRedo:history(true);break;
-        case cZoomIn:if(piano)piano->zoom(true);else view->zoom(true);break;case cZoomOut:if(piano)piano->zoom(false);else view->zoom(false);break;
+        case cZoomIn:if(piano)piano->zoom(true);else if(wave)wave->zoom(true);else view->zoom(true);break;case cZoomOut:if(piano)piano->zoom(false);else if(wave)wave->zoom(false);else view->zoom(false);break;
         case cPiano:pianoToggle();break;
+        case cAudioImport:if(!editing())view->importAudio();break;
+        case cAudioSplit:if(wave)wave->split();break;case cAudioTrim:if(wave)wave->trim();break;case cAudioControls:if(wave)wave->controls();break;
+        case cVstList:showVst3();break;
         case cPartAdd:if(!piano)view->addPart();break;case cPartDelete:if(!piano)view->removePart();break;case cPartDuplicate:if(!piano)view->duplicatePart();break;
         case cPartLeft:if(!piano)view->movePart(-1,false);break;case cPartRight:if(!piano)view->movePart(1,false);break;
         case cPartShorter:if(!piano)view->movePart(-1,true);break;case cPartLonger:if(!piano)view->movePart(1,true);break;
         case cNoteAdd:if(piano)piano->add(false);break;case cNoteDelete:if(piano)piano->remove();break;
         case cQuantize:if(piano)piano->quantize();break;
         case cGrid4:case cGrid8:case cGrid16:case cGrid32:if(piano)piano->setGrid(1u<<(e.message.command-cGrid4));break;
-        case cHelp:messageBox(piano?"Piano Roll: arrows navigate, Space toggles notes, Insert/Delete add/remove. Ctrl+arrows move pitch or time; Shift+Left/Right changes length; +/- velocity. Note menu changes grid and quantizes. Esc returns.":"Arrangement: Up/Down select; Ctrl+Up/Down reorders. Left/Right moves time cursor. Insert creates MIDI part, Tab selects next part, F4 opens Piano Roll. Ctrl+Left/Right moves part; Shift+Left/Right resizes. Ctrl+Z/Y undo/redo. Live playback is not enabled.",mfInformation|mfOKButton);break;
+        case cHelp:messageBox(wave?"Audio Editor: Left/Right seek; Shift+arrows fine seek; I/O mark range, T trims; S splits; +/- gain; F/G fades; Ctrl+Left/Right moves clip. Audio menu offers clip controls. Esc returns.":piano?"Piano Roll: arrows navigate, Space toggles notes, Insert/Delete add/remove. Ctrl+arrows move pitch or time; Shift+Left/Right changes length; +/- velocity. Note menu changes grid and quantizes. Esc returns.":"Arrangement: Up/Down select; Ctrl+Up/Down reorders. Left/Right moves time cursor. Insert creates MIDI part, Tab selects next part, F4 opens Piano Roll. Ctrl+Left/Right moves part; Shift+Left/Right resizes. Ctrl+Z/Y undo/redo. Live playback is not enabled.",mfInformation|mfOKButton);break;
         default:return;
         }
         clearEvent(e);

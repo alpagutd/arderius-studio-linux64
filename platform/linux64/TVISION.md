@@ -205,7 +205,7 @@ build/linux64/arderius-daw-tui path/to/session.arm
   standalone ATL/AMS files retain their original formats and do not store layout.
 - X11 preserves the layout through ARM save/open but still paints its original
   separate lanes. Terminal arrangement is the first view of the mixed order.
-- Audio clip editing, track creation/removal beyond the existing slots, live
+- Track creation/removal beyond the existing slots, live
   playback and Mixer are follow-up stages. Video is a placeholder without
   frame preview. No X11 or graphical runtime dependency is introduced.
 
@@ -225,5 +225,30 @@ build/linux64/arderius-daw-tui path/to/session.arm
   One chronological journal covers timeline/track edits and MIDI changes;
   undo/redo swaps retained snapshots without allocating during restoration.
 - The same versioned ARM session retains the edited notes and existing audio.
-  Time signature is 4/4 in this ruler; tempo/time-signature editing, audio editor,
+  Time signature is 4/4 in this ruler; tempo/time-signature editing,
   live playback and recording are not part of this phase.
+
+## DAW phase 3: Audio Editor and VST3 discovery
+
+- Select an Audio track and use Insert or Audio > Import WAV. The shared
+  native PCM reader accepts 48 kHz 16-bit mono/stereo WAV; other formats
+  require conversion. Tab selects a clip, F4/Enter/double-click opens Audio Editor.
+- The source waveform is a bounded sampled preview, not an exact peak scan.
+  Zoom and seek reuse its cache until geometry or source range changes.
+- Left/Right seeks, Shift+arrows moves in single samples, I/O marks a range,
+  T trims, S splits, +/- adjusts gain, F/G set fades, Ctrl+Left/Right moves
+  a clip by 100 ms; Audio > Clip Controls edits gain/pan/fades numerically.
+  All changes are non-destructive and use the same session journal.
+- Audio > Find VST3 Plug-ins discovers native ELF64 modules in Steinberg's
+  Linux directories and optional chosen directory. It deduplicates paths
+  and avoids symlink cycles. It does not load code in the DAW.
+- Optional official MIT VST3 SDK 3.8+ factory inspector:
+  ```sh
+  ARDERIUS_VST3_SDK=/path/to/vst3sdk bash platform/linux64/vst3-build.sh
+  timeout 15s build/linux64/arderius-vst3-probe /path/to/Plugin.vst3/Contents/x86_64-linux/Plugin.so
+  ```
+  A candidate is not a validated plug-in. Inspect only trusted installed
+  modules; the probe process executes native third-party code. SDK and
+  plugin are not required for ordinary editing. DSP processing/instruments,
+  parameter UI, automation and state persistence remain to be implemented
+  and verified with native effects. No VST3 processing is advertised yet.

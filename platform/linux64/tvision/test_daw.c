@@ -1,4 +1,5 @@
 #include "../../../studio-preview/media-workspace-next/media/core/session.h"
+#include "../../../studio-preview/media-workspace-next/media/core/analysis.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,6 +26,13 @@ int main(int argc,char **argv){
     }else if(argc==3&&!strcmp(argv[1],"--check")){
         assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
         assert(t.layout.order[0]==ar_track_id(AR_LANE_MIDI,0)&&t.layout.order[1]==ar_track_id(AR_LANE_AUDIO,0));
+    }else if(argc==3&&!strcmp(argv[1],"--check-audio")){
+        assert(ar_session_load(&t,&s,argv[2])&&t.count==3&&s.count==1);
+        ArClip *left=ar_clip(&t,1),*right=ar_clip(&t,3);
+        assert(left&&right&&left->len==24000&&right->len==24000&&left->in==0&&right->in==24000);
+        assert(left->gain==110&&left->fadein==2400&&left->start==16800&&right->start==36000);
+        assert(!strcmp(left->path,right->path)&&s.parts[0].notes.count==1);
+        puts("PASS: Audio Editor non-destructive split, gain, fade and move saved");
     }else if(argc==3&&!strcmp(argv[1],"--check-piano")){
         assert(ar_session_load(&t,&s,argv[2]));
         assert(t.count==2&&t.clips[0].start==12000&&s.count==2&&s.parts[0].notes.count==1);
@@ -83,6 +91,16 @@ int main(int argc,char **argv){
         assert(ar_song_valid(&s)&&ar_timeline_valid(&t)&&ar_session_save(&t,&s,"notes.arm",0)&&ar_session_load(&u,&v,"notes.arm"));
         assert(v.count==2&&ar_part(&v,id)->notes.notes[0].key==62&&u.count==2);
         ar_song_free(&prior);
+        ar_history_clear(&h);
+        assert(ar_timeline_clone(&b,&t));
+        assert(!ar_clip_audio(&t,1,201,0,0,0)&&!ar_clip_audio(&t,1,100,0,48001,0)&&!ar_clip_audio(&t,2,100,0,0,0));
+        assert(ar_clip_audio(&t,1,120,-20,2400,4800));
+        uint32_t right=ar_split(&t,1,36000);assert(right&&ar_clip(&t,right)->in==24000&&ar_clip(&t,1)->len==24000);
+        assert(ar_trim(&t,right,1200,24000)&&ar_clip(&t,right)->in==25200);
+        assert(ar_session_record_timeline(&h,&target,&b));
+        assert(ar_history_undo(&h,&target)&&t.count==2&&ar_clip(&t,1)->len==48000);
+        assert(ar_history_redo(&h,&target)&&t.count==3&&ar_clip(&t,right)->in==25200);
+        puts("PASS: audio control bounds, split/trim source alignment and unified undo");
         puts("PASS: part-local note hit, overlap and bounds guards, edit/resize/delete, chronological shared history and ARM roundtrip");
         puts("PASS: mixed stable track IDs, rename/reorder, undo/redo, routing and clip positions, v1 migration, v2 roundtrip, corrupt order isolation");
     }

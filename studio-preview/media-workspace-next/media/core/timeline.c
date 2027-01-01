@@ -83,6 +83,10 @@ uint32_t ar_split(ArTimeline *t,uint32_t id,uint64_t at){ArClip *c=ar_clip(t,id)
  a.fadein=a.fadein<a.len?a.fadein:a.len;a.fadeout=0;b.fadein=0;b.fadeout=b.fadeout<b.len?b.fadeout:b.len;
  if(!grow(t))return 0;*ar_clip(t,id)=a;t->clips[t->count++]=b;t->next++;return b.id;}
 int ar_move(ArTimeline *t,uint32_t id,unsigned track,uint64_t start){ArClip *c=ar_clip(t,id);if(!c||track>=AR_TRACKS||start>MAXTIME-c->len)return 0;c->track=track;c->start=start;return 1;}
+int ar_clip_audio(ArTimeline *t,uint32_t id,int gain,int pan,uint64_t fadein,uint64_t fadeout){
+ ArClip *c=ar_clip(t,id);if(!c||c->kind!=AR_AUDIO||gain<0||gain>200||pan< -100||pan>100||fadein>c->len||fadeout>c->len)return 0;
+ c->gain=gain;c->pan=pan;c->fadein=fadein;c->fadeout=fadeout;return 1;
+}
 int ar_trim(ArTimeline *t,uint32_t id,uint64_t from,uint64_t to){ArClip *c=ar_clip(t,id);if(!c||from>=to||to>c->len)return 0;c->in+=from;c->start+=from;c->len=to-from;if(c->fadein>c->len)c->fadein=c->len;if(c->fadeout>c->len)c->fadeout=c->len;return 1;}
 uint64_t ar_duration(const ArTimeline *t){uint64_t n=0;for(size_t i=0;i<t->count;i++)if(t->clips[i].start+t->clips[i].len>n)n=t->clips[i].start+t->clips[i].len;return n;}
 int ar_audible(const ArTimeline *t,unsigned track){return track<AR_TRACKS&&!(t->mute&(1u<<track))&&(!t->solo||(t->solo&(1u<<track)));}

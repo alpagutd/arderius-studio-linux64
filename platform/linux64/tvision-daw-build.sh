@@ -18,6 +18,8 @@ for f in "${sources[@]}";do
     objs+=("$obj")
 done
 if [[ "${1:-}" == --test || "${1:-}" == --test-core ]];then
+    "$CXX" -std=c++14 -O2 -Wall -Wextra -fPIE -pie "$HERE/vst3/catalog.cpp" "$HERE/vst3/test_catalog.cpp" -o "$B/test-vst3-catalog"
+    "$B/test-vst3-catalog"
     "$CC" "${flags[@]}" "$HERE/tvision/test_daw.c" "${objs[@]}" -lm -o "$B/test-tvision-daw"
     tmp=$(mktemp -d);trap 'rm -rf "$tmp"' EXIT
     (cd "$tmp"; "$B/test-tvision-daw")
@@ -25,7 +27,7 @@ if [[ "${1:-}" == --test || "${1:-}" == --test-core ]];then
     rm -rf "$tmp";trap - EXIT
 fi
 source "$HERE/tvision-sdk.sh"
-"$CXX" -std=c++14 -O2 -Wall -Wextra -Wno-deprecated -Wno-unknown-pragmas -ffunction-sections -fdata-sections -I"$TV/include" -I"$S/core" -I"$S/media/core" "$HERE/tvision/daw.cpp" "${objs[@]}" "$B/tvision-sdk/build/libtvision.a" "${curses_libs[@]}" -lm -Wl,--gc-sections -o "$B/arderius-daw-tui"
+"$CXX" -std=c++14 -O2 -Wall -Wextra -Wno-deprecated -Wno-unknown-pragmas -ffunction-sections -fdata-sections -I"$TV/include" -I"$S/core" -I"$S/media/core" "$HERE/tvision/daw.cpp" "$HERE/vst3/catalog.cpp" "${objs[@]}" "$B/tvision-sdk/build/libtvision.a" "${curses_libs[@]}" -lm -Wl,--gc-sections -o "$B/arderius-daw-tui"
 echo "Tvision DAW: $B/arderius-daw-tui"
 if [[ "${1:-}" == --test ]];then
     python3 "$HERE/tvision/test_daw_terminal.py" "$B/arderius-daw-tui"
