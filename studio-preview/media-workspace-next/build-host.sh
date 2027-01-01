@@ -38,6 +38,14 @@ cc "${FLAGS[@]}" -DAR_HOST_TEST -Itests/mock "${COMMON[@]}" tests/test_mode_ui.c
 if command -v pdfinfo >/dev/null; then
     pdfinfo modes-test/word.pdf | grep -E "^Pages:|^Page size:"
     pdfinfo modes-test/sheet.pdf | grep -E "^Pages:|^Page size:"
+    python3 - <<'PYTEST'
+import re, subprocess
+for filename,expected in [('word-a5.pdf',(148*72/25.4,210*72/25.4)),('word-custom.pdf',(180.5*72/25.4,250*72/25.4)),('dtp-legal.pdf',(612,1008))]:
+    output=subprocess.check_output(['pdfinfo','modes-test/'+filename],text=True)
+    found=re.search(r'Page size:\s+([\d.]+) x ([\d.]+) pts',output)
+    assert found and all(abs(float(v)-e)<0.05 for v,e in zip(found.groups(),expected)),output
+    print(filename,found.group(0))
+PYTEST
 fi
 echo "===== DTP TABLE EDITING AND UNSAVED DOCUMENT GUARD ====="
 mkdir -p table-guard-test
@@ -48,7 +56,7 @@ mkdir -p palettes-test
 cc "${FLAGS[@]}" -DAR_HOST_TEST -Itests/mock "${COMMON[@]}" tests/test_palettes.c main-mock.o -lm -o test-palettes
 (cd palettes-test && ../test-palettes)
 if command -v pdfinfo >/dev/null; then
-    pdfinfo palettes-test/document.pdf | grep -E "^Page size: +841\.89 x 595\.276 pts"
+    pdfinfo palettes-test/document.pdf | grep -E "^Page size: +595\.276 x 419\.528 pts"
 fi
 echo "===== OFFICE PRODUCTIVITY REGRESSION ====="
 mkdir -p pro-test

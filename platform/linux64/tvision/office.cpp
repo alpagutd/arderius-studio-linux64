@@ -44,7 +44,7 @@ namespace {
 using namespace ard_tv;
 enum : ushort { cNew=150,cOpen,cSave,cSaveAs,cUndo,cRedo,cAll,cBold,cItalic,cUnder,cFont,cSize,
     cLeft,cCenter,cRight,cJustify,cClear,cPortrait,cLandscape,cMargins,cPDF,cHelp,cNewWord,cNewSheet,cEditCell,cGoto,cCopy,cCut,cPaste,cCellClear,
-    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cGuides,cQuit };
+    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cGuides,cPaper,cQuit };
 const TColorAttr paper=0x70,bar=0x1F,selection=0x3F,toolColor=0x17;
 class NamedFontList : public TListViewer {
     const ArFontList &fonts;
@@ -107,6 +107,25 @@ static bool chooseFont(char *name,size_t cap){
     if(ok){const char *chosen=fonts.names[list->focused];ok=strlen(chosen)<cap;if(ok)strcpy(name,chosen);}
     TObject::destroy(dialog);ar_font_list_free(&fonts);return ok;
 }
+static bool choosePaper(ArOfficeLayout &layout){
+    char *names[AR_PAPER_COUNT];for(unsigned i=0;i<AR_PAPER_COUNT;i++)names[i]=const_cast<char *>(page_paper_name(i));
+    ArFontList choices{};choices.names=names;choices.count=AR_PAPER_COUNT;
+    auto *dialog=new TDialog(TRect(0,0,44,16),"Paper size");dialog->options|=ofCentered;
+    dialog->insert(new TStaticText(TRect(2,1,42,2),"Choose physical paper (arrows / Enter)"));
+    auto *list=new NamedFontList(TRect(2,3,41,11),nullptr,choices);dialog->insert(list);list->focusItem(layout.paper);
+    dialog->insert(new TButton(TRect(20,12,30,14),"Apply",cmOK,bfDefault));
+    dialog->insert(new TButton(TRect(32,12,42,14),"Cancel",cmCancel,bfNormal));
+    list->select();ushort result=TProgram::deskTop->execView(dialog);
+    int selected=list->focused;TObject::destroy(dialog);
+    if(result!=cmOK||selected<0||selected>=AR_PAPER_COUNT)return false;
+    layout.paper=selected;
+    if(selected==AR_PAPER_CUSTOM){
+        char mm[40];std::snprintf(mm,sizeof mm,"%.1f %.1f",layout.custom_w10?layout.custom_w10/10.:210.,layout.custom_h10?layout.custom_h10/10.:297.);
+        if(!ask("Custom paper","Width height (mm; 100-1000)",mm,sizeof mm))return false;
+        if(!page_paper_custom(&layout,mm)){messageBox("Invalid dimensions.",mfError|mfOKButton);return false;}
+    }else layout.custom_w10=layout.custom_h10=0;
+    return true;
+}
 struct Line {size_t a,b,next;};
 class WordView : public TView {
     std::vector<Line> lines;
@@ -164,7 +183,7 @@ class WordView : public TView {
         TDrawBuffer first;first.moveChar(0,' ',bar,size.x);int x=0;
         tool(first,x,1,6,"+New",cNew);tool(first,x,1,7,">Open",cOpen);tool(first,x,1,6,"Save",cSave);
         tool(first,x,1,7,"<Undo",cUndo);tool(first,x,1,7,">Redo",cRedo);
-        tool(first,x,1,5,"PDF",cPDF);tool(first,x,1,12,"F9 Preview",cPreview);
+        tool(first,x,1,5,"PDF",cPDF);tool(first,x,1,12,"F9 Preview",cPreview);tool(first,x,1,12,std::string(page_paper_name(doc.doc.layout.paper))+" Paper",cPaper);
         writeLine(0,1,size.x,1,first);
         TDrawBuffer second;second.moveChar(0,' ',bar,size.x);x=0;
         ArFormat r=ar_rich_at(&f->rich,ar_word_start(&doc));
@@ -287,6 +306,7 @@ class OfficeApp : public TApplication {
         for(ushort c=cBold;c<=cMargins;c++){if(!view||(doc.doc.mode==AR_MODE_DTP&&c>=cPortrait))disableCommand(c);else enableCommand(c);}
         for(ushort c=cEditCell;c<=cMath;c++){if(grid)enableCommand(c);else disableCommand(c);}
         for(ushort c=cStory;c<=cGuides;c++){if(layoutView||(c==cStory&&doc.doc.mode==AR_MODE_DTP))enableCommand(c);else disableCommand(c);}
+        if(doc.doc.mode!=AR_MODE_SHEET){enableCommand(cPaper);enableCommand(cPortrait);enableCommand(cLandscape);}else{disableCommand(cPaper);disableCommand(cPortrait);disableCommand(cLandscape);}
         // CSV import may create a spreadsheet from either workspace.
         enableCommand(cCSVOpen);
     }
@@ -434,12 +454,20 @@ class OfficeApp : public TApplication {
             // Keep the active cell at A1 while selecting the whole sparse grid.
             doc.anchor_row=doc.row;doc.anchor_col=doc.col;doc.row=doc.col=0;
         }}else if(view){ar_word_select(&doc,0,0);ar_word_select(&doc,std::strlen(ar_word_text(&doc)),1);}break;
+        case cPaper:case cPortrait:case cLandscape:{
+            if(doc.doc.mode==AR_MODE_SHEET)break;ArOfficeLayout l=doc.doc.layout;
+            if(c==cPaper){if(!choosePaper(l))break;}
+            else if(doc.doc.mode==AR_MODE_DTP)l.dtp_portrait=c==cPortrait;else l.word_landscape=c==cLandscape;
+            if(std::memcmp(&l,&doc.doc.layout,sizeof l)==0)break;
+            if(change_layout(&doc.doc,&doc.history,l)){doc.dirty=1;note("Page layout changed");}
+            else note("Existing objects or margins do not fit this paper");
+            break;}
         case cPreview:preview();break;
         case cPDF:if(commit()){std::strcpy(path,grid?"sheet.pdf":doc.doc.mode==AR_MODE_DTP?"layout.pdf":"document.pdf");
             if(ask("Export PDF","New PDF path",path,sizeof path)){
                 if(ar_office_pdf(&doc,path))note("PDF exported");else messageBox("PDF export failed. Choose a new path; rich text needs Pango/Cairo.",mfError|mfOKButton);
             }}break;
-        case cHelp:messageBox(layoutView?"Tab selects objects; arrows move, Shift+arrows resize. Drag with mouse. F4 edit story, F5 add page, Ctrl+T add text, PgUp/PgDn navigate. Use Layout menu for objects, layers and data. F9 preview; Ctrl+F9 PDF.":grid?"Type to replace a cell; F4 edits it. Enter/Tab applies; Esc cancels. Arrows and Shift+arrows navigate/select; Ctrl+G jumps to an address. Sheet/Data menus contain range, CSV, SQL and Pivot operations. F2 Save, F9 Preview, Ctrl+F9 PDF.":"F2 Save, F3 Open, F9 Preview, Ctrl+F9 Export PDF. Shift+arrows or Ctrl+A select. Ctrl+B/U and Alt+I format text. F6 Font, F7 Point Size. Font size and family are saved in the shared ARP document and used by PDF. Terminal display uses fixed-width cells.",mfInformation|mfOKButton);break;
+        case cHelp:messageBox(layoutView?"Tab selects objects; arrows move, Shift+arrows resize. Drag with mouse. F4 edit story, F5 add page, Ctrl+T add text, PgUp/PgDn navigate. Use Layout menu for objects, layers and data. F8 Paper; F9 preview (+/- zoom, f/w fit, arrows pan); Ctrl+F9 PDF.":grid?"Type to replace a cell; F4 edits it. Enter/Tab applies; Esc cancels. Arrows and Shift+arrows navigate/select; Ctrl+G jumps to an address. Sheet/Data menus contain range, CSV, SQL and Pivot operations. F2 Save, F9 Preview, Ctrl+F9 PDF.":"F2 Save, F3 Open, F9 Preview, Ctrl+F9 Export PDF. Shift+arrows or Ctrl+A select. Ctrl+B/U and Alt+I format text. F6 Font, F7 Point Size, F8 Paper. Preview: +/- zoom, f/w fit, arrows pan. Font size and family are saved in the shared ARP document and used by PDF. Terminal display uses fixed-width cells.",mfInformation|mfOKButton);break;
         default:
             if(sheetCommand(c)||dtpCommand(c))break;
             if(view)wordCommand(c);
@@ -486,7 +514,7 @@ class OfficeApp : public TApplication {
             // Bound input to logical page units before the shared normalizer.
             char *at=path,*end=nullptr;bool valid=true;
             for(long &v:values){errno=0;v=std::strtol(at,&end,10);if(errno||end==at){valid=false;break;}at=end;}
-            if(valid&&*at=='\0'&&values[0]>=0&&values[0]<PAGE_W&&values[1]>=0&&values[1]<PAGE_H&&values[2]>=FRAME_MIN&&values[2]<=PAGE_W&&values[3]>=FRAME_MIN&&values[3]<=PAGE_H&&values[4]>=-360&&values[4]<=360&&values[5]>=0&&values[5]<=3){
+            if(valid&&*at=='\0'&&values[0]>=0&&values[0]<page_canvas_width(&doc.doc)&&values[1]>=0&&values[1]<page_canvas_height(&doc.doc)&&values[2]>=FRAME_MIN&&values[2]<=page_canvas_width(&doc.doc)&&values[3]>=FRAME_MIN&&values[3]<=page_canvas_height(&doc.doc)&&values[4]>=-360&&values[4]<=360&&values[5]>=0&&values[5]<=3){
                 t.rect={static_cast<int>(values[0]),static_cast<int>(values[1]),static_cast<int>(values[2]),static_cast<int>(values[3])};t.angle=static_cast<int>(values[4]);t.flip=static_cast<unsigned>(values[5]);ok=ar_dtp_transform(&doc,t);
             }}break;
         case cDeleteObject:
@@ -554,7 +582,7 @@ public:
             *new TSubMenu("F~o~rmat",kbAltO)+*new TMenuItem("Bold",cBold,kbCtrlB)+*new TMenuItem("Italic",cItalic,kbAltI)+*new TMenuItem("Underline",cUnder,kbCtrlU)+
             *new TMenuItem("Font Family...",cFont,kbNoKey)+*new TMenuItem("Point Size...",cSize,kbNoKey)+newLine()+
             *new TMenuItem("Align Left",cLeft,kbNoKey)+*new TMenuItem("Center",cCenter,kbNoKey)+*new TMenuItem("Align Right",cRight,kbNoKey)+*new TMenuItem("Justify",cJustify,kbNoKey)+*new TMenuItem("Clear Formatting",cClear,kbNoKey)+
-            *new TSubMenu("~P~age",kbAltP)+*new TMenuItem("Portrait",cPortrait,kbNoKey)+*new TMenuItem("Landscape",cLandscape,kbNoKey)+*new TMenuItem("Margins...",cMargins,kbNoKey)+
+            *new TSubMenu("~P~age",kbAltP)+*new TMenuItem("Paper Size...",cPaper,kbF8)+*new TMenuItem("Portrait",cPortrait,kbNoKey)+*new TMenuItem("Landscape",cLandscape,kbNoKey)+*new TMenuItem("Margins...",cMargins,kbNoKey)+
             *new TSubMenu("~S~heet",kbAltS)+*new TMenuItem("Edit Cell",cEditCell,kbF4)+*new TMenuItem("Go to Cell...",cGoto,kbCtrlG)+newLine()+
             *new TMenuItem("Cut Range",cCut,kbCtrlX)+*new TMenuItem("Copy Range",cCopy,kbCtrlC)+*new TMenuItem("Paste Range",cPaste,kbCtrlV)+
             *new TMenuItem("Clear Range",cCellClear,kbNoKey)+*new TMenuItem("Fill Down",cFillDown,kbCtrlD)+*new TMenuItem("Fill Right",cFillRight,kbCtrlR)+newLine()+
@@ -568,6 +596,7 @@ public:
     }
     static TStatusLine *initStatusLine(TRect r){r.a.y=r.b.y-1;return new TStatusLine(r,*new TStatusDef(0,0xFFFF)+*new TStatusItem("~F2~ Save",kbF2,cSave)+*new TStatusItem("~F3~ Open",kbF3,cOpen)+*new TStatusItem("~F9~ Preview",kbF9,cPreview)+*new TStatusItem("~Ctrl-F9~ PDF",kbCtrlF9,cPDF)+*new TStatusItem("~Alt-X~ Exit",kbAltX,cQuit)+*new TStatusItem(nullptr,kbF10,cmMenu));}
     void handleEvent(TEvent &e) override{
+        if(e.what==evKeyDown&&e.keyDown.keyCode==kbF8){command(grid?cPivot:cPaper);clearEvent(e);return;}
         if(e.what==evKeyDown&&view&&(e.keyDown.keyCode==kbF6||e.keyDown.keyCode==kbF7)){
             command(e.keyDown.keyCode==kbF6?cFont:cSize);clearEvent(e);return;
         }

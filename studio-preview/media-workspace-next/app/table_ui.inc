@@ -29,7 +29,7 @@ static int table_key(unsigned long k){
 }
 static void table_selection_draw(void){
  Frame *f=focused_table();ArRect r;if(!f||!page_table_rect(f,row,col,&r))return;
- ArRect q=ar_viewport_rect(&viewport,r),z;if(!ar_intersect(q,viewport.screen,&z))return;
+ ArRect q=ar_viewport_rect(&viewport,r),z;if(!ar_intersect(q,page_area,&z))return;
  if(editing){rect(z.x+1,z.y+1,z.w-2,z.h-2,PAPER);if(z.w>=12&&z.h>=16){size_t cap=(size_t)(z.w-9)/8;size_t skip=length>cap?length-cap:0;txt(z.x+3,z.y+2,INK,input+skip,length-skip);int caret=z.x+3+(int)(length-skip)*8;if(caret>=z.x+z.w-2)caret=z.x+z.w-3;rect(caret,z.y+2,1,z.h-4,INK);}}
  rect(z.x,z.y,z.w,2,ACCENT);rect(z.x,z.y+z.h-2,z.w,2,ACCENT);rect(z.x,z.y,2,z.h,ACCENT);rect(z.x+z.w-2,z.y,2,z.h,ACCENT);
 }

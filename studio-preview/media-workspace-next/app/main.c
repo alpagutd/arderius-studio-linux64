@@ -113,6 +113,22 @@ static uint32_t sheet_anchor_row,sheet_anchor_col;
 static int sheet_multi,sheet_drag;
 static ArSheetClip sheet_clip;
 static int tool_dialog,tool_field,tool_case,tool_whole;
+/* Zoom/pan are transient view state, never document attributes. */
+static int word_view_zoom=-1,dtp_view_zoom=0,word_pan_x,dtp_pan_x,dtp_pan_y,view_percent=100;
+static int is_word_view(void){return model.mode==AR_MODE_WORD||story_edit_id;}
+static int current_zoom(void){return is_word_view()?word_view_zoom:dtp_view_zoom;}
+static void message(const char *s);
+static void zoom_set(int z){if(is_word_view()){
+#ifdef ARD_LINUX_TYPOGRAPHY
+ if(z!=-1&&!ar_type_available()){message("Word zoom requires Pango/Cairo.");return;}
+#else
+ if(z!=-1){message("Word zoom requires Pango/Cairo.");return;}
+#endif
+word_view_zoom=z;word_pan_x=0;}else{dtp_view_zoom=z;dtp_pan_x=dtp_pan_y=0;}}
+static void zoom_step(int dir){static const int steps[]={25,50,75,100,125,150,200,300,400};int z=current_zoom();if(z<=0)z=view_percent;if(dir>0){for(size_t i=0;i<sizeof steps/sizeof *steps;i++)if(steps[i]>z){zoom_set(steps[i]);return;}zoom_set(400);}else{for(size_t i=sizeof steps/sizeof *steps;i>0;i--)if(steps[i-1]<z){zoom_set(steps[i-1]);return;}zoom_set(25);}}
+static void zoom_pan(int dx,int dy){if(is_word_view())word_pan_x+=dx;else{dtp_pan_x+=dx;dtp_pan_y+=dy;}}
+static void paper_open(void);
+static void zoom_open(void);
 static char tool_find[256],tool_replace[256],tool_address[256],tool_note[128];
 static void pro_open(int which);
 static void pro_find_next(void);
@@ -160,7 +176,7 @@ static void draw_chart(void){
  for(size_t i=0;i<6;i++){int y=179+(int)i*36;cliptext(cx+12,y+4,MUTED,p[i].label,7);if(p[i].valid){int x=x0+(int)((x1-x0)*chart_fraction(scale,p[i].value));int l=x<zero?x:zero,r=x>zero?x:zero;rect(l,y,r-l,16,p[i].value<0?0xC87961:ACCENT);snprintf(b,sizeof b,"%.9g",p[i].value);cliptext(cx+69,y+17,INK,b,20);}else label(cx+69,y+4,MUTED,"- ");}
  rect(cx+12,410,225,1,EDGE);label(cx+12,426,MUTED,"Bind: select first value,");label(cx+12,444,MUTED,"then click Bind chart.");
 }
-static int layout_apply(ArOfficeLayout layout){if(!memcmp(&layout,&model.layout,sizeof layout))return 1;if(!change_layout(&model,&history,layout)){message("Layout update failed.");return 0;}dirty=1;message("Layout updated.");return 1;}
+static int layout_apply(ArOfficeLayout layout){if(!memcmp(&layout,&model.layout,sizeof layout))return 1;if(!change_layout(&model,&history,layout)){message("Page size or margins cannot fit the existing content/objects.");return 0;}dirty=1;message("Layout updated.");return 1;}
 static void sheet_calc(const char *fn){
  if(!commit())return;uint32_t r0=row,c0=col,r1=row,c1=col;
  uint32_t target_r=row,target_c=col;
@@ -228,7 +244,7 @@ static void reset_selection(void){
 #ifdef ARD_LINUX_DATABASE
  office_db_reset();
 #endif
- sheet_multi=sheet_drag=tool_dialog=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;inline_edit=place_kind=placing=dragging=modal=editing=0;story_edit_id=0;word_reset();}
+ sheet_multi=sheet_drag=tool_dialog=0;word_view_zoom=-1;dtp_view_zoom=0;word_pan_x=dtp_pan_x=dtp_pan_y=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;inline_edit=place_kind=placing=dragging=modal=editing=0;story_edit_id=0;word_reset();}
 static void activate_document(void){has_doc=1;page_mode=model.mode==AR_MODE_DTP;sheet_chart=0;if(model.mode!=AR_MODE_DTP)free_page_preview();mode_refresh();}
 /* execute_action never prompts. Call only after a clean document or an explicit
    Discard / successful Save choice. Open/import remain transactional. */

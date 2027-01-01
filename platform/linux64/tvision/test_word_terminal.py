@@ -37,6 +37,15 @@ with tempfile.TemporaryDirectory(prefix="ard-word-pty-") as tmp:
         t.pump(.2)
         t.send(b"\r")
         t.pump(.3)
+        t.wait_for(b"Paper size", t.send(b"\x1b[19~"))  # F8
+        t.send(b"\x1b[H")  # A4, then A3, then A5
+        t.pump(.1)
+        t.send(b"\x1b[B")
+        t.pump(.1)
+        t.send(b"\x1b[B")
+        t.pump(.1)
+        t.send(b"\r")
+        t.pump(.3)
         original = doc.read_bytes()
         t.send(b"\x1bOQ")  # F2
         t.wait_until(lambda: doc.exists() and doc.read_bytes() != original, "updated ARP")
@@ -55,6 +64,11 @@ with tempfile.TemporaryDirectory(prefix="ard-word-pty-") as tmp:
         pdf = Path(tmp)/"document.pdf"
         t.wait_until(lambda: pdf.exists() and pdf.read_bytes().rstrip().endswith(b"%%EOF"), "complete PDF")
         assert pdf.read_bytes().startswith(b"%PDF-")
+        pdfinfo = shutil.which("pdfinfo")
+        if pdfinfo:
+            import re
+            size = re.search(r"Page size:\s+([\d.]+) x ([\d.]+) pts", subprocess.check_output([pdfinfo,str(pdf)],text=True))
+            assert size and abs(float(size[1])-148*72/25.4)<.05 and abs(float(size[2])-210*72/25.4)<.05
         pdftotext = shutil.which("pdftotext")
         if pdftotext:
             assert "Hello" in subprocess.check_output([pdftotext, str(pdf), "-"], text=True)

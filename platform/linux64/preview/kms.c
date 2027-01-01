@@ -91,15 +91,15 @@ static int open_screen(Screen *s){
     }
     globfree(&cards);return ok;
 }
-static int display(Screen *s,const ArPreviewImage *im){
-    return ar_preview_blit(im,s->map,s->bytes,s->old->mode.hdisplay,s->old->mode.vdisplay,s->pitch);
+static int display(Screen *s,const ArPreviewImage *im,int zoom,int *x,int *y){
+    return ar_preview_blit_zoom(im,s->map,s->bytes,s->old->mode.hdisplay,s->old->mode.vdisplay,s->pitch,zoom,x,y);
 }
 static int key(void){
     unsigned char b;ssize_t n=read(STDIN_FILENO,&b,1);
     if(n<1)return 0;if(b==27){
         struct pollfd p={STDIN_FILENO,POLLIN,0};char seq[4]={0};size_t i=0;
         while(i<sizeof seq-1&&poll(&p,1,40)>0&&read(STDIN_FILENO,seq+i,1)==1){if(seq[i++]=='~')break;}
-        if(!strcmp(seq,"[5~"))return 'p';if(!strcmp(seq,"[6~"))return 'n';return 27;
+        if(!strcmp(seq,"[5~"))return 'p';if(!strcmp(seq,"[6~"))return 'n';if(!strcmp(seq,"[A"))return 'U';if(!strcmp(seq,"[B"))return 'D';if(!strcmp(seq,"[C"))return 'R';if(!strcmp(seq,"[D"))return 'L';return 27;
     }return b;
 }
 int ar_preview_kms(const char *pdf){
@@ -107,9 +107,9 @@ int ar_preview_kms(const char *pdf){
     unsigned pages=0;if(!ar_preview_pages(pdf,&pages)){fprintf(stderr,"PDF unavailable or install poppler-utils.\n");return 4;}
     Screen s={.fd=-1};if(!open_screen(&s)){fprintf(stderr,"No accessible active DRM/KMS output with dumb buffers.\n");return 3;}
     unsigned scale=s.old->mode.hdisplay>s.old->mode.vdisplay?s.old->mode.hdisplay:s.old->mode.vdisplay;
-    ArPreviewImage im={0};
-    if(!ar_preview_render(pdf,1,scale,&im)||!display(&s,&im)){ar_preview_free(&im);close_screen(&s);return 4;}
-    ar_preview_free(&im);
+    scale=scale>1024?4096:scale*4;
+    ArPreviewImage im={0};int zoom=0,pan_x=0,pan_y=0;
+    if(!ar_preview_render(pdf,1,scale,&im)||!display(&s,&im,zoom,&pan_x,&pan_y)){ar_preview_free(&im);close_screen(&s);return 4;}
     struct termios old_term,raw;struct vt_mode old_vt,vt;
     int vt_set=0,term_set=0,graphics=0,rc=3;
     if(tcgetattr(STDIN_FILENO,&old_term)||ioctl(STDIN_FILENO,VT_GETMODE,&old_vt)||old_vt.mode!=VT_AUTO)goto done;
@@ -134,13 +134,23 @@ int ar_preview_kms(const char *pdf){
         unsigned next=page;
         if((k=='n'||k==' ')&&page<pages)next++;
         if((k=='p'||k==127)&&page>1)next--;
+        int redraw=0;
         if(next!=page&&!stop){
             if(!ar_preview_render(pdf,next,scale,&im)){rc=4;break;}
-            if(!stop&&!display(&s,&im)){rc=4;break;}ar_preview_free(&im);page=next;
+            page=next;pan_x=pan_y=0;redraw=1;
         }
+        if(k=='+'||k=='='||k=='-'){
+            int z=zoom>0?zoom:100;
+            zoom=k=='-'?(z>25?z-25:25):(z<400?z+25:400);
+            pan_x=pan_y=0;redraw=1;
+        }else if(k=='f'||k=='w'){zoom=k=='f'?0:-1;pan_x=pan_y=0;redraw=1;}
+        else if(k=='U'||k=='D'||k=='L'||k=='R'){
+            if(k=='U')pan_y-=100;if(k=='D')pan_y+=100;if(k=='L')pan_x-=100;if(k=='R')pan_x+=100;redraw=1;
+        }
+        if(redraw&&!stop&&!display(&s,&im,zoom,&pan_x,&pan_y)){rc=4;break;}
+
     }
 signals:
-    ar_preview_free(&im);
     if(!restore(&s))rc=3;
     if(graphics&&ioctl(STDIN_FILENO,KDSETMODE,KD_TEXT))rc=3;
     if(term_set&&tcsetattr(STDIN_FILENO,TCSAFLUSH,&old_term))rc=3;
@@ -151,7 +161,7 @@ signals:
     }
     while(count){--count;sigaction(sigs[count],&prev[count],NULL);}
 done:
-    close_screen(&s);if(rc)fprintf(stderr,"Preview could not complete; console restoration attempted.\n");return rc;
+    ar_preview_free(&im);close_screen(&s);if(rc)fprintf(stderr,"Preview could not complete; console restoration attempted.\n");return rc;
 }
 #else
 int ar_preview_kms(const char *pdf){(void)pdf;fprintf(stderr,"DRM backend not built; install libdrm development headers and rebuild.\n");return 3;}

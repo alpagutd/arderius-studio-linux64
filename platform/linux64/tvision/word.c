@@ -101,7 +101,7 @@ unsigned ar_word_current_size(ArWordSession *s){
     if(s->pending_point)return s->pending_point;
     ArFormat p=current_format(s);if(p.mask&AR_R_SIZE)return p.size;
     Frame *f=current(s);if(!f)return 14;
-    double scale=s->doc.mode==AR_MODE_DTP?400./595.2756:s->doc.layout.word_landscape?790./841.8898:560./595.2756;
+    ArPaperGeometry g;double scale=page_paper_geometry(s->doc.mode,s->doc.layout,&g)?g.point_scale:1.;
     return (unsigned)lround(13.*f->style.scale/scale);
 }
 int ar_word_undo(ArWordSession *s,int redo){

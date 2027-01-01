@@ -18,7 +18,13 @@ typedef struct {
  unsigned color; ArTextStyle style; uint32_t row,col; char *text; ArImage image; ArRich rich;
 } Frame;
 typedef enum { AR_MODE_DTP=1, AR_MODE_WORD=2, AR_MODE_SHEET=3 } ArOfficeMode;
-typedef struct {uint32_t word_margin,word_landscape,sheet_width,sheet_height,sheet_grid;} ArOfficeLayout;
+typedef enum { AR_PAPER_A4=0,AR_PAPER_A3,AR_PAPER_A5,AR_PAPER_A6,AR_PAPER_LETTER,AR_PAPER_LEGAL,AR_PAPER_CUSTOM,AR_PAPER_COUNT } ArPaper;
+typedef struct {uint32_t word_margin,word_landscape,sheet_width,sheet_height,sheet_grid,paper,custom_w10,custom_h10,dtp_portrait;} ArOfficeLayout;
+typedef struct {int w,h;uint32_t mm_w10,mm_h10;double pt_w,pt_h,point_scale;} ArPaperGeometry;
+const char *page_paper_name(unsigned paper);
+int page_paper_geometry(ArOfficeMode,ArOfficeLayout,ArPaperGeometry *);
+int page_paper_custom(ArOfficeLayout *,const char *width_height);
+
 /* Sparse ordered style patches. Huge selections allocate one range, not
  * millions of cells. Each attribute resolves independently, newest first. */
 #define AR_SHEET_STYLE_LIMIT 16384u
@@ -31,12 +37,15 @@ void page_init(PageDoc *d);
 void page_free(PageDoc *d);
 int page_new(PageDoc *d,ArOfficeMode mode);
 int page_layout_valid(ArOfficeLayout value);
+int page_layout_fits(const PageDoc *,ArOfficeLayout);
+int page_canvas_width(const PageDoc *);
+int page_canvas_height(const PageDoc *);
 int page_mode_valid(const PageDoc *d);
 Frame *page_word(PageDoc *d);
 int page_splice_text(PageDoc *d,uint32_t id,size_t at,size_t remove,const char *insert,size_t n);
 Frame *page_find(PageDoc *d,uint32_t id);
 Frame *page_add(PageDoc *d,uint32_t page,FrameKind kind,ArRect rect);
-void page_normalize(Frame *f);
+void page_normalize(const PageDoc *,Frame *f);
 int page_set_text(PageDoc *d,uint32_t id,const char *text);
 const char *page_text(PageDoc *d,const Frame *f);
 int page_link(PageDoc *d,uint32_t from,uint32_t to);

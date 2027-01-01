@@ -98,6 +98,9 @@ if [[ "$1" == x11 ]];then
     start arderius-office "Arderius Office"
     click 100 330;choose inspection.arp;title inspection.arp
     capture word-x11
+    click 697 151
+    capture word-page-setup
+    key Escape
     click 400 64
     capture word-font-picker
     key Escape
@@ -108,6 +111,12 @@ if [[ "$1" == x11 ]];then
     capture spreadsheet-x11
     click 180 63;choose stock-layout.arp;title stock-layout.arp
     capture dtp-x11
+    click 60 86
+    capture dtp-page-setup
+    key Escape
+    click 325 86
+    capture dtp-zoom-picker
+    key Escape
     closeapp
     start arderius-media "Arderius Media Workspace"
     click 40 71;click 180 99;choose source.wav

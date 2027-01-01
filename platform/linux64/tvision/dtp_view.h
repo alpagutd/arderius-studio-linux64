@@ -8,15 +8,15 @@ class DtpView : public TView {
     void geometry(){
         sidebar=size.x>=84?26:0;
         int aw=std::max(1,size.x-sidebar-5),ah=std::max(1,size.y-6);
-        int w=std::max(1,std::min(aw,ah*PAGE_W*2/PAGE_H));
-        int h=std::max(1,std::min(ah,w*PAGE_H/(PAGE_W*2)));
+        int w=std::max(1,std::min(aw,ah*page_canvas_width(&doc.doc)*2/page_canvas_height(&doc.doc)));
+        int h=std::max(1,std::min(ah,w*page_canvas_height(&doc.doc)/(page_canvas_width(&doc.doc)*2)));
         canvas={4+(aw-w)/2,3,w,h};
     }
     Box projection(ArTransform t) const{
         ArRect r=ar_bounds(t),clip{};
-        if(!ar_intersect(r,ArRect{0,0,PAGE_W,PAGE_H},&clip))return {0,0,0,0};
-        int a=clip.x*canvas.w/PAGE_W,b=clip.y*canvas.h/PAGE_H;
-        int z=(clip.x+clip.w)*canvas.w/PAGE_W,q=(clip.y+clip.h)*canvas.h/PAGE_H;
+        if(!ar_intersect(r,ArRect{0,0,page_canvas_width(&doc.doc),page_canvas_height(&doc.doc)},&clip))return {0,0,0,0};
+        int a=clip.x*canvas.w/page_canvas_width(&doc.doc),b=clip.y*canvas.h/page_canvas_height(&doc.doc);
+        int z=(clip.x+clip.w)*canvas.w/page_canvas_width(&doc.doc),q=(clip.y+clip.h)*canvas.h/page_canvas_height(&doc.doc);
         return {canvas.x+a,canvas.y+b,std::max(1,z-a),std::max(1,q-b)};
     }
     static void flow(void *ctx,unsigned row,const char *s,size_t len){
@@ -70,21 +70,21 @@ public:
         hideCursor();if(size.x<28||size.y<10){line(0,"Enlarge terminal",bar);return;}
         geometry();auto all=items();
         line(0,std::string("Arderius Office | DTP | ")+(doc.path[0]?safe(doc.path):"Untitled")+(doc.dirty?" *":""),bar);
-        line(1,"Page "+std::to_string(doc.dtp_page+1)+"/"+std::to_string(doc.doc.page_count)+" | Wireframe | PgUp/PgDn | Tab | F4 Story",bar);
+        line(1,"Page "+std::to_string(doc.dtp_page+1)+"/"+std::to_string(doc.doc.page_count)+" | "+std::string(page_paper_name(doc.doc.layout.paper))+(doc.doc.layout.dtp_portrait?" P":" L")+" | F8 Paper | F4 Story",bar);
         size_t first=0;
         if(sidebar&&all.size()>static_cast<size_t>(std::max(1,canvas.h-1)))for(size_t i=0;i<all.size();i++)if(all[i].f->id==doc.dtp_selected){if(i>=static_cast<size_t>(canvas.h-1))first=i-(canvas.h-2);break;}
         for(int y=2;y<size.y-2;y++){
             TDrawBuffer b;b.moveChar(0,' ',bar,size.x);
             if(y==2&&guides){
-                for(int tick=0;tick<PAGE_W;tick+=80){
-                    int x=canvas.x+tick*canvas.w/PAGE_W;
+                for(int tick=0;tick<page_canvas_width(&doc.doc);tick+=80){
+                    int x=canvas.x+tick*canvas.w/page_canvas_width(&doc.doc);
                     std::string n=std::to_string(tick);
                     if(x+static_cast<int>(n.size())<=canvas.x+canvas.w)b.moveStr(x,tv(n),bar,n.size());
                 }
             }
             if(y>=canvas.y&&y<canvas.y+canvas.h){
                 b.moveChar(canvas.x,guides?'.':' ',paper,canvas.w);
-                if(guides){char num[8];std::snprintf(num,sizeof num,"%3d",(y-canvas.y)*PAGE_H/canvas.h);b.moveStr(0,TStringView(num,3),bar,3);}
+                if(guides){char num[8];std::snprintf(num,sizeof num,"%3d",(y-canvas.y)*page_canvas_height(&doc.doc)/canvas.h);b.moveStr(0,TStringView(num,3),bar,3);}
                 for(auto &item:all){
                     const Box r=item.box;Frame &f=*item.f;
                     if(!r.w||!r.h||y<r.y||y>=r.y+r.h)continue;
@@ -117,7 +117,7 @@ public:
         if(e.what==evMouseDown){
             geometry();TPoint p=makeLocal(e.mouse.where);
             if(p.x>=canvas.x&&p.x<canvas.x+canvas.w&&p.y>=canvas.y&&p.y<canvas.y+canvas.h){
-                ar_dtp_select(&doc,page_hit(&doc.doc,doc.dtp_page,(p.x-canvas.x)*PAGE_W/canvas.w,(p.y-canvas.y)*PAGE_H/canvas.h));
+                ar_dtp_select(&doc,page_hit(&doc.doc,doc.dtp_page,(p.x-canvas.x)*page_canvas_width(&doc.doc)/canvas.w,(p.y-canvas.y)*page_canvas_height(&doc.doc)/canvas.h));
                 Frame *f=ar_dtp_selected(&doc);
                 if(f){
                     ArTransform before=f->transform;Box r=projection(before);
@@ -126,10 +126,10 @@ public:
                     // record on mouse release rather than one per mouse move.
                     while(mouseEvent(e,evMouseMove)){
                         TPoint q=makeLocal(e.mouse.where);ArTransform next=before;
-                        int dx=(q.x-p.x)*PAGE_W/canvas.w,dy=(q.y-p.y)*PAGE_H/canvas.h;
+                        int dx=(q.x-p.x)*page_canvas_width(&doc.doc)/canvas.w,dy=(q.y-p.y)*page_canvas_height(&doc.doc)/canvas.h;
                         if(resize){next.rect.w+=dx;next.rect.h+=dy;}
                         else{next.rect.x+=dx;next.rect.y+=dy;}
-                        f->transform=next;page_normalize(f);drawView();
+                        f->transform=next;page_normalize(&doc.doc,f);drawView();
                     }
                     ArTransform final=f->transform;f->transform=before;
                     ar_dtp_transform(&doc,final);

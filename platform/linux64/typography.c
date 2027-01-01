@@ -330,6 +330,10 @@ void ar_type_paint(void *cr,const ArTypeLayout *a,size_t row,int x,int y,double 
  c.save(cr);c.translate(cr,x,y);c.scale(cr,zoom,zoom);c.rectangle(cr,0,0,a->width,ar_type_line_height(a,row));c.clip(cr);rgb(cr,a->style.color);
  c.move(cr,origin(a,row)/(double)PU,-r.y/(double)PU);p.show(cr,l);c.restore(cr);
 }
+void ar_type_paint_clipped(void *cr,const ArTypeLayout *a,size_t row,int x,int y,double zoom,ArRect clip){
+ if(!cr||!a->native||clip.w<=0||clip.h<=0)return;
+ c.save(cr);c.rectangle(cr,clip.x,clip.y,clip.w,clip.h);c.clip(cr);ar_type_paint(cr,a,row,x,y,zoom);c.restore(cr);
+}
 void ar_type_paint_buffer(uint32_t *data,int w,int h,const ArTypeLayout *a,size_t row,int x,int y){
  if(!data||!a->native||w<=0||h<=0||w>INT_MAX/4)return;
  void *surf=c.image_data((unsigned char *)data,RGB24,w,h,w*4);

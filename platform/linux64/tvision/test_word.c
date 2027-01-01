@@ -56,6 +56,11 @@ int main(int argc,char **argv){
     PageDoc other;page_init(&other);assert(page_new(&other,AR_MODE_SHEET));assert(page_save(&other,"sheet.arp"));page_free(&other);
     assert(!ar_word_open(&w,"sheet.arp",0));assert(strstr(ar_word_text(&w),"dünya"));
     page_init(&other);assert(page_load(&other,"word.arp"));assert(page_word(&other)->rich.count);page_free(&other);
+    ArOfficeLayout paper=w.doc.layout;paper.paper=AR_PAPER_A5;
+    assert(ar_word_layout(&w,paper)&&ar_word_save(&w,"a5.arp",0)&&ar_word_open(&w,"a5.arp",0));
+    assert(w.doc.layout.paper==AR_PAPER_A5&&page_word(&w.doc)->rich.count);
+    ArFormat saved=ar_rich_at(&page_word(&w.doc)->rich,0);assert(saved.size==18&&!strcmp(ar_rich_font_name(&page_word(&w.doc)->rich,saved.font),"DejaVu Serif"));
+    assert(ar_word_pdf(&w,"a5.pdf"));pdf_check("a5.pdf");unlink("a5.arp");unlink("a5.pdf");
     ar_word_free(&w);unlink("plain.pdf");unlink("rich.pdf");unlink("word.arp");unlink("word.arp.bak");unlink("word.arp.bak.1");unlink("word.arp.bak.2");unlink("sheet.arp");assert(!chdir("/"));rmdir(tmp);
     puts("PASS: shared Office ARP word document, rich format and font, UTF-8 edit, history, safe save, PDF and non-word isolation");
 }

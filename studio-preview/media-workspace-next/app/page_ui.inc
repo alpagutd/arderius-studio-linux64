@@ -7,60 +7,64 @@ static unsigned char *preview_line;
 static size_t preview_line_cap;
 static int render_to_buffer;
 static const char *kind_names[]={"None","Text","Table","Chart","Image","Rectangle","Ellipse"};
-static const ArRect page_clip={0,0,PAGE_W,PAGE_H};
+static ArRect page_clip={0,0,PAGE_W,PAGE_H},page_area;
+static int render_failed;
 static void free_page_preview(void){free(page_buffer);free(preview_line);page_buffer=NULL;preview_line=NULL;preview_line_cap=0;render_to_buffer=0;}
 static void prepare_viewport(void){
- ArViewport prior=viewport;
- ar_viewport_fit(&viewport,(ArRect){10,PY,IX-18,win_h-160},PAGE_W,PAGE_H);
- render_to_buffer=viewport.screen.w!=PAGE_W||viewport.screen.h!=PAGE_H;
+ ArViewport prior=viewport;int pw=page_canvas_width(&model),ph=page_canvas_height(&model);
+ page_area=(ArRect){10,PY,IX-18,win_h-160};page_clip=(ArRect){0,0,pw,ph};render_failed=0;
+ ar_viewport_zoom(&viewport,page_area,pw,ph,dtp_view_zoom,&dtp_pan_x,&dtp_pan_y);view_percent=viewport.screen.w*100/pw;
+ ArRect visible;ar_intersect(viewport.screen,page_area,&visible);
+ if(page_buffer&&(page_buffer[0]!=(uint32_t)pw||page_buffer[1]!=(uint32_t)ph))free_page_preview();
+ render_to_buffer=viewport.screen.w!=pw||viewport.screen.h!=ph||visible.w!=pw||visible.h!=ph;
  if(!render_to_buffer&&page_buffer)free_page_preview();
  if(render_to_buffer){
-   if(!page_buffer)page_buffer=malloc((2u+(size_t)PAGE_W*PAGE_H)*sizeof *page_buffer);
-   size_t need=(size_t)viewport.screen.w*3;
+   if(!page_buffer)page_buffer=malloc((2u+(size_t)pw*ph)*sizeof *page_buffer);
+   size_t need=(size_t)visible.w*3;
    if(need>preview_line_cap){unsigned char *q=realloc(preview_line,need);if(q){preview_line=q;preview_line_cap=need;}}
-   if(!page_buffer||preview_line_cap<need){free_page_preview();viewport.screen=(ArRect){10+(IX-18-PAGE_W)/2,PY+(win_h-160-PAGE_H)/2,PAGE_W,PAGE_H};message("Preview zoom unavailable: not enough memory.");}
-   else {page_buffer[0]=PAGE_W;page_buffer[1]=PAGE_H;}
+   if(!page_buffer||preview_line_cap<need){free_page_preview();render_failed=1;message("Preview unavailable: not enough memory.");}
+   else {page_buffer[0]=pw;page_buffer[1]=ph;}
  }
- /* A resize cannot turn screen-pixel delta into a different document drag. */
  if(dragging&&memcmp(&prior.screen,&viewport.screen,sizeof prior.screen)){Frame *f=page_find(&model,selected);if(f)record_transform(&history,f,drag_before);dragging=0;}
 }
+static void viewport_fill(ArRect r,unsigned c){ArRect clip;if(ar_intersect(r,page_area,&clip))rect(clip.x,clip.y,clip.w,clip.h,c);}
 static void frame_rect(int x,int y,int w,int h,unsigned c){
  ArRect r;if(!ar_intersect((ArRect){x,y,w,h},page_clip,&r))return;
- if(render_to_buffer){for(int j=r.y;j<r.y+r.h;j++){uint32_t *p=page_buffer+2+(size_t)j*PAGE_W+r.x;for(int i=0;i<r.w;i++)p[i]=c&0xffffff;}}
- else{ArRect q=ar_viewport_rect(&viewport,r);rect(q.x,q.y,q.w,q.h,c);}
+ if(render_to_buffer){for(int j=r.y;j<r.y+r.h;j++){uint32_t *p=page_buffer+2+(size_t)j*viewport.logical_w+r.x;for(int i=0;i<r.w;i++)p[i]=c&0xffffff;}}
+ else viewport_fill(ar_viewport_rect(&viewport,r),c);
 }
 static void border(ArRect r,unsigned c){frame_rect(r.x,r.y,r.w,1,c);frame_rect(r.x,r.y+r.h-1,r.w,1,c);frame_rect(r.x,r.y,1,r.h,c);frame_rect(r.x+r.w-1,r.y,1,r.h,c);}
 static void image_run(void *ctx,int x,int y,int w,const unsigned char *p){
  (void)ctx;if(w<=0)return;
- if(render_to_buffer){uint32_t *d=page_buffer+2+(size_t)y*PAGE_W+x;for(int i=0;i<w;i++)d[i]=(uint32_t)p[3*i]|(uint32_t)p[3*i+1]<<8|(uint32_t)p[3*i+2]<<16;}
+ if(render_to_buffer){uint32_t *d=page_buffer+2+(size_t)y*viewport.logical_w+x;for(int i=0;i<w;i++)d[i]=(uint32_t)p[3*i]|(uint32_t)p[3*i+1]<<8|(uint32_t)p[3*i+2]<<16;}
  else _ksys3(SF_PUT_IMAGE,(unsigned long)p,((unsigned long)w<<16)|1,((unsigned long)(viewport.screen.x+x)<<16)|(unsigned)(viewport.screen.y+y));
 }
 static void native_fill(void *ctx,ArRect r,unsigned color){(void)ctx;frame_rect(r.x,r.y,r.w,r.h,color);}
 static void native_text(void *ctx,int x,int y,const char *s,size_t n,ArTextStyle style){
- (void)ctx;if(x<0||x>=PAGE_W||y<0||y+(int)(AR_GLYPH_H*style.scale)>PAGE_H)return;
- size_t max=(PAGE_W-x)/(AR_GLYPH_W*style.scale);if(n>max)n=max;if(!n)return;
+ (void)ctx;if(x<0||x>=viewport.logical_w||y<0||y+(int)(AR_GLYPH_H*style.scale)>viewport.logical_h)return;
+ size_t max=(viewport.logical_w-x)/(AR_GLYPH_W*style.scale);if(n>max)n=max;if(!n)return;
  unsigned long color=0x10000000UL|((unsigned long)(style.scale-1)<<24)|(style.color&0xffffffUL);
  unsigned long dest=0;int xx=viewport.screen.x+x,yy=viewport.screen.y+y;
  if(render_to_buffer){color|=0x08000000UL;dest=(unsigned long)page_buffer;xx=x;yy=y;}
  _ksys5(SF_DRAW_TEXT,((unsigned long)xx<<16)|(unsigned)yy,color,(unsigned long)s,dest,n);
- if(style.bold&&x+(int)(n*AR_GLYPH_W*style.scale)<PAGE_W)_ksys5(SF_DRAW_TEXT,((unsigned long)(xx+1)<<16)|(unsigned)yy,color,(unsigned long)s,dest,n);
+ if(style.bold&&x+(int)(n*AR_GLYPH_W*style.scale)<viewport.logical_w)_ksys5(SF_DRAW_TEXT,((unsigned long)(xx+1)<<16)|(unsigned)yy,color,(unsigned long)s,dest,n);
 }
 static void native_image(void *ctx,const ArImage *im,ArTransform t){(void)ctx;if(!ar_raster_image(im,t,page_clip,image_run,NULL))border(t.rect,WARN);}
 static void native_shape(void *ctx,int ellipse,ArTransform t,unsigned c){(void)ctx;if(!ellipse&&!t.angle)frame_rect(t.rect.x,t.rect.y,t.rect.w,t.rect.h,c);else ar_raster_shape(ellipse,c,t,page_clip,image_run,NULL);}
 static void present_viewport(void){
- if(!render_to_buffer)return;ArRect r=viewport.screen;int prev=-1;
- for(int y=0;y<r.h;y++){int sy=(int)((int64_t)y*PAGE_H/r.h);if(sy!=prev){const uint32_t *src=page_buffer+2+(size_t)sy*PAGE_W;for(int x=0;x<r.w;x++){uint32_t c=src[(int)((int64_t)x*PAGE_W/r.w)];preview_line[3*x]=(unsigned char)c;preview_line[3*x+1]=(unsigned char)(c>>8);preview_line[3*x+2]=(unsigned char)(c>>16);}prev=sy;}
- _ksys3(SF_PUT_IMAGE,(unsigned long)preview_line,((unsigned long)r.w<<16)|1,((unsigned long)r.x<<16)|(unsigned)(r.y+y));}
+ if(!render_to_buffer)return;ArRect r=viewport.screen,z;if(!ar_intersect(r,page_area,&z)){render_to_buffer=0;return;}int prev=-1;
+ for(int y=0;y<z.h;y++){int sy=(int)((int64_t)(z.y+y-r.y)*viewport.logical_h/r.h);if(sy!=prev){const uint32_t *src=page_buffer+2+(size_t)sy*viewport.logical_w;for(int x=0;x<z.w;x++){uint32_t c=src[(int)((int64_t)(z.x+x-r.x)*viewport.logical_w/r.w)];preview_line[3*x]=(unsigned char)c;preview_line[3*x+1]=(unsigned char)(c>>8);preview_line[3*x+2]=(unsigned char)(c>>16);}prev=sy;}
+ _ksys3(SF_PUT_IMAGE,(unsigned long)preview_line,((unsigned long)z.w<<16)|1,((unsigned long)z.x<<16)|(unsigned)(z.y+y));}
  render_to_buffer=0;
 }
 #ifdef ARD_LINUX_TYPOGRAPHY
 static int native_fit(void *ctx,int x,int y,int w,const char *s,size_t n,ArTextStyle style){
- (void)ctx;int h=(int)(AR_GLYPH_H*style.scale);if(y<0||y+h>PAGE_H)return 0;
- if(render_to_buffer)return ar_type_cell_buffer(page_buffer+2,PAGE_W,PAGE_H,s,n,x,y,w,h,style);
+ (void)ctx;int h=(int)(AR_GLYPH_H*style.scale);if(y<0||y+h>viewport.logical_h)return 0;
+ if(render_to_buffer)return ar_type_cell_buffer(page_buffer+2,viewport.logical_w,viewport.logical_h,s,n,x,y,w,h,style);
  return ar_type_cell_n(ar_linux_cairo_context(),s,n,viewport.screen.x+x,viewport.screen.y+y,w,h,style);
 }
 static void native_shaped(void *ctx,int x,int y,const ArTypeLayout *a,size_t line){
- (void)ctx;if(render_to_buffer)ar_type_paint_buffer(page_buffer+2,PAGE_W,PAGE_H,a,line,x,y);
+ (void)ctx;if(render_to_buffer)ar_type_paint_buffer(page_buffer+2,viewport.logical_w,viewport.logical_h,a,line,x,y);
  else ar_type_paint(ar_linux_cairo_context(),a,line,viewport.screen.x+x,viewport.screen.y+y,1);
 }
 #endif
@@ -133,25 +137,29 @@ static void draw_text_caret(Frame *f){if(!inline_edit||!f||f->kind!=F_TEXT)retur
   size_t n=strlen(a.text),line=ar_story_line_at(&a.story,n);
   if(!excess&&line<rows){ArRect r=f->transform.rect;int x=ar_type_x(&a,line,n);if(x>=a.width)x=a.width-1;
    ArRect q=ar_viewport_rect(&viewport,(ArRect){r.x+TEXT_PAD+x,r.y+TEXT_PAD+ar_type_line_y(&a,0,line),2,ar_type_line_height(&a,line)});
-   rect(q.x,q.y,q.w?q.w:1,q.h?q.h:1,ACCENT);}
+   viewport_fill((ArRect){q.x,q.y,q.w?q.w:1,q.h?q.h:1},ACCENT);}
   ar_type_free(&a);return;
  }
 #endif
  Caret c={0};int over=0;size_t end=page_flow_basic(&model,f,last_line,&c,&over);if(end!=strlen(s)||over)return;ArRect r=f->transform.rect;unsigned scale=f->style.scale;int cw=AR_GLYPH_W*scale,lh=TEXT_LINE_H*scale,w=r.w-2*TEXT_PAD;if(w<cw)return;int col=(int)c.len,row=(int)c.row;if(col>=w/cw){row++;col=0;}if(c.seen&&s[0]&&s[strlen(s)-1]=='\n'){row=(int)c.row+1;col=0;}if(row*lh+(int)AR_GLYPH_H*(int)scale>r.h-2*TEXT_PAD)return;int used=col*cw,x=r.x+TEXT_PAD+used;if(f->style.align==AR_TEXT_CENTER)x+=(w-used)/2;else if(f->style.align==AR_TEXT_RIGHT)x+=w-used;if(x>=r.x+r.w-1)x=r.x+r.w-2;frame_rect(x,r.y+TEXT_PAD+row*lh,2,AR_GLYPH_H*scale,ACCENT);}
+static void zoom_bar_button(int x,int w,const char *label_text,int on){rect(x,78,w,16,on?SELECT:PAPER);rect(x,78,w,1,EDGE);rect(x,93,w,1,EDGE);rect(x,78,1,16,EDGE);rect(x+w-1,78,1,16,EDGE);cliptext(x+5,79,INK,label_text,(size_t)(w-10)/8);}
 static void draw_page(void){if(!start_draw())return;prepare_viewport();rect(8,28,win_w-20,52,HEADER);
  button(10,65,"Sheet",1);button(80,55,"New",0);button(140,58,"Open",0);button(203,58,"Save",0);palette_rule(263);button(266,60,"Text+",0);button(331,64,"Table+",0);button(400,64,"Chart+",0);button(469,64,"Image+",0);palette_rule(535);button(538,64,"Rect+",0);button(607,75,"Ellipse+",0);palette_rule(684);button(687,96,"PDF out",0);
- if(place_kind)label(12,79,ACCENT,"Drag on page to draw frame | Esc cancels");else if(inline_edit)label(12,79,ACCENT,"Type in selected text | Esc finishes");else if(focused_table())label(12,79,ACCENT,"TABLE EDIT   Type / F2 | Enter | Tab | Esc");else {char zb[64];snprintf(zb,sizeof zb,"PAGE DESIGN   Fit %d%%   F7 Undo / F8 Redo",viewport.screen.w*100/PAGE_W);label(12,79,MUTED,zb);}
+ char zb[64];snprintf(zb,sizeof zb,"%s %s",page_paper_name(model.layout.paper),model.layout.dtp_portrait?"P":"L");ar_tool_field(rect,cliptext,10,78,110,16,zb,0);
+ zoom_bar_button(124,62,"Fit",dtp_view_zoom==0);zoom_bar_button(190,68,"Width",dtp_view_zoom==-1);
+ snprintf(zb,sizeof zb,"%d%%",view_percent);zoom_bar_button(262,26,"-",0);ar_tool_field(rect,cliptext,292,78,68,16,zb,0);zoom_bar_button(364,26,"+",0);
+ zoom_bar_button(580,42,"<",0);zoom_bar_button(626,42,">",0);zoom_bar_button(672,42,"Up",0);zoom_bar_button(718,58,"Down",0);
 #ifdef ARD_LINUX_TYPOGRAPHY
  if(ar_type_available()){ar_tool_field(rect,cliptext,400,78,106,16,"Font",0);ar_tool_field(rect,cliptext,510,78,64,16,"Size",0);}
 #endif
- ArRect v=viewport.screen;rect(v.x-1,v.y-1,v.w+2,v.h+2,EDGE);rect(v.x,v.y,v.w,v.h,PAPER);
- page_render(&model,current_page,&native_painter,1);present_viewport();
- Frame *f=page_find(&model,selected);if(f&&f->page==current_page){ArRect b=ar_bounds(f->transform);ArRect q=ar_viewport_rect(&viewport,b),cl=viewport.screen,z;if(ar_intersect(q,cl,&z)){rect(z.x,z.y,z.w,2,ACCENT);rect(z.x,z.y+z.h-2,z.w,2,ACCENT);rect(z.x,z.y,2,z.h,ACCENT);rect(z.x+z.w-2,z.y,2,z.h,ACCENT);for(int i=0;i<4;i++){int x=(i&1)?z.x+z.w-7:z.x,y=(i&2)?z.y+z.h-7:z.y;rect(x,y,7,7,ACCENT);rect(x+2,y+2,3,3,PAPER);}}}
+ ArRect v=viewport.screen;viewport_fill((ArRect){v.x-1,v.y-1,v.w+2,v.h+2},EDGE);viewport_fill(v,PAPER);
+ if(!render_failed){page_render(&model,current_page,&native_painter,1);present_viewport();}
+ Frame *f=page_find(&model,selected);if(f&&f->page==current_page){ArRect b=ar_bounds(f->transform);ArRect q=ar_viewport_rect(&viewport,b),cl=page_area,z;if(ar_intersect(q,cl,&z)){rect(z.x,z.y,z.w,2,ACCENT);rect(z.x,z.y+z.h-2,z.w,2,ACCENT);rect(z.x,z.y,2,z.h,ACCENT);rect(z.x+z.w-2,z.y,2,z.h,ACCENT);for(int i=0;i<4;i++){int x=(i&1)?z.x+z.w-7:z.x,y=(i&2)?z.y+z.h-7:z.y;rect(x,y,7,7,ACCENT);rect(x+2,y+2,3,3,PAPER);}}}
  draw_text_caret(f);table_selection_draw();
  if(placing){int x=drag_x<original.x?drag_x:original.x,y=drag_y<original.y?drag_y:original.y,w=abs(original.x-drag_x),h=abs(original.y-drag_y);border((ArRect){x,y,w?w:1,h?h:1},ACCENT);}
- inspector();rect(8,STATUS_Y,win_w-20,1,EDGE);cliptext(12,STATUS_Y+9,pending?WARN:MUTED,status,(size_t)(win_w-40)/8);label(12,win_h-20,INK,focused_table()?"Live cells and formulas | Sheet opens the same data":"Click table cell to edit | Drag edges to move objects");if(dirty)label(win_w-96,win_h-20,WARN,"Modified");if(modal)modal_draw();ui_overlay();_ksys1(SF_REDRAW,SSF_END_DRAW);}
+ inspector();rect(8,STATUS_Y,win_w-20,1,EDGE);cliptext(12,STATUS_Y+9,pending?WARN:MUTED,status,(size_t)(win_w-40)/8);label(12,win_h-20,INK,focused_table()?"TABLE EDIT | Type or F2 | Enter | Tab | Esc":"PAGE DESIGN | Click cell to edit | Drag edges to move objects");if(dirty)label(win_w-96,win_h-20,WARN,"Modified");if(modal)modal_draw();ui_overlay();_ksys1(SF_REDRAW,SSF_END_DRAW);}
 static int modal_begin(int type,const char *s){size_t n=strlen(s);if(!reserve(n+1)){message("Not enough memory.");return 0;}memcpy(input,s,n+1);length=n;modal=type;return 1;}
-static void modal_apply(void){if(modal==1){uint32_t id;if(!page_import_image(&model,current_page,input,&id)){message(ar_io_error());modal=0;return;}barrier();selected=id;dirty=1;message("Image embedded. Drag, resize, rotate or flip using inspector.");}else if(modal==2){if(!change_text(&model,&history,selected,input)){message("Text edit failed.");return;}dirty=1;message("Story and linked frames updated.");}else if(modal==3){uint32_t first,count;if(!page_wizard(&model,input,col?col:doc.chart_col,&first,&count)){message("Use report/rapor or catalog/katalog; document unchanged.");return;}barrier();current_page=first;selected=0;link_from=0;dirty=1;char b[100];snprintf(b,sizeof b,"Wizard appended %u data-driven page(s).",(unsigned)count);message(b);}modal=0;}
+static void modal_apply(void){if(modal==1){uint32_t id;if(!page_import_image(&model,current_page,input,&id)){message(ar_io_error());modal=0;return;}barrier();selected=id;dirty=1;message("Image embedded. Drag, resize, rotate or flip using inspector.");}else if(modal==2){if(!change_text(&model,&history,selected,input)){message("Text edit failed.");return;}dirty=1;message("Story and linked frames updated.");}else if(modal==3){uint32_t first,count;if(!page_wizard(&model,input,col?col:doc.chart_col,&first,&count)){message(model.layout.paper||model.layout.dtp_portrait?"Report/Catalog template requires A4 landscape.":"Use report/rapor or catalog/katalog; document unchanged.");return;}barrier();current_page=first;selected=0;link_from=0;dirty=1;char b[100];snprintf(b,sizeof b,"Wizard appended %u data-driven page(s).",(unsigned)count);message(b);}modal=0;}
 static void edit_text(void){Frame *f=page_find(&model,selected);if(f&&f->kind==F_TEXT){
 #ifdef ARD_LINUX_TYPOGRAPHY
  if(ar_type_available()){story_edit_begin(f->id);return;}
@@ -159,7 +167,7 @@ static void edit_text(void){Frame *f=page_find(&model,selected);if(f&&f->kind==F
  modal_begin(2,page_text(&model,f));}}
 static ArRect default_box(FrameKind kind){ArRect r={30,40,170,90};if(kind==F_TABLE)r=(ArRect){30,50,305,172};else if(kind==F_CHART)r=(ArRect){30,50,218,170};else if(kind==F_RECT||kind==F_ELLIPSE)r=(ArRect){30,40,136,88};return r;}
 static void create_frame(FrameKind kind,ArRect r){Frame *f=page_add(&model,current_page,kind,r);if(!f){message("Cannot allocate object.");return;}barrier();selected=f->id;layer_view=0;table_focus=0;dirty=1;link_from=0;inline_edit=kind==F_TEXT;if(kind==F_TABLE||kind==F_CHART){f->row=row;f->col=col;}if(kind==F_TABLE){focus_table(f,f->row,f->col);return;}char b[100];snprintf(b,sizeof b,"%s #%u added%s",kind_names[kind],(unsigned)f->id,kind==F_TEXT?". Type directly, Esc finishes.":". Selected; drag or resize with corner.");message(b);}
-static void add_frame(FrameKind kind){pending=0;inline_edit=0;place_kind=placing=0;if(kind==F_IMAGE){picker_open(1);return;}ArRect r=default_box(kind);/* Offset repeated identical boxes so a new one cannot hide behind the previous. */for(size_t i=0;i<model.count;i++){Frame *f=model.frames+i;if(f->page==current_page&&f->transform.rect.x==r.x&&f->transform.rect.y==r.y){r.x+=12;r.y+=12;if(r.x+r.w>PAGE_W||r.y+r.h>PAGE_H){r=default_box(kind);break;}}}create_frame(kind,r);}
+static void add_frame(FrameKind kind){pending=0;inline_edit=0;place_kind=placing=0;if(kind==F_IMAGE){picker_open(1);return;}ArRect r=default_box(kind);/* Offset repeated identical boxes so a new one cannot hide behind the previous. */for(size_t i=0;i<model.count;i++){Frame *f=model.frames+i;if(f->page==current_page&&f->transform.rect.x==r.x&&f->transform.rect.y==r.y){r.x+=12;r.y+=12;if(r.x+r.w>page_canvas_width(&model)||r.y+r.h>page_canvas_height(&model)){r=default_box(kind);break;}}}create_frame(kind,r);}
 static void draw_tool(FrameKind kind){inline_edit=0;selected=0;link_from=0;place_kind=kind;placing=0;message("Drag on the page to set object position and size. Esc cancels.");}
 static int inline_key(unsigned scan,unsigned ch){Frame *f=page_find(&model,selected);if(!inline_edit||!f||f->kind!=F_TEXT){inline_edit=0;return 0;}if(scan==60){inline_edit=0;edit_text();return 1;}if(scan==1){inline_edit=0;message("Text editing finished.");return 1;}if(scan==65||scan==66){history_action(scan==66);return 1;}const char *s=page_text(&model,f);size_t n=strlen(s);if(scan==28||ch==13)ch='\n';if(scan==14||ch==8){if(!n)return 1;if(!reserve(n+1))return 1;memcpy(input,s,n+1);
 #ifdef ARD_LINUX_TYPOGRAPHY
@@ -168,7 +176,7 @@ static int inline_key(unsigned scan,unsigned ch){Frame *f=page_find(&model,selec
  input[n-1]=0;
 #endif
 }else if((ch>=32&&ch<=126)||ch=='\n'){if(!reserve(n+2))return 1;memcpy(input,s,n);input[n]=(char)ch;input[n+1]=0;}else return 0;if(change_text(&model,&history,selected,input)){dirty=1;message("Text updated in page. Esc finishes; F2 full editor.");}return 1;}
-static void resize_frame(Frame *f,int w,int h,int proportional){ArRect *r=&f->transform.rect;if(proportional&&r->w>0&&r->h>0){double factor;if(abs(w-r->w)>=abs(h-r->h))factor=(double)w/r->w;else factor=(double)h/r->h;double max=fmin((PAGE_W-r->x)/(double)r->w,(PAGE_H-r->y)/(double)r->h),min=fmax((double)FRAME_MIN/r->w,(double)FRAME_MIN/r->h);if(factor>max)factor=max;if(factor<min)factor=min;w=(int)(r->w*factor+.5);h=(int)(r->h*factor+.5);}r->w=w>PAGE_W-r->x?PAGE_W-r->x:w;r->h=h>PAGE_H-r->y?PAGE_H-r->y:h;page_normalize(f);dirty=1;}
+static void resize_frame(Frame *f,int w,int h,int proportional){ArRect *r=&f->transform.rect;if(proportional&&r->w>0&&r->h>0){double factor;if(abs(w-r->w)>=abs(h-r->h))factor=(double)w/r->w;else factor=(double)h/r->h;double max=fmin((page_canvas_width(&model)-r->x)/(double)r->w,(page_canvas_height(&model)-r->y)/(double)r->h),min=fmax((double)FRAME_MIN/r->w,(double)FRAME_MIN/r->h);if(factor>max)factor=max;if(factor<min)factor=min;w=(int)(r->w*factor+.5);h=(int)(r->h*factor+.5);}r->w=w>page_canvas_width(&model)-r->x?page_canvas_width(&model)-r->x:w;r->h=h>page_canvas_height(&model)-r->y?page_canvas_height(&model)-r->y:h;page_normalize(&model,f);dirty=1;}
 static void switch_page(int dir){table_focus=0;if(dir<0&&current_page)current_page--;else if(dir>0&&current_page+1<model.page_count)current_page++;selected=0;layer_view=1;layer_first=0;dragging=0;}
 static void inspector_click(int x,int y){int rx=x-IX;Frame *f=page_find(&model,selected);if(y>=98&&y<121){layer_view=rx<108;return;}if(y>=145&&y<168){if(rx<58)switch_page(-1);else if(rx<113)switch_page(1);else if(model.page_count<UINT32_MAX){barrier();current_page=model.page_count++;selected=0;layer_view=1;layer_first=0;dirty=1;}return;}if(layer_view){layer_list_click(x,y);return;}if(!f)return;ArTransform prev_t=f->transform;ArTextStyle prev_s=f->style;
  if(y>=219&&y<242){ArRect r=f->transform.rect;if(rx<56)resize_frame(f,r.w-8,r.h,ratio_lock&&f->kind==F_IMAGE);else if(rx<106)resize_frame(f,r.w+8,r.h,ratio_lock&&f->kind==F_IMAGE);else if(rx<156)resize_frame(f,r.w,r.h-8,ratio_lock&&f->kind==F_IMAGE);else resize_frame(f,r.w,r.h+8,ratio_lock&&f->kind==F_IMAGE);}
@@ -190,20 +198,26 @@ static void page_key(unsigned long k){if(k&255)return;unsigned ch=(k>>8)&255,sca
  input[--length]=0;
 #endif
  }return;}if(modal==2&&(scan==28||ch==13))ch='\n';if((ch>=32&&ch<=126)||ch=='\n'){if(reserve(length+2)){input[length++]=(char)ch;input[length]=0;}}return;}
- pending=0;if(scan==65||scan==66){history_action(scan==66);return;}Frame *f=page_find(&model,selected);if(!f)return;ArTransform prev_t=f->transform;ArRect *r=&f->transform.rect;if(scan==83){barrier();page_delete(&model,selected);if(link_from==selected)link_from=0;selected=0;dirty=1;return;}else if(scan==60){if(f->kind==F_TABLE){focus_table(f,f->row,f->col);begin(1);}else edit_text();}else if(scan==75||scan==77||scan==72||scan==80){r->x+=(scan==75?-4:scan==77?4:0);r->y+=(scan==72?-4:scan==80?4:0);page_normalize(f);dirty=1;}else if((ch=='r'||ch=='R')&&f->kind>=F_IMAGE){f->transform.angle=ar_angle(f->transform.angle+15);dirty=1;}else if(ch=='+'||ch=='-'){int delta=ch=='+'?8:-8;resize_frame(f,r->w+delta,r->h+delta,ratio_lock&&f->kind==F_IMAGE);}record_transform(&history,f,prev_t);}
+ pending=0;if(scan==65||scan==66){history_action(scan==66);return;}Frame *f=page_find(&model,selected);if(!f)return;ArTransform prev_t=f->transform;ArRect *r=&f->transform.rect;if(scan==83){barrier();page_delete(&model,selected);if(link_from==selected)link_from=0;selected=0;dirty=1;return;}else if(scan==60){if(f->kind==F_TABLE){focus_table(f,f->row,f->col);begin(1);}else edit_text();}else if(scan==75||scan==77||scan==72||scan==80){r->x+=(scan==75?-4:scan==77?4:0);r->y+=(scan==72?-4:scan==80?4:0);page_normalize(&model,f);dirty=1;}else if((ch=='r'||ch=='R')&&f->kind>=F_IMAGE){f->transform.angle=ar_angle(f->transform.angle+15);dirty=1;}else if(ch=='+'||ch=='-'){int delta=ch=='+'?8:-8;resize_frame(f,r->w+delta,r->h+delta,ratio_lock&&f->kind==F_IMAGE);}record_transform(&history,f,prev_t);}
 static void export_pdf(void){picker_open(4);}
 static int page_mouse(void){if(TOO_SMALL)return 0;unsigned long pos=ui_pos,e=ui_event;int x=(int16_t)(pos>>16),y=(int16_t)pos;if(y<0)return 0;int pressed=(e&(1UL<<8))!=0,held=(e&1)!=0;
- if(dragging){if(!held||(e&(1UL<<16))){Frame *f=page_find(&model,selected);if(f)record_transform(&history,f,drag_before);dragging=0;return 1;}Frame *f=page_find(&model,selected);if(!f){dragging=0;return 0;}int lx,ly;ar_viewport_point(&viewport,x,y,&lx,&ly);int dx=lx-drag_x,dy=ly-drag_y;f->transform.rect=original;if(dragging==1){f->transform.rect.x+=dx;f->transform.rect.y+=dy;page_normalize(f);dirty=1;}else resize_frame(f,original.w+dx,original.h+dy,ratio_lock&&f->kind==F_IMAGE);return 1;}
- if(placing){int lx,ly;ar_viewport_point(&viewport,x,y,&lx,&ly);if(lx<0)lx=0;if(ly<0)ly=0;if(lx>PAGE_W)lx=PAGE_W;if(ly>PAGE_H)ly=PAGE_H;original.x=lx;original.y=ly;if(!held||(e&(1UL<<16))){int k=place_kind;placing=place_kind=0;ArRect r={drag_x<lx?drag_x:lx,drag_y<ly?drag_y:ly,abs(lx-drag_x),abs(ly-drag_y)};if(r.w<FRAME_MIN||r.h<FRAME_MIN){r=default_box((FrameKind)k);r.x=drag_x;r.y=drag_y;}create_frame((FrameKind)k,r);}return 1;}
+ if(dragging){if(!held||(e&(1UL<<16))){Frame *f=page_find(&model,selected);if(f)record_transform(&history,f,drag_before);dragging=0;return 1;}Frame *f=page_find(&model,selected);if(!f){dragging=0;return 0;}int lx,ly;ar_viewport_point(&viewport,x,y,&lx,&ly);int dx=lx-drag_x,dy=ly-drag_y;f->transform.rect=original;if(dragging==1){f->transform.rect.x+=dx;f->transform.rect.y+=dy;page_normalize(&model,f);dirty=1;}else resize_frame(f,original.w+dx,original.h+dy,ratio_lock&&f->kind==F_IMAGE);return 1;}
+ if(placing){int lx,ly;ar_viewport_point(&viewport,x,y,&lx,&ly);if(lx<0)lx=0;if(ly<0)ly=0;if(lx>page_canvas_width(&model))lx=page_canvas_width(&model);if(ly>page_canvas_height(&model))ly=page_canvas_height(&model);original.x=lx;original.y=ly;if(!held||(e&(1UL<<16))){int k=place_kind;placing=place_kind=0;ArRect r={drag_x<lx?drag_x:lx,drag_y<ly?drag_y:ly,abs(lx-drag_x),abs(ly-drag_y)};if(r.w<FRAME_MIN||r.h<FRAME_MIN){r=default_box((FrameKind)k);r.x=drag_x;r.y=drag_y;}create_frame((FrameKind)k,r);}return 1;}
  if(!pressed)return 0;if(modal){ArRect m=modal_box();int by=m.y+m.h-50,mx=m.x+17;if(y>=by&&y<by+23){if(x>=mx&&x<mx+110)modal_apply();else if(x>=mx+118&&x<mx+228){modal=0;message("Cancelled.");}}return 1;}
  if(!layer_view&&focused_table()&&x>=IX+8&&x<IX+203&&y>=324&&y<348){if(!editing)begin(1);return 1;}
  if(!commit())return 1;
+ if(y>=78&&y<94){
+  if(x>=10&&x<120)paper_open();else if(x>=124&&x<186)zoom_set(0);else if(x>=190&&x<258)zoom_set(-1);else if(x>=262&&x<288)zoom_step(-1);else if(x>=292&&x<360)zoom_open();else if(x>=364&&x<390)zoom_step(1);
+  else if(x>=580&&x<622)zoom_pan(-100,0);else if(x>=626&&x<668)zoom_pan(100,0);else if(x>=672&&x<714)zoom_pan(0,-100);else if(x>=718&&x<776)zoom_pan(0,100);else goto font_or_page;
+  return 1;
+ }
+ font_or_page:
  if(y>=52&&y<78){table_focus=0;inline_edit=0;place_kind=0;if(x>=10&&x<75){page_mode=0;pending=0;message("Worksheet: choose cells or edit formulas.");}else if(x>=80&&x<135)action(2);else if(x>=140&&x<198)action(3);else if(x>=203&&x<261)action(4);else if(x>=266&&x<326)add_frame(F_TEXT);else if(x>=331&&x<395)add_frame(F_TABLE);else if(x>=400&&x<464)add_frame(F_CHART);else if(x>=469&&x<533)add_frame(F_IMAGE);else if(x>=538&&x<602)add_frame(F_RECT);else if(x>=607&&x<682)add_frame(F_ELLIPSE);else if(x>=687&&x<783)export_pdf();return 1;}
 
 #ifdef ARD_LINUX_TYPOGRAPHY
  if(y>=78&&y<94&&x>=400&&x<574&&ar_type_available()){Frame *f=page_find(&model,selected);if(f&&f->kind==F_TEXT){story_edit_begin(f->id);word_all();if(x<506)font_picker_open();else word_size_open();}else message("Select a text frame to change its font or point size.");return 1;}
 #endif
- pending=0;if(x>=IX&&x<IX+211&&y>=94&&y<win_h-66){table_focus=0;inline_edit=0;inspector_click(x,y);return 1;}ArRect v=viewport.screen;if(x<v.x||x>=v.x+v.w||y<v.y||y>=v.y+v.h){table_focus=0;return 1;}int dx,dy;ar_viewport_point(&viewport,x,y,&dx,&dy);if(place_kind){if(held){placing=1;drag_x=dx;drag_y=dy;original.x=dx;original.y=dy;}else{int k=place_kind;place_kind=0;ArRect r=default_box((FrameKind)k);r.x=dx;r.y=dy;create_frame((FrameKind)k,r);}return 1;}inline_edit=0;table_focus=0;Frame *f=page_find(&model,selected);
+ pending=0;if(x>=IX&&x<IX+211&&y>=94&&y<win_h-66){table_focus=0;inline_edit=0;inspector_click(x,y);return 1;}ArRect v;if(!ar_intersect(viewport.screen,page_area,&v))return 1;if(x<v.x||x>=v.x+v.w||y<v.y||y>=v.y+v.h){table_focus=0;return 1;}int dx,dy;ar_viewport_point(&viewport,x,y,&dx,&dy);if(place_kind){if(held){placing=1;drag_x=dx;drag_y=dy;original.x=dx;original.y=dy;}else{int k=place_kind;place_kind=0;ArRect r=default_box((FrameKind)k);r.x=dx;r.y=dy;create_frame((FrameKind)k,r);}return 1;}inline_edit=0;table_focus=0;Frame *f=page_find(&model,selected);
  if(link_from){uint32_t to=page_hit(&model,current_page,dx,dy);if(page_link(&model,link_from,to)){barrier();dirty=1;selected=to;link_from=0;message("Text flow linked across frames.");}else message("Link failed: select an empty standalone text box, Esc cancels.");return 1;}
  if(f&&f->page==current_page){ArRect b=ar_bounds(f->transform);if(dx>=b.x+b.w-9&&dx<b.x+b.w&&dy>=b.y+b.h-9&&dy<b.y+b.h){dragging=2;drag_x=dx;drag_y=dy;original=f->transform.rect;drag_before=f->transform;return 1;}}
  selected=page_hit(&model,current_page,dx,dy);f=page_find(&model,selected);if(f){layer_view=0;if(f->kind==F_TABLE){ArRect r=f->transform.rect;uint32_t rr,cc;

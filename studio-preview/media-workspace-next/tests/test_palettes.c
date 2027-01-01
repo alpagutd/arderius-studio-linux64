@@ -15,6 +15,7 @@ static Ev events[]={
  CLICK(100,35),CLICK(100,62),
  KEY(0,'H'),KEY(0,'i'),CLICK(250,94),CLICK(90,94),KEY(79,0),CLICK(166,94),
  CLICK(590,60),CLICK(340,94),CLICK(700,174),CLICK(700,232),
+ CLICK(700,150),CLICK(410,174),CLICK(450,398),
  CLICK(170,60),SAVE,CLICK(734,60),SAVE,
  /* Worksheet: live formula and saved grid layout. */
  CLICK(270,35),CLICK(270,84),
@@ -41,7 +42,7 @@ int main(void){
  assert(page_load(&d,"document.arp"));assert(d.mode==AR_MODE_WORD);
  Frame *f=page_word(&d);assert(f);assert(!strcmp(page_text(&d,f),"HiHi"));
  assert(f->style.bold&&f->style.align==AR_TEXT_RIGHT);
- assert(d.layout.word_landscape==1&&d.layout.word_margin==45);
+ assert(d.layout.word_landscape==1&&d.layout.word_margin==45&&d.layout.paper==AR_PAPER_A5);
  assert(page_load(&d,"worksheet.arp"));assert(d.mode==AR_MODE_SHEET);
  assert(!strcmp(sheet_input(&d.data.sheet,2,0),"=SUM(A1:A2)"));
  assert(sheet_value(&d.data.sheet,2,0).number==5);
