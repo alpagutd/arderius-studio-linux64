@@ -185,3 +185,26 @@ This is the initial terminal designer, not full desktop DTP parity. It has
 no proportional live canvas, named layers or master pages yet. The first
 TUI Video Maker will have a disabled video-preview rectangle rather than
 live preview; that media workspace is not part of this Office revision.
+
+## DAW: mixed Arrangement (phase 1)
+
+```sh
+bash platform/linux64/tvision-daw-build.sh --test
+build/linux64/arderius-daw-tui path/to/session.arm
+```
+
+- One ordered list of the existing 8 audio/media and 16 MIDI slots, with permanent
+  IDs independent of display order. Asset positions, note routing, mute and solo
+  are unaffected by moving a row.
+- Up/Down selects; Ctrl+Up/Down or dragging a track name moves it. F6 renames;
+  Ctrl+Z/Y restores a track-layout change. Left/Right scrolls, View changes zoom.
+- F2 saves the shared session, F3 opens it. Save uses the existing checked file
+  transaction; unsaved edits prompt before replacing or closing a project.
+- ARDMED02 adds track order and names to the shared ARM session. ARDMED01 is
+  read with default interleaved order and names. Older readers cannot open v2;
+  standalone ATL/AMS files retain their original formats and do not store layout.
+- X11 preserves the layout through ARM save/open but still paints its original
+  separate lanes. Terminal arrangement is the first view of the mixed order.
+- Clip editing, track creation/removal beyond the existing slots, live playback,
+  Piano Roll and Mixer are follow-up stages. Video is a placeholder without
+  frame preview. No X11 or graphical runtime dependency is introduced.

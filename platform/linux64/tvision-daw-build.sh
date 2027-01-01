@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# The terminal DAW links the same portable project and timeline engine as X11.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../.." && pwd)
+S="$ROOT/studio-preview/media-workspace-next"
+B=${ARDERIUS_LINUX_BUILD:-"$ROOT/build/linux64"}
+CC=${CC:-gcc}
+CXX=${CXX:-g++}
+mkdir -p "$B/tvision-daw-obj"
+B=$(cd "$B" && pwd)
+flags=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation -DAR_HOST_TEST -I"$S/core" -I"$S/media/core")
+sources=("$S"/media/core/{timeline,media,framefx,analysis,kit,midi,synth,song,session}.c "$S"/core/{history,geometry,raster,fileio,filebrowse,timeview}.c)
+objs=()
+for f in "${sources[@]}";do
+    obj="$B/tvision-daw-obj/$(basename "$f" .c).o"
+    "$CC" "${flags[@]}" -c "$f" -o "$obj"
+    objs+=("$obj")
+done
+if [[ "${1:-}" == --test || "${1:-}" == --test-core ]];then
+    "$CC" "${flags[@]}" "$HERE/tvision/test_daw.c" "${objs[@]}" -lm -o "$B/test-tvision-daw"
+    tmp=$(mktemp -d);trap 'rm -rf "$tmp"' EXIT
+    (cd "$tmp"; "$B/test-tvision-daw")
+    [[ "${1:-}" != --test-core ]] || exit 0
+    rm -rf "$tmp";trap - EXIT
+fi
+source "$HERE/tvision-sdk.sh"
+"$CXX" -std=c++14 -O2 -Wall -Wextra -Wno-deprecated -Wno-unknown-pragmas -ffunction-sections -fdata-sections -I"$TV/include" -I"$S/core" -I"$S/media/core" "$HERE/tvision/daw.cpp" "${objs[@]}" "$B/tvision-sdk/build/libtvision.a" "${curses_libs[@]}" -lm -Wl,--gc-sections -o "$B/arderius-daw-tui"
+echo "Tvision DAW: $B/arderius-daw-tui"
+if [[ "${1:-}" == --test ]];then
+    python3 "$HERE/tvision/test_daw_terminal.py" "$B/arderius-daw-tui"
+fi

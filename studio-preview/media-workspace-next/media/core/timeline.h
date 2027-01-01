@@ -7,11 +7,27 @@
 #define AR_RATE 48000u
 #define AR_VSTEP 4800u
 #define AR_TRACKS 8
+#define AR_MIDI_TRACKS 16
+#define AR_LANES (AR_TRACKS + AR_MIDI_TRACKS)
+#define AR_TRACK_NAME 64
+/* Persistent IDs do not change with display order. Slots retain their old routing. */
+typedef enum {AR_LANE_AUDIO=1, AR_LANE_MIDI=2} ArLaneKind;
+typedef struct {
+    uint8_t order[AR_LANES];
+    char names[AR_LANES][AR_TRACK_NAME];
+} ArTrackLayout;
 #define AR_PATH 256
 /* All times use 48 kHz integer ticks. Assets are disk references, not copies. */
 typedef enum {AR_AUDIO=1,AR_VIDEO=2} ArKind;
 typedef struct {uint32_t id,kind,track; uint64_t start,in,len; int gain,pan; uint64_t fadein,fadeout; char path[AR_PATH];} ArClip;
-typedef struct {ArClip *clips; size_t count,cap; uint32_t next; unsigned mute,solo;} ArTimeline;
+typedef struct {ArClip *clips; size_t count,cap; uint32_t next; unsigned mute,solo; ArTrackLayout layout;} ArTimeline;
+void ar_tracks_init(ArTrackLayout *layout);
+int ar_tracks_valid(const ArTrackLayout *layout);
+unsigned ar_track_id(ArLaneKind kind,unsigned slot);
+int ar_track_route(unsigned id,ArLaneKind *kind,unsigned *slot);
+int ar_track_position(const ArTrackLayout *layout,unsigned id);
+int ar_track_reorder(ArTrackLayout *layout,unsigned id,unsigned position);
+int ar_track_rename(ArTrackLayout *layout,unsigned id,const char *name);
 void ar_timeline_init(ArTimeline *t);
 void ar_timeline_free(ArTimeline *t);
 int ar_timeline_clone(ArTimeline *out,const ArTimeline *t);

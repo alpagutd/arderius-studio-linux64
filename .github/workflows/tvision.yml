@@ -2,7 +2,7 @@ name: Linux64 terminal frontend
 on:
   push:
     branches: [main]
-    paths: ['platform/linux64/**', 'studio-preview/0.01/ide/**', 'studio-preview/media-workspace-next/core/**', '.github/workflows/tvision.yml']
+    paths: ['platform/linux64/**', 'studio-preview/0.01/ide/**', 'studio-preview/media-workspace-next/core/**', 'studio-preview/media-workspace-next/media/**', '.github/workflows/tvision.yml']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -20,7 +20,9 @@ jobs:
         run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-build.sh --test
       - name: Shared Office and real terminal Word / Spreadsheet
         run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_REQUIRE_TYPOGRAPHY=1 ARDERIUS_REQUIRE_LAPACK=1 ARDERIUS_REQUIRE_DRM=1 ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-office-build.sh --test
+      - name: Mixed DAW arrangement and real terminal
+        run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-daw-build.sh --test
       - name: Verify no graphical runtime dependency
         run: |
-          ldd build/linux64/arderius-ide-tui build/linux64/arderius-office-tui build/linux64/arderius-preview
-          if ldd build/linux64/arderius-ide-tui build/linux64/arderius-office-tui build/linux64/arderius-preview | grep -E 'lib(X11|cairo|gtk|Qt)'; then exit 1; fi
+          ldd build/linux64/arderius-ide-tui build/linux64/arderius-office-tui build/linux64/arderius-daw-tui build/linux64/arderius-preview
+          if ldd build/linux64/arderius-ide-tui build/linux64/arderius-office-tui build/linux64/arderius-daw-tui build/linux64/arderius-preview | grep -E 'lib(X11|cairo|gtk|Qt)'; then exit 1; fi

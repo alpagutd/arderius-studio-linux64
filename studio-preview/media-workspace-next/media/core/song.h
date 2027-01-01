@@ -3,7 +3,7 @@
 #include "midi.h"
 #include "../../core/history.h"
 #include "../../core/fileio.h"
-#define AR_MIDI_TRACKS 16
+#include "timeline.h"
 typedef struct {uint32_t id,track,start,length;AmMidi notes;} ArPart;
 typedef struct {ArPart *parts;size_t count,capacity;uint32_t next,tempo,mute,solo;uint16_t ppqn;} ArSong;
 void ar_song_init(ArSong *s);
