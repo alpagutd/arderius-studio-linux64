@@ -10,6 +10,14 @@
 #define AR_MIDI_TRACKS 16
 #define AR_LANES (AR_TRACKS + AR_MIDI_TRACKS)
 #define AR_TRACK_NAME 64
+#define AR_MIX_RETURN (AR_LANES+1)
+#define AR_MIX_MASTER (AR_LANES+2)
+#define AR_MIX_STRIPS AR_MIX_MASTER
+typedef struct {uint8_t gain;int8_t pan;uint8_t send;} ArMixStrip;
+typedef struct {ArMixStrip strip[AR_MIX_STRIPS];} ArMixer;
+void ar_mixer_init(ArMixer *m);
+int ar_mixer_valid(const ArMixer *m);
+int ar_mixer_set(ArMixer *m,unsigned id,int gain,int pan,int send);
 /* Persistent IDs do not change with display order. Slots retain their old routing. */
 typedef enum {AR_LANE_AUDIO=1, AR_LANE_MIDI=2} ArLaneKind;
 typedef struct {
@@ -20,7 +28,7 @@ typedef struct {
 /* All times use 48 kHz integer ticks. Assets are disk references, not copies. */
 typedef enum {AR_AUDIO=1,AR_VIDEO=2} ArKind;
 typedef struct {uint32_t id,kind,track; uint64_t start,in,len; int gain,pan; uint64_t fadein,fadeout; char path[AR_PATH];} ArClip;
-typedef struct {ArClip *clips; size_t count,cap; uint32_t next; unsigned mute,solo; ArTrackLayout layout;} ArTimeline;
+typedef struct {ArClip *clips; size_t count,cap; uint32_t next; unsigned mute,solo; ArTrackLayout layout;ArMixer mixer;} ArTimeline;
 void ar_tracks_init(ArTrackLayout *layout);
 int ar_tracks_valid(const ArTrackLayout *layout);
 unsigned ar_track_id(ArLaneKind kind,unsigned slot);

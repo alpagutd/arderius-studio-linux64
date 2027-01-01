@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+static int half_return(void *ctx,unsigned id,uint64_t at,unsigned n,double *lane){
+ (void)ctx;(void)at;if(id==AR_MIX_RETURN)for(unsigned i=0;i<n*2;i++)lane[i]*=.5;return 1;
+}
 int main(void){
  ArTimeline t,u;ArSong s,v;ArSynth synth;ar_timeline_init(&t);ar_timeline_init(&u);ar_song_init(&s);ar_song_init(&v);ar_synth_init(&synth);
  assert(ar_add(&t,AR_AUDIO,0,0,AR_RATE,"test.wav"));assert(ar_add(&t,AR_VIDEO,1,0,AR_RATE,"test.arv"));
@@ -16,6 +19,24 @@ int main(void){
  assert(ar_session_save(&t,&s,"combined.arm",1));assert(ar_session_load(&u,&v,"combined.arm")&&v.mute==1);
  assert(ar_save(&t,"legacy.atl")&&ar_load(&u,"legacy.atl"));assert(ar_song_save(&s,"legacy.ams",0)&&ar_song_load(&v,"legacy.ams"));
  assert(!ar_session_load(&u,&v,"legacy.atl")&&u.count==2&&v.count==1);
+ /* Real routed mix: muted MIDI, audio 50%, right pan, 50% send, master 80%. */
+ unsigned audio_id=ar_track_id(AR_LANE_AUDIO,0),midi_id=ar_track_id(AR_LANE_MIDI,0);
+ assert(ar_mixer_set(&t.mixer,audio_id,50,100,50)&&ar_mixer_set(&t.mixer,AR_MIX_MASTER,80,0,0));
+ assert(!ar_mixer_set(&t.mixer,AR_MIX_MASTER,100,0,10)&&!ar_mixer_set(&t.mixer,audio_id,201,0,0));
+ assert(ar_session_media(&m,&synth,&t,&s));ArMixMeters meters;
+ assert(ar_mix_levels(&m,1000,32,mix,&meters));
+ for(int j=0;j<32;j++)assert(mix[j*2]==0&&mix[j*2+1]==600);
+ assert(meters.peak[audio_id-1][1]==500&&meters.peak[AR_MIX_RETURN-1][1]==250&&meters.peak[AR_MIX_MASTER-1][1]==600);
+ ar_media_insert(&m,NULL,half_return);assert(ar_mix_levels(&m,1000,32,mix,&meters)&&mix[1]==500&&meters.peak[AR_MIX_RETURN-1][1]==125);
+ ar_media_close(&m);
+ s.mute=0;s.solo=1;assert(ar_mixer_set(&t.mixer,midi_id,75,-100,0)&&ar_mixer_set(&t.mixer,AR_MIX_MASTER,100,0,0));
+ assert(ar_session_media(&m,&synth,&t,&s)&&ar_mix_levels(&m,1000,32,mix,&meters));
+ assert(meters.peak[audio_id-1][1]==0&&meters.peak[midi_id-1][0]>0&&meters.peak[midi_id-1][1]==0);
+ for(int j=0;j<32;j++)assert(mix[j*2+1]==0);ar_media_close(&m);
+ assert(ar_session_save(&t,&s,"mixer.arm",0)&&ar_session_load(&u,&v,"mixer.arm")&&u.mixer.strip[audio_id-1].send==50&&u.mixer.strip[midi_id-1].pan==-100);
+ assert(ar_add(&t,AR_VIDEO,2,0,4800,"missing-video.arv"));
+ assert(ar_session_media_audio(&m,&synth,&t,&s)&&ar_mix(&m,1000,32,mix));ar_media_close(&m);
+ puts("PASS: actual channel gain/pan, auxiliary return and insert, master/strip PCM peaks, mixed solo, v3 mixer roundtrip, missing video placeholder isolation");
  ar_timeline_free(&t);ar_timeline_free(&u);ar_song_free(&s);ar_song_free(&v);ar_synth_free(&synth);
  puts("PASS: single atomic session file, legacy format compatibility, corrupted-file isolation, sample/tick conversion, direct MIDI+PCM mix in WAV/AVI, no intermediate WAV and MIDI mute");
  return 0;

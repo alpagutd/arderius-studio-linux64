@@ -1,5 +1,6 @@
 #include "../../core/fileio.h"
 #include "media.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
@@ -35,18 +36,68 @@ int ar_source_open(ArSource *s,unsigned kind,const char *path){
 void ar_source_close(ArSource *s){if(s->file)ar_fclose(s->file);memset(s,0,sizeof *s);}
 int ar_source_audio(ArSource *s,uint64_t at,unsigned n,int16_t *out){if(!s->file||s->kind!=AR_AUDIO||n>AR_BLOCK||at>s->ticks||n>s->ticks-at)return 0;unsigned char b[AR_BLOCK*4];unsigned ch=s->channels;if(!seekpos(s->file,(uint64_t)s->offset+at*ch*2)||!readn(s->file,b,n*ch*2))return 0;for(unsigned i=0;i<n;i++){out[i*2]=(int16_t)le16(b+i*ch*2);out[i*2+1]=ch==2?(int16_t)le16(b+i*4+2):out[i*2];}return 1;}
 int ar_source_video(ArSource *s,uint64_t at,unsigned char *bgr){return s->file&&s->kind==AR_VIDEO&&at<s->ticks&&seekpos(s->file,(uint64_t)s->offset+at/AR_VSTEP*AR_VBYTES)&&readn(s->file,bgr,AR_VBYTES);}
-int ar_media_open(ArMedia *m,const ArTimeline *t){memset(m,0,sizeof *m);if(!ar_timeline_valid(t))return 0;m->timeline=t;m->count=t->count;if(!m->count)return 1;m->sources=calloc(m->count,sizeof *m->sources);if(!m->sources)return 0;for(size_t i=0;i<m->count;i++){const ArClip *c=t->clips+i;if(!ar_source_open(&m->sources[i],c->kind,c->path)||c->in>m->sources[i].ticks||c->len>m->sources[i].ticks-c->in){ar_media_close(m);return 0;}}return 1;}
+static int media_open(ArMedia *m,const ArTimeline *t,int audioOnly){memset(m,0,sizeof *m);if(!ar_timeline_valid(t))return 0;m->timeline=t;m->count=t->count;if(!m->count)return 1;m->sources=calloc(m->count,sizeof *m->sources);if(!m->sources)return 0;for(size_t i=0;i<m->count;i++){const ArClip *c=t->clips+i;if(audioOnly&&c->kind==AR_VIDEO)continue;if(!ar_source_open(&m->sources[i],c->kind,c->path)||c->in>m->sources[i].ticks||c->len>m->sources[i].ticks-c->in){ar_media_close(m);return 0;}}return 1;}
+int ar_media_open(ArMedia *m,const ArTimeline *t){return media_open(m,t,0);}
+int ar_media_open_audio(ArMedia *m,const ArTimeline *t){return media_open(m,t,1);}
 void ar_media_close(ArMedia *m){if(m->sources){for(size_t i=0;i<m->count;i++)ar_source_close(m->sources+i);free(m->sources);}memset(m,0,sizeof *m);}
 void ar_media_extra(ArMedia *m,void *ctx,ArExtraMix mix,uint64_t duration){m->extra=ctx;m->extra_mix=mix;m->extra_duration=duration;}
 uint64_t ar_media_duration(const ArMedia *m){uint64_t n=ar_duration(m->timeline);return n<m->extra_duration?m->extra_duration:n;}
 static int16_t clamp(double x){return x>32767?32767:x< -32768?-32768:(int16_t)x;}
-int ar_mix(ArMedia *m,uint64_t at,unsigned n,int16_t *out){
- if(!m->timeline||n>AR_BLOCK||UINT64_MAX-at<n)return 0;double mix[AR_BLOCK*2]={0};int16_t data[AR_BLOCK*2];
- for(size_t i=0;i<m->count;i++){const ArClip *c=m->timeline->clips+i;if(c->kind!=AR_AUDIO||!ar_audible(m->timeline,c->track))continue;uint64_t a=at>c->start?at:c->start,b=at+n<c->start+c->len?at+n:c->start+c->len;if(a>=b)continue;unsigned count=(unsigned)(b-a),dest=(unsigned)(a-at);uint64_t off=a-c->start;if(!ar_source_audio(m->sources+i,c->in+off,count,data))return 0;
-  double gl=c->gain/100.0*(c->pan>0?(100-c->pan)/100.0:1),gr=c->gain/100.0*(c->pan<0?(100+c->pan)/100.0:1);
-  for(unsigned k=0;k<count;k++){uint64_t p=off+k;double f=1;if(c->fadein&&p<c->fadein)f=(double)p/c->fadein;if(c->fadeout&&c->len-1-p<c->fadeout){double q=(double)(c->len-1-p)/c->fadeout;if(q<f)f=q;}mix[2*(dest+k)]+=data[2*k]*gl*f;mix[2*(dest+k)+1]+=data[2*k+1]*gr*f;}
- }if(m->extra_mix&&!m->extra_mix(m->extra,at,n,mix))return 0;for(unsigned i=0;i<n*2;i++)out[i]=clamp(mix[i]);return 1;
+void ar_media_midi(ArMedia *m,void *ctx,ArMidiChannelMix mix,unsigned mute,unsigned solo,uint64_t duration){
+ m->midi_ctx=ctx;m->midi_mix=mix;m->midi_mute=mute;m->midi_solo=solo;m->extra_duration=duration;
 }
+void ar_media_insert(ArMedia *m,void *ctx,ArInsertProcess process){m->insert_ctx=ctx;m->insert=process;}
+static int audio_channel(ArMedia *m,unsigned track,uint64_t at,unsigned n,double *lane){
+ int16_t data[AR_BLOCK*2];
+ for(size_t i=0;i<m->count;i++){
+  const ArClip *c=m->timeline->clips+i;if(c->kind!=AR_AUDIO||c->track!=track)continue;
+  uint64_t a=at>c->start?at:c->start,b=at+n<c->start+c->len?at+n:c->start+c->len;if(a>=b)continue;
+  unsigned count=(unsigned)(b-a),dest=(unsigned)(a-at);uint64_t off=a-c->start;
+  if(!ar_source_audio(m->sources+i,c->in+off,count,data))return 0;
+  double gl=c->gain/100.0*(c->pan>0?(100-c->pan)/100.0:1),gr=c->gain/100.0*(c->pan<0?(100+c->pan)/100.0:1);
+  for(unsigned k=0;k<count;k++){uint64_t p=off+k;double f=1;if(c->fadein&&p<c->fadein)f=(double)p/c->fadein;if(c->fadeout&&c->len-1-p<c->fadeout){double q=(double)(c->len-1-p)/c->fadeout;if(q<f)f=q;}lane[2*(dest+k)]+=data[2*k]*gl*f;lane[2*(dest+k)+1]+=data[2*k+1]*gr*f;}
+ }
+ return 1;
+}
+static void bus_gain(double *lane,unsigned n,ArMixStrip c){
+ double l=c.gain/100.0*(c.pan>0?(100-c.pan)/100.0:1),r=c.gain/100.0*(c.pan<0?(100+c.pan)/100.0:1);
+ for(unsigned i=0;i<n;i++){lane[i*2]*=l;lane[i*2+1]*=r;}
+}
+static void bus_meter(ArMixMeters *meters,unsigned id,const double *lane,unsigned n){
+ if(!meters)return;
+ for(unsigned i=0;i<n*2;i++){double q=lane[i]<0?-lane[i]:lane[i];if(q>meters->peak[id-1][i%2])meters->peak[id-1][i%2]=q;}
+}
+static int insert(ArMedia *m,unsigned id,uint64_t at,unsigned n,double *lane){
+ if(!m->insert)return 1;
+ if(!m->insert(m->insert_ctx,id,at,n,lane))return 0;
+ for(unsigned i=0;i<n*2;i++)if(!isfinite(lane[i]))return 0;
+ return 1;
+}
+int ar_mix_levels(ArMedia *m,uint64_t at,unsigned n,int16_t *out,ArMixMeters *meters){
+ if(!m||!m->timeline||!out||n>AR_BLOCK||UINT64_MAX-at<n)return 0;
+ if(meters)memset(meters,0,sizeof *meters);
+ double master[AR_BLOCK*2]={0},aux[AR_BLOCK*2]={0},lane[AR_BLOCK*2];
+ const ArTimeline *t=m->timeline;const ArMixer *mix=&t->mixer;
+ int anySolo=t->solo||(m->midi_mix&&m->midi_solo);
+ for(unsigned id=1;id<=AR_LANES;id++){
+  ArLaneKind kind;unsigned slot;if(!ar_track_route(id,&kind,&slot))return 0;
+  int audio=kind==AR_LANE_AUDIO;unsigned mute=audio?t->mute:m->midi_mute,solo=audio?t->solo:m->midi_solo;
+  if((!audio&&!m->midi_mix)||(mute&(1u<<slot))||(anySolo&&!(solo&(1u<<slot))))continue;
+  memset(lane,0,n*2*sizeof *lane);
+  if(audio?!audio_channel(m,slot,at,n,lane):!m->midi_mix(m->midi_ctx,slot,at,n,lane))return 0;
+  if(!insert(m,id,at,n,lane))return 0;
+  ArMixStrip c=mix->strip[id-1];bus_gain(lane,n,c);bus_meter(meters,id,lane,n);
+  for(unsigned k=0;k<n*2;k++){master[k]+=lane[k];aux[k]+=lane[k]*(c.send/100.0);}
+ }
+ if(!insert(m,AR_MIX_RETURN,at,n,aux))return 0;
+ bus_gain(aux,n,mix->strip[AR_MIX_RETURN-1]);bus_meter(meters,AR_MIX_RETURN,aux,n);
+ for(unsigned k=0;k<n*2;k++)master[k]+=aux[k];
+ if(m->extra_mix&&!m->extra_mix(m->extra,at,n,master))return 0;
+ if(!insert(m,AR_MIX_MASTER,at,n,master))return 0;
+ bus_gain(master,n,mix->strip[AR_MIX_MASTER-1]);bus_meter(meters,AR_MIX_MASTER,master,n);
+ for(unsigned i=0;i<n*2;i++)out[i]=clamp(master[i]);return 1;
+}
+int ar_mix(ArMedia *m,uint64_t at,unsigned n,int16_t *out){return ar_mix_levels(m,at,n,out,NULL);}
 int ar_frame(ArMedia *m,uint64_t at,unsigned char *bgr){if(!m->timeline)return 0;size_t best=SIZE_MAX;for(size_t i=0;i<m->count;i++){const ArClip *c=m->timeline->clips+i;if(c->kind==AR_VIDEO&&ar_audible(m->timeline,c->track)&&at>=c->start&&at-c->start<c->len&&(best==SIZE_MAX||c->track>=m->timeline->clips[best].track))best=i;}if(best==SIZE_MAX){memset(bgr,0,AR_VBYTES);return 1;}const ArClip *c=m->timeline->clips+best;return ar_source_video(m->sources+best,c->in+at-c->start,bgr);}
 int ar_frame_filtered(ArMedia *m,uint64_t at,unsigned char *bgr,const ArFrameFx *fx){return ar_fx_valid(fx)&&ar_frame(m,at,bgr)&&ar_fx_apply(fx,bgr,AR_VW,AR_VH,AR_VBYTES);}
 #ifdef AR_LINUX_FFMPEG

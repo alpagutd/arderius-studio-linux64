@@ -12,9 +12,9 @@ import termios
 import time
 
 class Terminal:
-    def __init__(self, binary, source, tmp):
+    def __init__(self, binary, source, tmp, rows=32, cols=110):
         self.master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 110, 0, 0))
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         env = dict(os.environ, TERM="xterm-256color", LANG="C.UTF-8")
         env.pop("DISPLAY", None)
         env.pop("WAYLAND_DISPLAY", None)

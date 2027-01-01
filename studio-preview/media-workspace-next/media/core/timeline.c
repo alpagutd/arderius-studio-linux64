@@ -69,13 +69,28 @@ int ar_track_rename(ArTrackLayout *l,unsigned id,const char *name){
     memcpy(copy,name,strlen(name));memcpy(l->names[id-1],copy,sizeof copy);
     return 1;
 }
-void ar_timeline_init(ArTimeline *t){memset(t,0,sizeof *t);t->next=1;ar_tracks_init(&t->layout);}
+void ar_mixer_init(ArMixer *m){
+    memset(m,0,sizeof *m);for(unsigned i=0;i<AR_MIX_STRIPS;i++)m->strip[i].gain=100;
+}
+int ar_mixer_valid(const ArMixer *m){
+    if(!m)return 0;
+    for(unsigned i=0;i<AR_MIX_STRIPS;i++){
+        ArMixStrip c=m->strip[i];
+        if(c.gain>200||c.pan< -100||c.pan>100||c.send>100||(i>=AR_LANES&&c.send))return 0;
+    }
+    return 1;
+}
+int ar_mixer_set(ArMixer *m,unsigned id,int gain,int pan,int send){
+    if(!m||!id||id>AR_MIX_STRIPS||gain<0||gain>200||pan< -100||pan>100||send<0||send>100||(id>AR_LANES&&send))return 0;
+    m->strip[id-1]=(ArMixStrip){(uint8_t)gain,(int8_t)pan,(uint8_t)send};return 1;
+}
+void ar_timeline_init(ArTimeline *t){memset(t,0,sizeof *t);t->next=1;ar_tracks_init(&t->layout);ar_mixer_init(&t->mixer);}
 void ar_timeline_free(ArTimeline *t){free(t->clips);ar_timeline_init(t);}
 static int grow(ArTimeline *t){if(t->count<t->cap)return 1;size_t n=t->cap?t->cap*2:16;if(n<t->cap||n>SIZE_MAX/sizeof(ArClip))return 0;ArClip *p=realloc(t->clips,n*sizeof *p);if(!p)return 0;t->clips=p;t->cap=n;return 1;}
 int ar_timeline_clone(ArTimeline *out,const ArTimeline *t){ArTimeline n=*t;n.clips=NULL;n.cap=t->count;if(n.cap){if(n.cap>SIZE_MAX/sizeof(ArClip))return 0;n.clips=malloc(n.cap*sizeof(ArClip));if(!n.clips)return 0;memcpy(n.clips,t->clips,n.cap*sizeof(ArClip));}ar_timeline_free(out);*out=n;return 1;}
 ArClip *ar_clip(ArTimeline *t,uint32_t id){for(size_t i=0;i<t->count;i++)if(t->clips[i].id==id)return &t->clips[i];return NULL;}
 static int validclip(const ArClip *c){return c->id&&(c->kind==AR_AUDIO||c->kind==AR_VIDEO)&&c->track<AR_TRACKS&&c->len&&c->start<=MAXTIME&&c->in<=MAXTIME&&c->len<=MAXTIME-c->start&&c->len<=MAXTIME-c->in&&c->gain>=0&&c->gain<=200&&c->pan>=-100&&c->pan<=100&&c->fadein<=c->len&&c->fadeout<=c->len&&c->path[0]&&memchr(c->path,0,AR_PATH);}
-int ar_timeline_valid(const ArTimeline *t){if(!ar_tracks_valid(&t->layout)||!t->next||t->count>t->cap||(t->mute|t->solo)&~255u)return 0;for(size_t i=0;i<t->count;i++){const ArClip *c=t->clips+i;if(!validclip(c)||c->id>=t->next)return 0;for(size_t j=0;j<i;j++)if(t->clips[j].id==c->id)return 0;}return 1;}
+int ar_timeline_valid(const ArTimeline *t){if(!ar_tracks_valid(&t->layout)||!ar_mixer_valid(&t->mixer)||!t->next||t->count>t->cap||(t->mute|t->solo)&~255u)return 0;for(size_t i=0;i<t->count;i++){const ArClip *c=t->clips+i;if(!validclip(c)||c->id>=t->next)return 0;for(size_t j=0;j<i;j++)if(t->clips[j].id==c->id)return 0;}return 1;}
 uint32_t ar_add(ArTimeline *t,unsigned kind,unsigned track,uint64_t start,uint64_t len,const char *path){if(!path||strlen(path)>=AR_PATH||t->next==UINT32_MAX)return 0;ArClip c={0};c.id=t->next;c.kind=kind;c.track=track;c.start=start;c.len=len;c.gain=100;strcpy(c.path,path);if(!validclip(&c)||!grow(t))return 0;t->clips[t->count++]=c;t->next++;return c.id;}
 int ar_remove(ArTimeline *t,uint32_t id){ArClip *c=ar_clip(t,id);if(!c)return 0;size_t i=(size_t)(c-t->clips);memmove(c,c+1,(t->count-i-1)*sizeof *c);t->count--;return 1;}
 uint32_t ar_split(ArTimeline *t,uint32_t id,uint64_t at){ArClip *c=ar_clip(t,id);if(!c||at<=c->start||at>=c->start+c->len||t->next==UINT32_MAX)return 0;ArClip a=*c,b=*c;uint64_t part=at-a.start;b.id=t->next;b.start=at;b.in+=part;b.len-=part;a.len=part;

@@ -205,8 +205,8 @@ build/linux64/arderius-daw-tui path/to/session.arm
   standalone ATL/AMS files retain their original formats and do not store layout.
 - X11 preserves the layout through ARM save/open but still paints its original
   separate lanes. Terminal arrangement is the first view of the mixed order.
-- Track creation/removal beyond the existing slots, live
-  playback and Mixer are follow-up stages. Video is a placeholder without
+- Track creation/removal beyond the existing slots and live
+  playback are follow-up stages. Video is a placeholder without
   frame preview. No X11 or graphical runtime dependency is introduced.
 
 ## DAW phase 2: MIDI parts and Piano Roll
@@ -252,3 +252,29 @@ build/linux64/arderius-daw-tui path/to/session.arm
   plugin are not required for ordinary editing. DSP processing/instruments,
   parameter UI, automation and state persistence remain to be implemented
   and verified with native effects. No VST3 processing is advertised yet.
+
+## DAW phase 4: shared mixer
+
+- F7 opens the Mixer; Esc/F4 returns to Arrangement. Audio and MIDI strips
+  follow the common track order; AUX RETURN and MASTER stay visible at the
+  right (or at the bottom of a narrow terminal). Channel type, mute/solo,
+  gain, pan and send use explicit text as well as color.
+- Left/Right selects; Up/Down changes gain by 5%, Shift by 1%. Enter opens
+  numeric controls. M/S toggles mute/solo, [/] adjusts pan, J/K adjusts send,
+  Ctrl+Left/Right reorders tracks, Home/End selects first track/master.
+  Mouse dragging adjusts faders; undo/redo covers mixer edits.
+- F8 measures one real 1024-frame PCM block at the arrangement cursor.
+  Separate L/R meters are post-fader with dBFS values and clip indicators.
+  This is an offline measurement, not animated live playback.
+- Shared C engine mixes Audio and MIDI into one stereo output, including a
+  global solo group, post-fader send, clean auxiliary return and master gain/pan.
+  Mix > Export WAV renders that same engine; X11 session output shares it.
+  A native pre-fader processing callback is available for future plug-in
+  hosting, but VST3 processing and instrument hosting are not implemented yet.
+- ARM now writes ARDMED03 with mixer controls. v1/v2 sessions open with unity
+  faders, centered pan and zero send; older applications cannot read v3.
+  Standalone ATL/AMS do not store this layout/mixer. X11's existing separate
+  lane UI preserves the shared controls but does not expose this mixer.
+- The regression checks real PCM samples, MIDI/audio solo, bus processing,
+  migration, and terminal screen contents at 80x25 and 132x43 (pyte is a
+  test-only dependency). Live sound-device playback remains a follow-up.

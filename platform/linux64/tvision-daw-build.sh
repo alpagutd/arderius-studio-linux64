@@ -23,6 +23,10 @@ if [[ "${1:-}" == --test || "${1:-}" == --test-core ]];then
     "$CC" "${flags[@]}" "$HERE/tvision/test_daw.c" "${objs[@]}" -lm -o "$B/test-tvision-daw"
     tmp=$(mktemp -d);trap 'rm -rf "$tmp"' EXIT
     (cd "$tmp"; "$B/test-tvision-daw")
+    "$CC" "${flags[@]}" "$S/media/tests/test_media.c" "${objs[@]}" -lm -o "$B/test-daw-media"
+    "$CC" "${flags[@]}" "$S/media/tests/test_session.c" "${objs[@]}" -lm -o "$B/test-daw-session"
+    mkdir "$tmp/mix"
+    (cd "$tmp/mix"; "$B/test-daw-media"; "$B/test-daw-session")
     [[ "${1:-}" != --test-core ]] || exit 0
     rm -rf "$tmp";trap - EXIT
 fi
@@ -30,5 +34,7 @@ source "$HERE/tvision-sdk.sh"
 "$CXX" -std=c++14 -O2 -Wall -Wextra -Wno-deprecated -Wno-unknown-pragmas -ffunction-sections -fdata-sections -I"$TV/include" -I"$S/core" -I"$S/media/core" "$HERE/tvision/daw.cpp" "$HERE/vst3/catalog.cpp" "${objs[@]}" "$B/tvision-sdk/build/libtvision.a" "${curses_libs[@]}" -lm -Wl,--gc-sections -o "$B/arderius-daw-tui"
 echo "Tvision DAW: $B/arderius-daw-tui"
 if [[ "${1:-}" == --test ]];then
-    python3 "$HERE/tvision/test_daw_terminal.py" "$B/arderius-daw-tui"
+    py=python3
+    if [[ "${ARDERIUS_REQUIRE_TUI_SCREEN:-0}" == 1 && -x /usr/bin/python3 ]];then py=/usr/bin/python3;fi
+    "$py" "$HERE/tvision/test_daw_terminal.py" "$B/arderius-daw-tui"
 fi

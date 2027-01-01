@@ -80,3 +80,51 @@ with tempfile.TemporaryDirectory(prefix="ard-audio-pty-") as tmp:
         assert source.read_bytes()==original_audio
         t.exit()
 print("PASS: real terminal waveform editor split, gain, fade, move, ARM save and source protection")
+
+
+# Test the screen people actually see as well as the saved project. pyte is
+# test-only; ordinary ncurses builds never depend on it.
+import os
+try:
+    import pyte
+except ImportError:
+    pyte=None
+if os.environ.get("ARDERIUS_REQUIRE_TUI_SCREEN")=="1":
+    assert pyte is not None, "Install python3-pyte for terminal screen validation"
+
+with tempfile.TemporaryDirectory(prefix="ard-mixer-pty-") as tmp:
+    doc=Path(tmp)/"session.arm"
+    with wave.open(str(Path(tmp)/"source.wav"),"wb") as wav:
+        wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(48000)
+        wav.writeframes(b"\xe8\x03"*48000)
+    subprocess.run([str(fixture),"--fixture",str(doc)],check=True)
+    original=doc.read_bytes()
+    with Terminal(binary,doc,tmp,rows=25,cols=80) as t:
+        t.wait_for(b"Arrangement")
+        t.send(b"\t");t.pump(.2) # cursor at existing Audio 01 clip
+        t.send(b"\x1b[18~");t.pump(.6) # F7 opens mixer
+        if pyte is not None:
+            screen=pyte.Screen(80,25);pyte.Stream(screen).feed(t.captured.decode("utf-8","replace"))
+            display="\n".join(screen.display)
+            assert all(label in display for label in ("AUX RETURN","MASTER","AUDIO","MIDI","Gain","Send","MUTE","SOLO")),display
+            print("80x25 actual mixer screen:\n"+display)
+        for key in (b"\x1b[B",b"]",b"k",b"m",b"\x1b[C",b"\x1b[A",b"s",b"\x1b[F",b"\x1b[B",b"\x1a",b"\x19"):
+            t.send(key);t.pump(.18)
+        t.send(b"\x1b[19~");t.pump(.4) # F8 actual PCM meter
+        if pyte is not None:
+            screen=pyte.Screen(80,25);pyte.Stream(screen).feed(t.captured.decode("utf-8","replace"))
+            display="\n".join(screen.display)
+            assert "PCM snapshot" in display and "not live playback" in display,display
+        t.send(b"\x1bOQ");t.wait_until(lambda:doc.read_bytes()!=original,"saved Mixer")
+        subprocess.run([str(fixture),"--check-mixer",str(doc)],check=True)
+        t.exit()
+    # Wider terminal retains pinned buses and exposes more source strips.
+    with Terminal(binary,doc,tmp,rows=43,cols=132) as t:
+        t.wait_for(b"Arrangement");t.send(b"\x1b[18~");t.pump(.6)
+        if pyte is not None:
+            screen=pyte.Screen(132,43);pyte.Stream(screen).feed(t.captured.decode("utf-8","replace"))
+            display="\n".join(screen.display)
+            assert all(label in display for label in ("AUX RETURN","MASTER","Audio 04","MIDI 04","F = gain fader")),display
+            print("PASS: actual 132x43 mixer layout")
+        t.exit()
+print("PASS: real terminal mixed faders, pan, send, mute/solo, master, undo/redo, PCM measurement and ARM save")

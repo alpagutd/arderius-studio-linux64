@@ -17,5 +17,8 @@ int ar_session_sample(const ArSong *s,uint32_t tick,uint64_t *sample);
 uint32_t ar_session_tick(const ArSong *s,uint64_t sample);
 /* The media renderer borrows timeline and synth until close. Export and
    preview use the same combined PCM stream. */
+int ar_session_prepare_synth(ArSynth *synth,const ArSong *s);
+void ar_session_attach_synth(ArMedia *m,ArSynth *synth,const ArTimeline *t,const ArSong *s);
+int ar_session_media_audio(ArMedia *m,ArSynth *synth,const ArTimeline *t,const ArSong *s);
 int ar_session_media(ArMedia *m,ArSynth *synth,const ArTimeline *t,const ArSong *s);
 #endif

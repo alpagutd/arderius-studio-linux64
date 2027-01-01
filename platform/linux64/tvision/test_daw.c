@@ -26,6 +26,13 @@ int main(int argc,char **argv){
     }else if(argc==3&&!strcmp(argv[1],"--check")){
         assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
         assert(t.layout.order[0]==ar_track_id(AR_LANE_MIDI,0)&&t.layout.order[1]==ar_track_id(AR_LANE_AUDIO,0));
+    }else if(argc==3&&!strcmp(argv[1],"--check-mixer")){
+        assert(ar_session_load(&t,&s,argv[2])&&t.count==2&&s.count==1);
+        unsigned a=ar_track_id(AR_LANE_AUDIO,0),m=ar_track_id(AR_LANE_MIDI,0);
+        assert(t.mixer.strip[a-1].gain==95&&t.mixer.strip[a-1].pan==10&&t.mixer.strip[a-1].send==5);
+        assert(t.mixer.strip[m-1].gain==105&&t.mixer.strip[AR_MIX_MASTER-1].gain==95&&!t.mute&&!s.solo);
+        assert(t.clips[0].len==48000&&s.parts[0].notes.count==1);
+        puts("PASS: saved mixed channel gain/pan/send/mute/solo/master and original content");
     }else if(argc==3&&!strcmp(argv[1],"--check-audio")){
         assert(ar_session_load(&t,&s,argv[2])&&t.count==3&&s.count==1);
         ArClip *left=ar_clip(&t,1),*right=ar_clip(&t,3);
@@ -100,6 +107,14 @@ int main(int argc,char **argv){
         assert(ar_session_record_timeline(&h,&target,&b));
         assert(ar_history_undo(&h,&target)&&t.count==2&&ar_clip(&t,1)->len==48000);
         assert(ar_history_redo(&h,&target)&&t.count==3&&ar_clip(&t,right)->in==25200);
+        ar_history_clear(&h);
+        assert(ar_timeline_clone(&b,&t)&&ar_mixer_set(&t.mixer,a,90,20,30)&&ar_session_record_timeline(&h,&target,&b));
+        assert(ar_history_undo(&h,&target)&&t.mixer.strip[a-1].gain==100);
+        assert(ar_history_redo(&h,&target)&&t.mixer.strip[a-1].gain==90);
+        assert(ar_session_save(&t,&s,"mix-v3.arm",0)&&ar_session_load(&u,&v,"mix-v3.arm")&&u.mixer.strip[a-1].send==30);
+        f=ar_fopen("old-v2.arm","wb");assert(f&&ar_fwrite("ARDMED02",1,8,f)==8&&ar_timeline_write(&t,f)&&ar_song_write(f,&s)&&ar_fwrite(t.layout.order,1,sizeof t.layout.order,f)==sizeof t.layout.order&&ar_fwrite(t.layout.names,1,sizeof t.layout.names,f)==sizeof t.layout.names&&!ar_fclose(f));
+        assert(ar_session_load(&u,&v,"old-v2.arm")&&u.mixer.strip[a-1].gain==100&&u.mixer.strip[a-1].send==0);
+        puts("PASS: mixer controls undo/redo, v3 persistence and v2 default migration");
         puts("PASS: audio control bounds, split/trim source alignment and unified undo");
         puts("PASS: part-local note hit, overlap and bounds guards, edit/resize/delete, chronological shared history and ARM roundtrip");
         puts("PASS: mixed stable track IDs, rename/reorder, undo/redo, routing and clip positions, v1 migration, v2 roundtrip, corrupt order isolation");

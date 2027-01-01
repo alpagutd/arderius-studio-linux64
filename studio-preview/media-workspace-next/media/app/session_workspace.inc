@@ -36,12 +36,11 @@ static int session_file(int action,const char *path){
  if(action==14){ArClip *c=ar_clip(&tl,kit_selected);if(!c||!ar_kit_export(c->path,path,c->kind,kit_a,kit_b,c->kind==AR_VIDEO?&kit_fx:NULL)){msg("Source export rejected: range, output exists or disk error.");return 0;}msg("Source range exported; project untouched.");return 1;}
  return 0;
 }
-static int session_mix(void *ctx,uint64_t at,unsigned n,double *out){return ar_synth_mix(ctx,at,n,out);}
 static int open_combined(ArMedia *m){
  if(!ar_media_open(m,&tl))return 0;
  if(!AR_UNIFIED)return 1;
- if(session_synth_stale){AmMidi notes;am_midi_init(&notes);int ok=ar_song_flatten(&notes,&song)&&ar_synth_prepare(&session_synth,&notes,AR_RATE);am_midi_free(&notes);if(!ok){ar_media_close(m);return 0;}session_synth_stale=0;}
- ar_media_extra(m,&session_synth,session_mix,ar_session_duration(&tl,&song));return 1;
+ if(session_synth_stale){int ok=ar_session_prepare_synth(&session_synth,&song);if(!ok){ar_media_close(m);return 0;}session_synth_stale=0;}
+ ar_session_attach_synth(m,&session_synth,&tl,&song);return 1;
 }
 static uint64_t session_end(void){return AR_UNIFIED?ar_session_duration(&tl,&song):ar_duration(&tl);}
 static void kit_pick(uint32_t id){

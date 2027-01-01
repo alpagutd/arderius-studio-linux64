@@ -30,10 +30,11 @@ extern "C" {
 #include <string>
 #include <vector>
 #include <cstdlib>
+#include <cmath>
 #include <unistd.h>
 namespace {
 using namespace ard_tv;
-enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList };
+enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo };
 struct Session {
     ArTimeline timeline;ArSong song;ArHistory history;ArSessionTarget target{&timeline,&song};
     std::string path;bool dirty=false;
@@ -73,6 +74,7 @@ const TColorAttr bar=0x1F, field=0x07, audio=0x09, midi=0x0A, selected=0x6F, mut
 #include "daw_piano.h"
 #include "daw_audio.h"
 #include "daw_vst3.h"
+#include "daw_mixer.h"
 class Arrangement : public TView {
     Session &s;
     unsigned first=0;uint64_t origin=0;uint32_t cursor=0;
@@ -106,6 +108,8 @@ public:
     unsigned id=1;
     std::string status="Up/Down select | Ctrl+Up/Down or drag track name to reorder";
     Arrangement(const TRect &r,Session &ss):TView(r),s(ss){options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;}
+    uint32_t timeCursor()const{return cursor;}
+    void selectLane(unsigned n){if(ar_track_position(&s.timeline.layout,n)>=0){id=n;ensure();}}
     void reset(){id=s.timeline.layout.order[0];first=0;origin=0;cursor=0;drawView();}
     void moveTo(unsigned p){
         int old=ar_track_position(&s.timeline.layout,id);
@@ -293,21 +297,28 @@ public:
     }
 };
 class DawApp:public TApplication{
-    Session &s;Arrangement *view;PianoRoll *piano=nullptr;AudioEditor *wave=nullptr;
-    bool editing()const{return piano||wave;}
+    Session &s;Arrangement *view;PianoRoll *piano=nullptr;AudioEditor *wave=nullptr;MixerView *mixer=nullptr;
+    bool editing()const{return piano||wave||mixer;}
     void updateMenus(){
         for(ushort c=cPartAdd;c<=cPartLonger;c++){if(editing())disableCommand(c);else enableCommand(c);}
         for(ushort c=cNoteAdd;c<=cGrid32;c++){if(piano)enableCommand(c);else disableCommand(c);}
         for(ushort c=cRename;c<=cMoveDown;c++){if(editing())disableCommand(c);else enableCommand(c);}
         if(editing())disableCommand(cAudioImport);else enableCommand(cAudioImport);
         for(ushort c=cAudioSplit;c<=cAudioControls;c++){if(wave)enableCommand(c);else disableCommand(c);}
+        for(ushort c=cMixMeasure;c<=cMixSolo;c++){if(mixer)enableCommand(c);else disableCommand(c);}
     }
-    void redraw(){if(piano)piano->drawView();else if(wave)wave->drawView();else view->drawView();}
+    void redraw(){if(piano)piano->drawView();else if(wave)wave->drawView();else if(mixer)mixer->drawView();else view->drawView();}
     void closePiano(){
         if(!editing())return;
         if(piano){uint32_t n=piano->id;deskTop->remove(piano);TObject::destroy(piano);piano=nullptr;view->selectPart(n);}
         if(wave){uint32_t n=wave->id;deskTop->remove(wave);TObject::destroy(wave);wave=nullptr;view->selectClip(n);}
+        if(mixer){unsigned n=mixer->id;deskTop->remove(mixer);TObject::destroy(mixer);mixer=nullptr;view->selectLane(n);}
         view->show();view->select();updateMenus();view->drawView();
+    }
+    void mixerToggle(){
+        if(mixer){closePiano();return;}
+        if(editing())closePiano();
+        view->hide();mixer=new MixerView(deskTop->getExtent(),s,view->id,view->timeCursor());deskTop->insert(mixer);mixer->select();updateMenus();
     }
     void pianoToggle(){
         if(editing()){closePiano();return;}
@@ -320,6 +331,7 @@ class DawApp:public TApplication{
         if((piano&&!piano->part())||(wave&&!wave->clip()))closePiano();
         if(piano)piano->status=ok?"Edit restored":"Nothing to undo or redo";
         else if(wave)wave->status=ok?"Edit restored":"Nothing to undo or redo";
+        else if(mixer){mixer->status=ok?"Edit restored":"Nothing to undo or redo";mixer->invalidate();}
         else view->status=ok?"Edit restored":"Nothing to undo or redo";
         redraw();
     }
@@ -331,7 +343,7 @@ class DawApp:public TApplication{
         bool exists=ar_fs_exists(path);
         if(exists&&s.path!=path&&messageBox("Replace project? Backup will be kept.",mfConfirmation|mfYesNoCancel)!=cmYes)return false;
         if(!s.save(path,exists)){messageBox("Cannot save project. Check path and backup.",mfError|mfOKButton);return false;}
-        if(piano)piano->status="Project saved";else if(wave)wave->status="Project saved";else view->status="Project saved";redraw();return true;
+        if(piano)piano->status="Project saved";else if(wave)wave->status="Project saved";else if(mixer)mixer->status="Project saved";else view->status="Project saved";redraw();return true;
     }
     bool switchOk(){if(!s.dirty)return true;auto r=messageBox("Save modified project?",mfConfirmation|mfYesNoCancel);return r==cmNo||(r==cmYes&&save(false));}
 public:
@@ -348,6 +360,9 @@ public:
             *new TMenuItem("Move Left",cPartLeft,kbNoKey)+*new TMenuItem("Move Right",cPartRight,kbNoKey)+*new TMenuItem("Shorten",cPartShorter,kbNoKey)+*new TMenuItem("Lengthen",cPartLonger,kbNoKey)+
             *new TSubMenu("~A~udio",kbAltA)+*new TMenuItem("Import WAV...",cAudioImport,kbNoKey)+*new TMenuItem("Split at Cursor",cAudioSplit,kbNoKey)+*new TMenuItem("Trim to Range",cAudioTrim,kbNoKey)+*new TMenuItem("Clip Controls...",cAudioControls,kbNoKey)+
             *new TMenuItem("Find VST3 Plug-ins...",cVstList,kbNoKey)+
+            *new TSubMenu("~M~ixer",kbAltM)+*new TMenuItem("Mixer / Arrangement",cMixer,kbF7)+
+            *new TMenuItem("Measure PCM Peak",cMixMeasure,kbF8)+*new TMenuItem("Channel Controls...",cMixControls,kbNoKey)+
+            *new TMenuItem("Mute Channel",cMixMute,kbNoKey)+*new TMenuItem("Solo Channel",cMixSolo,kbNoKey)+*new TMenuItem("Export Mix WAV...",cMixExport,kbNoKey)+
             *new TSubMenu("~N~ote",kbAltN)+*new TMenuItem("Insert Note",cNoteAdd,kbNoKey)+*new TMenuItem("Delete Note",cNoteDelete,kbNoKey)+*new TMenuItem("Quantize Part",cQuantize,kbCtrlQ)+newLine()+
             *new TMenuItem("Grid 1/4",cGrid4,kbNoKey)+*new TMenuItem("Grid 1/8",cGrid8,kbNoKey)+*new TMenuItem("Grid 1/16",cGrid16,kbNoKey)+*new TMenuItem("Grid 1/32",cGrid32,kbNoKey)+
             *new TSubMenu("~E~dit",kbAltE)+*new TMenuItem("Undo",cUndo,kbCtrlZ)+*new TMenuItem("Redo",cRedo,kbCtrlY)+
@@ -356,7 +371,7 @@ public:
     }
     static TStatusLine *initStatusLine(TRect r){
         r.a.y=r.b.y-1;
-        return new TStatusLine(r,*new TStatusDef(0,0xFFFF)+*new TStatusItem("~F2~ Save",kbF2,cSave)+*new TStatusItem("~F3~ Open",kbF3,cOpen)+*new TStatusItem("~F4~ Editor",kbF4,cPiano)+*new TStatusItem("~F6~ Rename",kbF6,cRename)+*new TStatusItem("~Alt-X~ Exit",kbAltX,cQuit)+*new TStatusItem(nullptr,kbF10,cmMenu));
+        return new TStatusLine(r,*new TStatusDef(0,0xFFFF)+*new TStatusItem("~F2~ Save",kbF2,cSave)+*new TStatusItem("~F3~ Open",kbF3,cOpen)+*new TStatusItem("~F4~ Editor",kbF4,cPiano)+*new TStatusItem("~F7~ Mixer",kbF7,cMixer)+*new TStatusItem("~F8~ Peak",kbF8,cMixMeasure)+*new TStatusItem("~Alt-X~ Exit",kbAltX,cQuit)+*new TStatusItem(nullptr,kbF10,cmMenu));
     }
     void handleEvent(TEvent &e)override{
         if(e.what==evCommand&&(e.message.command==cQuit||e.message.command==cmQuit)){
@@ -379,16 +394,19 @@ public:
         case cUndo:history(false);break;case cRedo:history(true);break;
         case cZoomIn:if(piano)piano->zoom(true);else if(wave)wave->zoom(true);else view->zoom(true);break;case cZoomOut:if(piano)piano->zoom(false);else if(wave)wave->zoom(false);else view->zoom(false);break;
         case cPiano:pianoToggle();break;
+        case cMixer:mixerToggle();break;
+        case cMixMeasure:if(mixer)mixer->measure();break;case cMixExport:if(mixer)mixer->exportWav();break;
+        case cMixControls:if(mixer)mixer->controls();break;case cMixMute:if(mixer)mixer->toggle(false);break;case cMixSolo:if(mixer)mixer->toggle(true);break;
         case cAudioImport:if(!editing())view->importAudio();break;
         case cAudioSplit:if(wave)wave->split();break;case cAudioTrim:if(wave)wave->trim();break;case cAudioControls:if(wave)wave->controls();break;
         case cVstList:showVst3();break;
-        case cPartAdd:if(!piano)view->addPart();break;case cPartDelete:if(!piano)view->removePart();break;case cPartDuplicate:if(!piano)view->duplicatePart();break;
-        case cPartLeft:if(!piano)view->movePart(-1,false);break;case cPartRight:if(!piano)view->movePart(1,false);break;
-        case cPartShorter:if(!piano)view->movePart(-1,true);break;case cPartLonger:if(!piano)view->movePart(1,true);break;
+        case cPartAdd:if(!editing())view->addPart();break;case cPartDelete:if(!editing())view->removePart();break;case cPartDuplicate:if(!editing())view->duplicatePart();break;
+        case cPartLeft:if(!editing())view->movePart(-1,false);break;case cPartRight:if(!editing())view->movePart(1,false);break;
+        case cPartShorter:if(!editing())view->movePart(-1,true);break;case cPartLonger:if(!editing())view->movePart(1,true);break;
         case cNoteAdd:if(piano)piano->add(false);break;case cNoteDelete:if(piano)piano->remove();break;
         case cQuantize:if(piano)piano->quantize();break;
         case cGrid4:case cGrid8:case cGrid16:case cGrid32:if(piano)piano->setGrid(1u<<(e.message.command-cGrid4));break;
-        case cHelp:messageBox(wave?"Audio Editor: Left/Right seek; Shift+arrows fine seek; I/O mark range, T trims; S splits; +/- gain; F/G fades; Ctrl+Left/Right moves clip. Audio menu offers clip controls. Esc returns.":piano?"Piano Roll: arrows navigate, Space toggles notes, Insert/Delete add/remove. Ctrl+arrows move pitch or time; Shift+Left/Right changes length; +/- velocity. Note menu changes grid and quantizes. Esc returns.":"Arrangement: Up/Down select; Ctrl+Up/Down reorders. Left/Right moves time cursor. Insert creates MIDI part, Tab selects next part, F4 opens Piano Roll. Ctrl+Left/Right moves part; Shift+Left/Right resizes. Ctrl+Z/Y undo/redo. Live playback is not enabled.",mfInformation|mfOKButton);break;
+        case cHelp:messageBox(mixer?"Mixer: Left/Right selects a strip. Up/Down gain, Shift for fine steps, Enter exact controls, [/] pan, J/K send, M mute, S solo, Ctrl+Left/Right reorder. F8 measures actual PCM at arrangement cursor; export WAV via Mixer menu. AUX and MASTER are pinned. No live playback.":wave?"Audio Editor: Left/Right seek; Shift+arrows fine seek; I/O mark range, T trims; S splits; +/- gain; F/G fades; Ctrl+Left/Right moves clip. Audio menu offers clip controls. Esc returns.":piano?"Piano Roll: arrows navigate, Space toggles notes, Insert/Delete add/remove. Ctrl+arrows move pitch or time; Shift+Left/Right changes length; +/- velocity. Note menu changes grid and quantizes. Esc returns.":"Arrangement: Up/Down select; Ctrl+Up/Down reorders. Left/Right moves time cursor. Insert creates MIDI part, Tab selects next part, F4 opens Piano Roll. Ctrl+Left/Right moves part; Shift+Left/Right resizes. Ctrl+Z/Y undo/redo. Live playback is not enabled.",mfInformation|mfOKButton);break;
         default:return;
         }
         clearEvent(e);
