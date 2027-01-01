@@ -104,7 +104,7 @@ change files as permitted by their account.
   automatic SQLite schema migration from v1).
 - Job queue and Office adapter are headless CLI services in this increment.
   X11/Tvision buttons, shared report publication, aggregate cgroup policies,
-  external LLM API and media render worker are later increments. The
+  media render worker is a later increment. The optional [LLM Bridge](LLM-BRIDGE.md) exposes the queue and debugger as JSON Lines. The
   [Debug Server](DEBUG-SERVER.md) now uses these same services.
 
 Run `bash platform/linux64/job-build.sh --test-core` for the SQLite

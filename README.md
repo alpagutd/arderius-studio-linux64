@@ -15,7 +15,7 @@ code contributions are very welcome.
   and Media Kit share one editor and editable project. Offline WAV/AVI rendering through system FFmpeg on Linux64, basic frame filters, nine dropdown groups, shared audio/MIDI mixer routing, a measured offline processing benchmark, and system SoundFont discovery.
 - **IDE:** editor, Pascal/C/Lua RAD and Wizard/SQL core source and acceptance
   fixtures. Native Linux64 IDE menu preview connects the existing editor, RAD, project, Wizard and GCC/Free Pascal/Lua workflows. A Database palette and catalog-driven C/SQLite data-app generator are included. Not all planned features are available.
-- **Optional Job Server:** persistent SQLite queue for native C/Pascal/Lua build/test and headless Office PDF export, with Linux account permissions and resource policy. See [Job Server](platform/linux64/JOBS.md). The [Debug Server](platform/linux64/DEBUG-SERVER.md) shares this queue for private GDB/Pascal/C and Lua interactive sessions with JSON status and diagnostic reports.
+- **Optional Job Server:** persistent SQLite queue for native C/Pascal/Lua build/test and headless Office PDF export, with Linux account permissions and resource policy. See [Job Server](platform/linux64/JOBS.md). The [Debug Server](platform/linux64/DEBUG-SERVER.md) shares this queue for private GDB/Pascal/C and Lua interactive sessions with JSON status and diagnostic reports. The optional [LLM Bridge](platform/linux64/LLM-BRIDGE.md) exposes the existing job/debug APIs as JSON Lines over local stdio or SSH.
 - **Media CLI:** inspection, scanning, trimming and basic conversion/render.
 - The shared source modules and Linux adapter are compiled directly, with
   bounded data structures and platform-specific code kept separate.

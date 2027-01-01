@@ -170,4 +170,19 @@ if [[ $# -ge 2 ]];then
         connect "$A" "test -s ~/.arderius/jobs/$result/report.txt"
         echo "PASS: actual Lua debugger across SSH, private state, denial of cross-user status/control, and completed diagnostic report"
     fi
+    # The JSONL bridge uses the same authenticated account and queue.
+    if [[ $# -ge 4 ]];then
+        install -m755 "$(realpath "$4")" "$W/arderius-llm"
+        request=$(printf '{"schema":1,"id":"ssh","method":"job.status","params":{"job_id":%s}}' "$id_a")
+        connect "$A" "printf '%s\n' '$request' | $W/arderius-llm --socket $socket" |
+            python3 -c 'import json,sys;r=json.load(sys.stdin);assert r["ok"] and r["result"]["state"]=="done"'
+        connect "$B" "printf '%s\n' '$request' | $W/arderius-llm --socket $socket" |
+            python3 -c 'import json,sys;r=json.load(sys.stdin);assert not r["ok"]'
+        request=$(printf '{"schema":1,"id":"ssh-log","method":"evidence.read","params":{"job_id":%s,"artifact":"log"}}' "$id_a")
+        connect "$A" "printf '%s\n' '$request' | $W/arderius-llm --socket $socket" |
+            python3 -c 'import json,sys;r=json.load(sys.stdin);assert r["ok"] and r["result"]["job_state"]=="done"'
+        connect "$B" "printf '%s\n' '$request' | $W/arderius-llm --socket $socket" |
+            python3 -c 'import json,sys;r=json.load(sys.stdin);assert not r["ok"]'
+        echo "PASS: real JSONL LLM Bridge via SSH, owner status/evidence and cross-account denial"
+    fi
 fi
