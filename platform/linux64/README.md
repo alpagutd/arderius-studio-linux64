@@ -6,6 +6,62 @@ The initial Linux port builds Office and the unified Audio/Video/MIDI/Media Kit
 workspace straight from `studio-preview/media-workspace-next` at the current
 repository revision. No duplicated Office or media engine source is maintained.
 
+## Measured binary footprint
+
+Measured on 2027-01-01 by the successful
+[Binary size report, GitHub Actions #1](https://github.com/alpagutd/arderius-studio-linux64/actions/runs/53186432791),
+using the Linux x86-64 development preview
+[`35137e9`](https://github.com/alpagutd/arderius-studio-linux64/commit/35137e9a5603bdf97f00c7b54683bd91dc06dcab)
+(`unified-icon-toolbar`). The [measurement workflow](https://github.com/alpagutd/arderius-studio-linux64/blob/9fbc67f416392b615e1b42464728cc63ddeeae0e/.github/workflows/binary-size-report.yml)
+adds only a CI measurement step to that source revision. These figures describe
+that development snapshot; future builds and the default branch may differ.
+
+| Executable | Normal bytes | Stripped bytes | Stripped KiB |
+| --- | ---: | ---: | ---: |
+| `arderius-ide` (X11) | 355,032 | 322,488 | 314.9 |
+| `arderius-office` (X11, Word/Spreadsheet/DTP) | 408,800 | 375,848 | 367.0 |
+| `arderius-media` (X11, Audio/MIDI/Video/Media Kit) | 238,424 | 216,160 | 211.1 |
+| `arderius-ide-tui` | 638,616 | 544,088 | 531.3 |
+| `arderius-office-tui` | 797,880 | 691,384 | 675.2 |
+| `arderius-daw-tui` | 744,984 | 638,072 | 623.1 |
+| `arderius-job` (Job Server) | 54,776 | 47,312 | 46.2 |
+| `arderius-office-job` (PDF worker) | 146,656 | 133,408 | 130.3 |
+| `arderius-session` (SSH workspace launcher) | 40,064 | 35,024 | 34.2 |
+| `arderius-preview` (PDF/DRM preview) | 31,632 | 26,832 | 26.2 |
+| `arderius-lua` | 45,024 | 39,120 | 38.2 |
+| `arderius-verify` | 21,936 | 18,560 | 18.1 |
+| `ardmedia` (Media Kit CLI) | 104,800 | 92,440 | 90.3 |
+| **Total (unique executables)** | **3,628,624** | **3,180,736** | **3,106.2** |
+
+The native X11 trio is **914,496 bytes (893.1 KiB)** stripped; the three TUI
+applications total **1,873,544 bytes (1,829.6 KiB)** stripped.
+All 13 measured binaries together occupy **3.03 MiB** after stripping
+(**3.46 MiB** before stripping). Turbo Vision is statically linked in TUI
+applications; both interfaces reuse the existing C engine sources.
+
+### Reproduce the measurement
+
+Build the desired targets with the documented native and terminal build
+scripts plus `team-build.sh` and `job-build.sh`. From the repository root:
+
+```sh
+tmp=$(mktemp -d)
+for f in build/linux64/arderius-* build/linux64/ardmedia; do
+    [ -f "$f" ] && [ -x "$f" ] && file "$f" | grep -q ELF || continue
+    strip --strip-unneeded -o "$tmp/measured" "$f"
+    printf '%s: %s bytes (normal), %s bytes (stripped)\n' \
+        "$(basename "$f")" "$(stat -c%s "$f")" "$(stat -c%s "$tmp/measured")"
+done
+rm -rf "$tmp"
+```
+
+KiB = 1,024 bytes, MiB = 1,048,576 bytes. The original binaries are not
+modified. The measurement excludes other assets, shared libraries, font
+files, dictionaries, Lua or compiler SDK files, VST3 plugins, sound banks,
+external compilers and FFmpeg/Poppler. These are not installed-package sizes,
+memory measurements, performance benchmarks, or assertions of feature parity
+with another suite. An optional dependency may add to the installed footprint.
+
 ## Build on Velox/Arch x86-64
 
 Install the development dependencies using the distribution package manager:

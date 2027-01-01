@@ -22,6 +22,17 @@ The optional first build fetches that commit, not a moving branch.
 For a pre-provisioned clean checkout set `ARDERIUS_TVISION_SOURCE`.
 Use `--test-core` for editor/host integration tests without Tvision SDK.
    
+## Measured terminal executable sizes
+
+The Linux64 development preview
+[`35137e9`](https://github.com/alpagutd/arderius-studio-linux64/commit/35137e9a5603bdf97f00c7b54683bd91dc06dcab)
+was actually built on GitHub Actions:
+IDE **531.3 KiB**, Office **675.2 KiB**, and DAW **623.1 KiB** after stripping.
+All three TUI executables total **1,829.6 KiB**; the separate PDF/DRM preview
+helper is **26.2 KiB**. Turbo Vision is statically linked. These are executable
+file sizes, not total installed size or RAM usage. See the
+[exact bytes and CI measurement](README.md#measured-binary-footprint).
+
 ## Initial IDE workspace
 - Native Turbo Vision menus, status line, keyboard and path dialogs,
   resize-aware source/debug split, mouse positioning and breakpoint gutter.

@@ -8,6 +8,10 @@ for lightweight Linux systems, developers who enjoy native applications, and
 practical local automation — without requiring Electron, Qt or GTK as its UI
 framework.
 
+**Measured footprint:** the three native X11 applications total **893.1 KiB**
+after stripping; all 13 measured X11/TUI executables and helpers total
+**3.03 MiB**. [See the reproducible measurements](#measured-binary-footprint).
+
 [![Linux64 port](https://github.com/alpagutd/arderius-studio-linux64/actions/workflows/linux64.yml/badge.svg)](https://github.com/alpagutd/arderius-studio-linux64/actions/workflows/linux64.yml)
 [![Linux64 terminal](https://github.com/alpagutd/arderius-studio-linux64/actions/workflows/tvision.yml/badge.svg)](https://github.com/alpagutd/arderius-studio-linux64/actions/workflows/tvision.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
@@ -18,9 +22,39 @@ This is an early development preview, not a stable release or a replacement
 for established professional suites. Contributions and independent testing are
 very welcome.
 
-[Quick start](#quick-start) · [Screenshots](#screenshots) ·
+[Binary footprint](#measured-binary-footprint) · [Quick start](#quick-start) · [Screenshots](#screenshots) ·
 [Roadmap](docs/ROADMAP.md) · [Contributor guide](CONTRIBUTING.md) ·
 [Good first issues](https://github.com/alpagutd/arderius-studio-linux64/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
+
+## Measured binary footprint
+
+These are actual x86-64 ELF file sizes from a successful
+[GitHub Actions measurement run](https://github.com/alpagutd/arderius-studio-linux64/actions/runs/53186432791)
+on Ubuntu, using the existing build scripts. The measured source is development
+preview commit [`35137e9`](https://github.com/alpagutd/arderius-studio-linux64/commit/35137e9a5603bdf97f00c7b54683bd91dc06dcab)
+on `unified-icon-toolbar`; these are not release or default-branch size
+guarantees.
+
+| Application | X11 normal | X11 stripped | TUI normal | TUI stripped |
+| --- | ---: | ---: | ---: | ---: |
+| IDE | 346.7 KiB | **314.9 KiB** | 623.6 KiB | **531.3 KiB** |
+| Office (Word, Spreadsheet, DTP) | 399.2 KiB | **367.0 KiB** | 779.2 KiB | **675.2 KiB** |
+| Media / DAW (X11 unified Media, TUI DAW) | 232.8 KiB | **211.1 KiB** | 727.5 KiB | **623.1 KiB** |
+| **Three application binaries** | **978.8 KiB** | **893.1 KiB** | **2,130.4 KiB** | **1,829.6 KiB** |
+
+The 13 unique measured executables, including both frontends and their
+measured utilities, total **3,180,736 bytes (3.03 MiB)** stripped.
+Word, Spreadsheet and DTP share one Office executable; the X11 media
+workspace shares one Audio/MIDI/Video/Media Kit executable.
+
+KiB = 1,024 bytes; MiB = 1,048,576 bytes. Stripped sizes use
+`strip --strip-unneeded` on copies of the original build artifacts.
+These are **executable-file sizes only**, not an installed-package size,
+RAM footprint or benchmark. Shared libraries, fonts, dictionaries, IDE assets,
+plugin SDKs, sound banks, external compilers and media tools are not included.
+TUI binaries statically link Turbo Vision; the executable-only measurements
+do not imply feature parity. For exact byte counts, helpers and measurement
+commands, see the [Linux64 footprint details](platform/linux64/README.md#measured-binary-footprint).
 
 ## Screenshots
 
