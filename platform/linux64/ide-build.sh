@@ -20,6 +20,7 @@ source "$HERE/lua-sdk.sh"
 "$CC" -std=c11 -O2 -Wall -Wextra "${LUAFLAGS[@]}" "$HERE/lua_cli.c" "$HERE/lua_debug.c" "$HERE/lua_analyze.c" "$HERE/debug_model.c" "${LUALIB[@]}" -lm -ldl -o "$B/arderius-lua"
 "$CC" -std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation "$HERE/verify_runner.c" -o "$B/arderius-verify"
 LUA_SRC=("$I/src/lua/runtime.c")
+if [[ "${1:-}" == --headless ]]; then exit 0; fi
 if [[ "${1:-}" == --test ]];then
  if [[ "${CI:-}" == true ]];then command -v fpc >/dev/null || { echo "Free Pascal missing";exit 1; };command -v gdb >/dev/null || { echo "GDB missing";exit 1; };fi
  "$CC" "${CFLAGS[@]}" "${LUAFLAGS[@]}" "$HERE/tests/test_ide_menu.c" "${CORE[@]}" "${LUA_SRC[@]}" "${LUALIB[@]}" -ldl -lm -o "$B/test-ide-menus"

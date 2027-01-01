@@ -140,3 +140,9 @@ For older distributions explicitly set `ARDERIUS_LUA_SERIES=5.4` and install
 the Lua 5.4 development package. `build/linux64/arderius-lua --version` shows
 the actual selected runtime. Office and Media expose native Lua macro actions.
 See [Studio Lua guide](platform/linux64/LUA.md) for APIs, examples and limits.
+
+### Optional terminal IDE (Magiblot Turbo Vision)
+
+`bash platform/linux64/tvision-build.sh --test` builds the initial terminal
+debugger workbench as `build/linux64/arderius-ide-tui`. The existing X11
+suite remains the default. See [terminal build and controls](platform/linux64/TVISION.md).

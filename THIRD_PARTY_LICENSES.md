@@ -20,6 +20,14 @@ their source or binaries under the Arderius license.
 | Pango, GLib and HarfBuzz | Optional on-demand shared Linux64 text shaping, layout and PDF font services | See upstream [Pango](https://gitlab.gnome.org/GNOME/pango), [GLib](https://gitlab.gnome.org/GNOME/glib), [HarfBuzz](https://harfbuzz.github.io/) and installed distributor notices |
 | DejaVu or other system fonts | Font selection/rendering | Individual font licenses; [DejaVu project](https://dejavu-fonts.github.io/License.html) |
 
+Optional terminal frontend: [Magiblot Turbo Vision](https://github.com/magiblot/tvision)
+is fetched at the pinned upstream commit documented in TVISION.md, and linked
+only into a separate locally built executable, with system ncursesw. Upstream
+source preserves its own copyright and third-party notices; it is not relicensed
+under Arderius' Apache license. Before binary redistribution, review upstream
+and inherited Borland third-party license terms and include required notices
+and source obligations. No Tvision source or binary is bundled here.
+
 GCC/binutils, Free Pascal, Python, FFmpeg, eSpeak NG, Xvfb, xdotool and
 Poppler utilities are independent build/test/external tools in the current
 workflow. Invoking them as separately installed executables does not
