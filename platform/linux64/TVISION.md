@@ -251,7 +251,7 @@ build/linux64/arderius-daw-tui path/to/session.arm
   modules; the probe process executes native third-party code. SDK and
   plugin are not required for ordinary editing. DSP processing/instruments,
   parameter UI, automation and state persistence remain to be implemented
-  and verified with native effects. No VST3 processing is advertised yet.
+  and verified with native effects in phase 6 below.
 
 ## DAW phase 4: shared mixer
 
@@ -270,7 +270,7 @@ build/linux64/arderius-daw-tui path/to/session.arm
   global solo group, post-fader send, clean auxiliary return and master gain/pan.
   Mixer > Export Mix WAV renders that same engine; X11 session output shares it.
   A native pre-fader processing callback is available for future plug-in
-  hosting, but VST3 processing and instrument hosting are not implemented yet.
+  hosting; see phase 6 for stereo VST3 effects. Instruments remain pending.
 - ARM now writes ARDMED03 with mixer controls. v1/v2 sessions open with unity
   faders, centered pan and zero send; older applications cannot read v3.
   Standalone ATL/AMS do not store this layout/mixer. X11's existing separate
@@ -291,7 +291,7 @@ build/linux64/arderius-daw-tui path/to/session.arm
   editor. The worker owns an independent project snapshot and source handles.
   The renderer is shared with WAV export; gain, pan, send and mute/solo
   changes are copied to the worker each block. Arrangement/note edits apply
-  when playback restarts. No recording, loop playback or VST3 DSP yet.
+  when playback restarts. No recording or loop playback yet; see phase 6 for VST3.
 - The transport displays elapsed/estimated audible position, measured ALSA
   queue delay (or unknown), negotiated buffer time and XRUN count. These are
   not a physical round-trip latency measurement. The mixer shows measured
@@ -303,3 +303,44 @@ build/linux64/arderius-daw-tui path/to/session.arm
   drives F5 through a real terminal. Physical soundcard, JACK and X11 transport
   integration need separate verification. The X11 application's shared mix
   and offline benchmark remain unchanged.
+
+## DAW phase 6: native VST3 effect inserts
+
+- Optional MIT SDK interface-only build (not a mandatory DAW dependency):
+  ```sh
+  ARDERIUS_VST3_SDK=/path/to/vst3sdk bash platform/linux64/vst3-build.sh --test
+  ```
+  The adjacent `arderius-vst3-worker` executable is launched only for selected,
+  enabled effects. CI uses the official pluginterfaces revision
+  `4f547e8e102b47de4a8b8aaf343c73b700786372` with its MIT license.
+- Select an Audio/MIDI channel, AUX RETURN or MASTER in the Mixer.
+  Inserts > Add VST3 Effect selects an installed candidate or a native
+  module path. Optional class ID selects a class in a multi-class module.
+  The Inserts menu lists the chain in signal order, moves/removes entries,
+  toggles host bypass, and edits normalized parameters (0–1, stepped values
+  are quantized). FX counts appear on the mixer strips.
+- True SDK processing: initialize component and optional edit controller,
+  activate stereo buses, setup 48 kHz float processing, send parameter
+  queues, render stereo PCM. Each enabled insert has its own process;
+  a crash, timeout or invalid result bypasses that insert for playback.
+  WAV export fails transactionally rather than silently exporting a
+  degraded mix. Worker isolation is **not a security sandbox**: only use
+  trusted native plug-ins. Missing SDK/helper does not disable DAW editing.
+- Rack configuration saves separately as `.avr` (Inserts > Save/Load Rack),
+  retaining channel assignments, order, bypass, parameter overrides and
+  class IDs. Loading does not execute native code until playback/measure
+  or export; the user is warned. Project changes prompt for unsaved rack
+  settings. Rack edits take effect on the next playback/export. ARM project
+  format stays at v3; automatic project-linked rack recall is future work.
+- Current host scope: one stereo input/output, float32, generic text
+  parameter controls. Multiple audio buses, VST3 instruments, MIDI events
+  to plug-ins, plug-in GUI, automation, opaque state/presets, plug-in delay
+  compensation, tails, and JACK are not implemented. Nonzero reported
+  plug-in latency is visible but uncompensated. F8 and export initialize
+  fresh instances, without pre-roll.
+- Tests compile an original native VST3 gain fixture against official
+  headers, verify parameter queues and sample values through chained
+  effects, bypass, rack roundtrip, crash/timeout isolation, fail-closed
+  export and actual ALSA file PCM. Terminal CI tests rack loading and
+  verifies the audible-path PCM samples; physical device and a broad
+  third-party compatibility matrix still require testing.

@@ -43,6 +43,7 @@ struct ArPlayback {
     int stop;
     uint64_t start;
     char *device;
+    void *insert_ctx;void (*insert_prepare)(void *);ArInsertProcess insert_process;
     ArPlaybackStatus status;
 };
 static int load_alsa(Alsa *a){
@@ -98,6 +99,8 @@ static void *run(void *arg){
     quiet=a.error_handler(quiet_alsa)>=0;
     if(stopping(p))goto stopped;
     if(!ar_session_media_audio(&media,&synth,&p->timeline,&p->song)){publish_state(p,AR_PLAY_ERROR,"Cannot open or prepare audio/MIDI sources");goto done;}
+    if(p->insert_prepare)p->insert_prepare(p->insert_ctx);
+    if(p->insert_process)ar_media_insert(&media,p->insert_ctx,p->insert_process);
     if(stopping(p))goto stopped;
     /* playback=0, nonblock=1, RW_INTERLEAVED=3 (public ALSA enums). */
     rc=a.open(&pcm,p->device,0,1);
@@ -156,16 +159,20 @@ done:
     if(locked)pthread_mutex_unlock(&device_lock);
     return NULL;
 }
-ArPlayback *ar_play_start(const ArTimeline *t,const ArSong *s,uint64_t start,const char *device,unsigned latency_ms){
+ArPlayback *ar_play_start_insert(const ArTimeline *t,const ArSong *s,uint64_t start,const char *device,unsigned latency_ms,void *ctx,void (*prepare)(void *),ArInsertProcess process){
     if(!t||!s||!ar_timeline_valid(t)||!ar_song_valid(s)||latency_ms<10||latency_ms>500||start>=ar_session_duration(t,s))return NULL;
     ArPlayback *p=calloc(1,sizeof *p);if(!p)return NULL;
     ar_timeline_init(&p->timeline);ar_song_init(&p->song);
     int locked=pthread_mutex_init(&p->lock,NULL)==0;
     p->device=strdup(device&&*device?device:"default");
+    p->insert_ctx=ctx;p->insert_prepare=prepare;p->insert_process=process;
     p->start=start;p->latency=latency_ms;p->mixer=t->mixer;p->tm=t->mute;p->ts=t->solo;p->sm=s->mute;p->ss=s->solo;
     p->status.state=AR_PLAY_STARTING;p->status.position=p->status.submitted=start;p->status.end=ar_session_duration(t,s);p->status.sequence=1;
     if(locked&&p->device&&ar_timeline_clone(&p->timeline,t)&&ar_song_clone(&p->song,s)&&pthread_create(&p->thread,NULL,run,p)==0)return p;
     ar_timeline_free(&p->timeline);ar_song_free(&p->song);if(locked)pthread_mutex_destroy(&p->lock);free(p->device);free(p);return NULL;
+}
+ArPlayback *ar_play_start(const ArTimeline *t,const ArSong *s,uint64_t start,const char *device,unsigned latency_ms){
+    return ar_play_start_insert(t,s,start,device,latency_ms,NULL,NULL,NULL);
 }
 void ar_play_update(ArPlayback *p,const ArTimeline *t,const ArSong *s){
     if(!p||!t||!s||!ar_mixer_valid(&t->mixer))return;

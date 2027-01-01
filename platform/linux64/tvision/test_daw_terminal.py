@@ -157,3 +157,41 @@ with tempfile.TemporaryDirectory(prefix="ard-play-pty-") as tmp:
             assert any(capture.read_bytes()) and doc.read_bytes()==original
             t.exit()
 print("PASS: F5 real terminal playback, ALSA PCM capture, clean completion and unchanged project")
+
+# Actual terminal menu rack load and effect processing, enabled by optional SDK CI.
+if os.environ.get("ARDERIUS_VST3_TEST_MODULE"):
+    assert pyte is not None, "Install python3-pyte for VST3 terminal screen test"
+    import array
+    import json
+    module=Path(os.environ["ARDERIUS_VST3_TEST_MODULE"]).resolve()
+    probe=binary.with_name("arderius-vst3-probe")
+    cid=next(line.rsplit(" | ",1)[1] for line in subprocess.check_output([str(probe),str(module)],text=True).splitlines() if line.startswith("Class:"))
+    with tempfile.TemporaryDirectory(prefix="ard-vst-pty-") as tmp:
+        doc=Path(tmp)/"session.arm";src=Path(tmp)/"source.wav";capture=Path(tmp)/"captured.raw"
+        config=Path(tmp)/"alsa.conf";rack=Path(tmp)/"master.avr"
+        config.write_text('pcm.null { type null }\npcm.capture {type file slave.pcm "null" file "captured.raw" format "raw"}\n')
+        rack.write_text(f'ARDVST1 1\n26 0 0 {json.dumps(str(module))} "{cid}" "Arderius Test Gain" 1\n1 1 0 0.25 1 "Gain"\n')
+        with wave.open(str(src),"wb") as wav:
+            wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(48000);wav.writeframes(b"\xe8\x03"*48000)
+        subprocess.run([str(fixture),"--fixture",str(doc)],check=True)
+        with patch.dict(os.environ,{"ALSA_CONFIG_PATH":str(config),"ARDERIUS_AUDIO_DEVICE":"capture"}):
+            with Terminal(binary,doc,tmp,rows=32,cols=110) as t:
+                def screen_text():
+                    screen=pyte.Screen(110,32);pyte.Stream(screen).feed(t.captured.decode("utf-8","replace"))
+                    return "\n".join(screen.display)
+                t.wait_for(b"Arrangement");t.send(b"\x1b[15~")
+                t.wait_until(lambda:capture.exists() and capture.stat().st_size==96000*4,"dry PCM")
+                t.wait_until(lambda:"Playback complete" in screen_text(),"dry playback completion")
+                dry=array.array("h",capture.read_bytes());capture.unlink()
+                t.send(b"\x1bi");t.pump(.3);t.send(b"l")
+                t.wait_until(lambda:"Load VST3 rack" in screen_text(),"Inserts > Load Rack dialog")
+                t.send(str(rack).encode()+b"\r")
+                t.wait_until(lambda:"trusted rack" in screen_text(),"native rack confirmation")
+                t.send(b"\r");t.wait_until(lambda:"Rack loaded" in screen_text(),"loaded rack")
+                t.send(b"\x1b[15~")
+                t.wait_until(lambda:capture.exists() and capture.stat().st_size==96000*4,"wet PCM")
+                t.wait_until(lambda:"Playback complete" in screen_text(),"wet playback completion")
+                wet=array.array("h",capture.read_bytes())
+                assert len(wet)==len(dry) and any(dry) and all(abs(a*.5-b)<=1.5 for a,b in zip(dry,wet))
+                t.exit()
+    print("PASS: real terminal VST3 rack load, native worker and half-gain ALSA playback")

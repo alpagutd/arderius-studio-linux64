@@ -59,9 +59,9 @@ not a completed dependency/SBOM audit of every historical snapshot or a
 certification of third-party license compliance. Re-audit each release.
 
 
-### Optional VST3 SDK (Linux native plug-in probe)
+### Optional VST3 SDK (Linux native plug-in probe and isolated effect worker)
 
-The separately built VST3 factory probe uses the installed official VST3 SDK
+The separately built VST3 factory probe and VST3 worker use the installed official VST3 SDK
 3.8 or newer under its MIT license. The SDK is not vendored or required by the
 normal DAW build. The optional build retains the SDK's license notice beside
 the probe. Each third-party plug-in has its own license and is not distributed

@@ -20,8 +20,17 @@ jobs:
         run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-build.sh --test
       - name: Shared Office and real terminal Word / Spreadsheet
         run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_REQUIRE_TYPOGRAPHY=1 ARDERIUS_REQUIRE_LAPACK=1 ARDERIUS_REQUIRE_DRM=1 ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-office-build.sh --test
+      - name: Optional VST3 interface SDK and real native effect tests
+        run: |
+          SDK="$PWD/build/vst3-interface-sdk"
+          mkdir -p "$SDK/pluginterfaces"
+          git -C "$SDK/pluginterfaces" init -q
+          git -C "$SDK/pluginterfaces" fetch --depth=1 https://github.com/steinbergmedia/vst3_pluginterfaces.git 4f547e8e102b47de4a8b8aaf343c73b700786372
+          git -C "$SDK/pluginterfaces" checkout --detach FETCH_HEAD
+          cp "$SDK/pluginterfaces/LICENSE.txt" "$SDK/LICENSE.txt"
+          ARDERIUS_VST3_SDK="$SDK" bash platform/linux64/vst3-build.sh --test
       - name: Mixed DAW arrangement and real terminal
-        run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_REQUIRE_TUI_SCREEN=1 ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-daw-build.sh --test
+        run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_REQUIRE_TUI_SCREEN=1 ARDERIUS_VST3_TEST_MODULE="$PWD/build/linux64/test-vst3-effect.so" ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-daw-build.sh --test
       - name: Verify no graphical runtime dependency
         run: |
           ldd build/linux64/arderius-ide-tui build/linux64/arderius-office-tui build/linux64/arderius-daw-tui build/linux64/arderius-preview

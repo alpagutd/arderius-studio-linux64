@@ -13,7 +13,7 @@ static void showVst3(){
             auto slash=list[j].bundle.find_last_of('/');
             text+="\n"+safe(list[j].bundle.substr(slash==std::string::npos?0:slash+1).c_str());
         }
-        text+="\n\nDiscovery only; DSP host is not enabled.";
+        text+="\n\nDiscovery only. Use Inserts > Add VST3 Effect for processing.";
         if(messageBox(text.c_str(),mfInformation|mfOKButton|mfCancelButton)!=cmOK)break;
     }
 }

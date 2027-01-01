@@ -71,7 +71,7 @@ class MixerView : public TView {
                 if(x<0||x+sw>size.x)continue;
                 auto c=strip(lane);auto color=channelColor(lane);char buf[32]={};
                 if(y==2){b.moveChar(x,' ',color,sw-1);b.moveStr(x,tv(name(lane)),color,sw-1);}
-                else if(y==3){std::snprintf(buf,sizeof buf,"%s",kind(lane));b.moveStr(x,tv(buf),color,sw-1);}
+                else if(y==3){unsigned count=0;for(const auto &fx:s.rack.slots)if(fx.bus==lane&&!fx.bypass)count++;if(count)std::snprintf(buf,sizeof buf,"%s FX%u",kind(lane),count);else std::snprintf(buf,sizeof buf,"%s",kind(lane));b.moveStr(x,tv(buf),color,sw-1);}
                 else if(y==4){b.moveStr(x,tv(flags(lane)),mask(lane,false)?muted:color,sw-1);}
                 else if(y==5)b.moveStr(x,tv(" F  L R"),field,sw-1);
                 else if(y>=ftop&&y<=fbottom){
@@ -138,15 +138,17 @@ public:
     }
     void measure(){
         ArMedia media{};ArSynth synth;ar_synth_init(&synth);uint64_t atSample=0;int16_t pcm[AR_BLOCK*2];
-        bool ok=ar_session_sample(&s.song,tick,&atSample)&&ar_session_media_audio(&media,&synth,&s.timeline,&s.song)&&ar_mix_levels(&media,atSample,AR_BLOCK,pcm,&meters);
+        bool ok=ar_session_sample(&s.song,tick,&atSample)&&ar_session_media_audio(&media,&synth,&s.timeline,&s.song);
+        ard_vst3::Runtime inserts(s.rack);if(ok){inserts.prepare();ar_media_insert(&media,&inserts,ard_vst3::Runtime::insert);ok=ar_mix_levels(&media,atSample,AR_BLOCK,pcm,&meters);}
         ar_media_close(&media);ar_synth_free(&synth);measured=ok;
-        status=ok?"Measured one PCM block at arrangement cursor (not live playback)":"Cannot measure: check audio sources";drawView();
+        status=ok?"Measured one PCM block at arrangement cursor (not live playback)":"Cannot measure: check audio sources";if(inserts.faults())status="Measured PCM | failed VST3 inserts bypassed";drawView();
     }
     void exportWav(){
         char path[4096]="mix.wav";if(!ask("Export Mix","Output WAV (new file)",path,sizeof path)||!path[0])return;
         ArMedia media{};ArSynth synth;ar_synth_init(&synth);
-        bool ok=ar_session_media_audio(&media,&synth,&s.timeline,&s.song)&&ar_export_wav(&media,path);
-        ar_media_close(&media);ar_synth_free(&synth);status=ok?"Mixed WAV exported":"Export failed; check sources/output path";drawView();
+        bool ok=ar_session_media_audio(&media,&synth,&s.timeline,&s.song);
+        ard_vst3::Runtime inserts(s.rack,true);if(ok){inserts.prepare();ar_media_insert(&media,&inserts,ard_vst3::Runtime::insert);ok=!inserts.faults()&&ar_export_wav(&media,path);}
+        ar_media_close(&media);ar_synth_free(&synth);status=ok?"Mixed WAV exported":inserts.faults()?"Export cancelled: VST3 insert failed":"Export failed; check sources/output path";drawView();
     }
     void draw()override{
         if(size.x<36||size.y<10){line(0,"Enlarge terminal for Mixer",bar);return;}
@@ -154,7 +156,8 @@ public:
         line(1,wide()?"F = gain fader | L/R = measured peak | AUX and MASTER pinned":"Channel (A=Audio M=MIDI) | Gain Pan Send State Peak",field);
         if(wide())drawStrips();else drawList();
         char summary[128];auto c=strip(id);std::snprintf(summary,sizeof summary,"%s | Gain %u%% | Pan %s | Send %u%% | %s",kind(id),c.gain,panLabel(c.pan).c_str(),c.send,flags(id).c_str());
-        line(size.y-3,summary,bar);line(size.y-2,"M mute  S solo  [/] pan  J/K send  Ctrl+Left/Right reorder  F8 peak",field);line(size.y-1,s.transportActive?s.transport:status,bar);
+        unsigned total=0,on=0;for(const auto &fx:s.rack.slots)if(fx.bus==id){total++;if(!fx.bypass)on++;}
+        line(size.y-3,std::string(summary)+" | FX "+std::to_string(on)+"/"+std::to_string(total),bar);line(size.y-2,"M mute  S solo  [/] pan  J/K send  Ctrl+Left/Right reorder  F8 peak",field);line(size.y-1,s.transportActive?s.transport:status,bar);
     }
     void handleEvent(TEvent &e)override{
         if(e.what==evMouseDown){

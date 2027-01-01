@@ -24,6 +24,7 @@ extern "C" {
 }
 #include "ui.h"
 #include "../vst3/catalog.h"
+#include "../vst3/rack.h"
 #include "../audio_playback.h"
 #include <cstdio>
 #include <cstdint>
@@ -36,16 +37,16 @@ extern "C" {
 #include <unistd.h>
 namespace {
 using namespace ard_tv;
-enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup };
+enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad };
 struct Session {
-    ArTimeline timeline;ArSong song;ArHistory history;ArSessionTarget target{&timeline,&song};
+    ArTimeline timeline;ArSong song;ard_vst3::Rack rack;ArHistory history;ArSessionTarget target{&timeline,&song};
     std::string path,transport;bool dirty=false,transportActive=false;uint64_t transportSample=0;
     Session(){ar_timeline_init(&timeline);ar_song_init(&song);ar_history_init(&history,2*1024*1024);}
     ~Session(){ar_history_clear(&history);ar_timeline_free(&timeline);ar_song_free(&song);}
-    void reset(){ar_history_clear(&history);ar_timeline_free(&timeline);ar_song_free(&song);path.clear();dirty=false;}
+    void reset(){ar_history_clear(&history);ar_timeline_free(&timeline);ar_song_free(&song);rack.clear();path.clear();dirty=false;}
     bool open(const char *p){
         if(!ar_session_load(&timeline,&song,p))return false;
-        ar_history_clear(&history);path=p;dirty=false;return true;
+        ar_history_clear(&history);rack.clear();path=p;dirty=false;return true;
     }
     template<class F> bool editSong(F change){
         ArSong before;ar_song_init(&before);
@@ -76,6 +77,7 @@ const TColorAttr bar=0x1F, field=0x07, audio=0x09, midi=0x0A, selected=0x6F, mut
 #include "daw_piano.h"
 #include "daw_audio.h"
 #include "daw_vst3.h"
+#include "daw_effects.h"
 #include "daw_mixer.h"
 class Arrangement : public TView {
     Session &s;
@@ -302,19 +304,23 @@ public:
 class DawApp:public TApplication{
     Session &s;Arrangement *view;PianoRoll *piano=nullptr;AudioEditor *wave=nullptr;MixerView *mixer=nullptr;
     ArPlayback *playback=nullptr;
+    std::unique_ptr<ard_vst3::Runtime> fxRun;
     std::string device="default";
     unsigned latency=40;
     uint64_t seen=0;
     std::chrono::steady_clock::time_point lastPoll{};
     bool editing()const{return piano||wave||mixer;}
     void notice(const std::string &msg){if(piano)piano->status=msg;else if(wave)wave->status=msg;else if(mixer)mixer->status=msg;else view->status=msg;}
-    void stopForProject(){if(playback){ar_play_free(playback);playback=nullptr;}s.transportActive=false;s.transport.clear();if(mixer)mixer->endTransport();}
+    void stopForProject(){if(playback){ar_play_free(playback);playback=nullptr;}fxRun.reset();s.transportActive=false;s.transport.clear();if(mixer)mixer->endTransport();}
     void togglePlayback(){
         if(playback){ar_play_stop(playback);s.transport="Stopping PCM...";redraw();return;}
         uint64_t start=0;
         if(!ar_session_sample(&s.song,view->timeCursor(),&start)){notice("Invalid playback cursor");redraw();return;}
-        playback=ar_play_start(&s.timeline,&s.song,start,device.c_str(),latency);
-        if(!playback){notice("No playable range or cannot prepare project snapshot");redraw();return;}
+        if(!s.rack.slots.empty()){
+            fxRun.reset(new ard_vst3::Runtime(s.rack));
+            playback=ar_play_start_insert(&s.timeline,&s.song,start,device.c_str(),latency,fxRun.get(),ard_vst3::Runtime::prep,ard_vst3::Runtime::insert);
+        }else playback=ar_play_start(&s.timeline,&s.song,start,device.c_str(),latency);
+        if(!playback){fxRun.reset();notice("No playable range or cannot prepare project snapshot");redraw();return;}
         seen=0;lastPoll={};s.transportActive=true;s.transportSample=start;s.transport="Starting ALSA PCM...";
         if(mixer)mixer->endTransport();redraw();
     }
@@ -337,15 +343,17 @@ class DawApp:public TApplication{
             s.transportActive=false;
             if(mixer)mixer->endTransport();
             char end[110];std::snprintf(end,sizeof end,"%s | %.2fs | XRUN %u",p.state==AR_PLAY_FINISHED?"Playback complete":"Playback stopped",static_cast<double>(p.position)/AR_RATE,p.xruns);
-            notice(p.state==AR_PLAY_ERROR?std::string(p.error):end);
-            ar_play_free(playback);playback=nullptr;redraw();return;
+            ar_play_free(playback);playback=nullptr;
+            std::string done=p.state==AR_PLAY_ERROR?std::string(p.error):end;
+            if(fxRun&&fxRun->faults())done+=" | FX bypassed "+std::to_string(fxRun->faults());
+            fxRun.reset();notice(done);redraw();return;
         }
         s.transportSample=p.position;
         char msg[150];
         if(p.state==AR_PLAY_STARTING)std::snprintf(msg,sizeof msg,"Starting ALSA PCM...");
         else if(p.delay_known)std::snprintf(msg,sizeof msg,"%s %.2fs | Queue %.1fms | Buf %.1fms | XRUN %u",p.state==AR_PLAY_DRAINING?"DRAIN":"PLAY",static_cast<double>(p.position)/AR_RATE,p.delay_frames*1000.0/AR_RATE,p.buffer_frames*1000.0/AR_RATE,p.xruns);
         else std::snprintf(msg,sizeof msg,"PLAY %.2fs | Queue unknown | Buf %.1fms | XRUN %u",static_cast<double>(p.position)/AR_RATE,p.buffer_frames*1000.0/AR_RATE,p.xruns);
-        s.transport=msg;
+        s.transport=msg;if(fxRun&&fxRun->faults())s.transport+=" | FX! "+std::to_string(fxRun->faults());
         if(mixer&&p.state!=AR_PLAY_STARTING)mixer->liveTransport(p.meters);
         redraw();
     }
@@ -395,7 +403,41 @@ class DawApp:public TApplication{
         if(!s.save(path,exists)){messageBox("Cannot save project. Check path and backup.",mfError|mfOKButton);return false;}
         if(piano)piano->status="Project saved";else if(wave)wave->status="Project saved";else if(mixer)mixer->status="Project saved";else view->status="Project saved";redraw();return true;
     }
-    bool switchOk(){if(!s.dirty)return true;auto r=messageBox("Save modified project?",mfConfirmation|mfYesNoCancel);return r==cmNo||(r==cmYes&&save(false));}
+    bool saveRack(){
+        char path[4096]={};
+        std::string suggested=s.rack.path.empty()?(s.path.empty()?"effects.avr":s.path+".avr"):s.rack.path;
+        std::snprintf(path,sizeof path,"%s",suggested.c_str());
+        if(!ask("Save VST3 rack","Rack file (.avr), independent of .arm project",path,sizeof path)||!path[0])return false;
+        bool exists=ar_fs_exists(path);
+        if(exists&&s.rack.path!=path&&messageBox("Replace rack? Backup will be kept.",mfConfirmation|mfYesNoCancel)!=cmYes)return false;
+        if(!s.rack.save(path,exists)){notice("Cannot save VST3 rack");redraw();return false;}
+        notice("VST3 rack saved");redraw();return true;
+    }
+    void effects(unsigned cmd){
+        unsigned bus=mixer?mixer->id:view->id;
+        if(cmd==cFxSave){saveRack();return;}
+        if(playback){notice("Stop playback before editing inserts");redraw();return;}
+        if(cmd==cFxLoad){
+            if(s.rack.dirty&&messageBox("Replace unsaved rack?",mfConfirmation|mfYesNoCancel)!=cmYes)return;
+            char path[4096]={};
+            if(!ask("Load VST3 rack","Rack file (.avr)",path,sizeof path)||!path[0])return;
+            if(messageBox("This rack contains native module paths. Load only a trusted rack; modules execute on playback.",mfWarning|(mfOKButton|mfCancelButton))!=cmOK)return;
+            notice(s.rack.load(path)?"Rack loaded (processing starts on Play)":"Invalid or missing VST3 rack");redraw();return;
+        }
+        if(cmd==cFxAdd){std::string result;if(fxAdd(s.rack,bus,result)||!result.empty())notice(result);redraw();return;}
+        int i=fxSlot(s.rack,bus);if(i<0)return;
+        if(cmd==cFxList){const auto &slot=s.rack.slots[i];std::string msg=fxLabel(slot)+"\n"+safe(slot.module.c_str())+"\nClass "+slot.cid+"\nParameters "+std::to_string(slot.params.size())+"\nLatency compensation is not implemented.";messageBox(msg.c_str(),mfInformation|mfOKButton);return;}
+        if(cmd==cFxParam){std::string result;if(fxEdit(s.rack,i,result)||!result.empty())notice(result);}
+        else if(cmd==cFxBypass){s.rack.bypass(i);notice(s.rack.slots[i].bypass?"Insert bypassed":"Insert enabled");}
+        else if(cmd==cFxRemove){s.rack.remove(i);notice("Insert removed");}
+        else if(cmd==cFxUp||cmd==cFxDown){notice(s.rack.move(i,cmd==cFxUp?-1:1)?"Insert order changed":"Already at end of insert chain");}
+        if(mixer)mixer->invalidate();redraw();
+    }
+    bool switchOk(){
+        if(s.dirty){auto r=messageBox("Save modified project?",mfConfirmation|mfYesNoCancel);if(r!=cmNo&&(r!=cmYes||!save(false)))return false;}
+        if(s.rack.dirty){auto r=messageBox("Save modified VST3 rack separately?",mfConfirmation|mfYesNoCancel);if(r!=cmNo&&(r!=cmYes||!saveRack()))return false;}
+        return true;
+    }
 public:
     DawApp(Session &ss):TProgInit(&initStatusLine,&initMenuBar,&initDeskTop),s(ss){
         if(const char *d=std::getenv("ARDERIUS_AUDIO_DEVICE"))if(*d&&std::strlen(d)<256)device=d;
@@ -418,6 +460,10 @@ public:
             *new TSubMenu("~M~ixer",kbAltM)+*new TMenuItem("Mixer / Arrangement",cMixer,kbF7)+
             *new TMenuItem("Measure PCM Peak",cMixMeasure,kbF8)+*new TMenuItem("Channel Controls...",cMixControls,kbNoKey)+
             *new TMenuItem("Mute Channel",cMixMute,kbNoKey)+*new TMenuItem("Solo Channel",cMixSolo,kbNoKey)+*new TMenuItem("Export Mix WAV...",cMixExport,kbNoKey)+
+            *new TSubMenu("~I~nserts",kbAltI)+*new TMenuItem("~A~dd VST3 Effect...",cFxAdd,kbNoKey)+*new TMenuItem("Channel Inserts...",cFxList,kbF9)+
+            *new TMenuItem("Edit Parameter...",cFxParam,kbNoKey)+*new TMenuItem("Toggle Bypass...",cFxBypass,kbNoKey)+*new TMenuItem("Remove Insert...",cFxRemove,kbNoKey)+
+            *new TMenuItem("Move Insert Up...",cFxUp,kbNoKey)+*new TMenuItem("Move Insert Down...",cFxDown,kbNoKey)+newLine()+
+            *new TMenuItem("~S~ave Rack...",cFxSave,kbNoKey)+*new TMenuItem("~L~oad Rack...",cFxLoad,kbNoKey)+
             *new TSubMenu("~N~ote",kbAltN)+*new TMenuItem("Insert Note",cNoteAdd,kbNoKey)+*new TMenuItem("Delete Note",cNoteDelete,kbNoKey)+*new TMenuItem("Quantize Part",cQuantize,kbCtrlQ)+newLine()+
             *new TMenuItem("Grid 1/4",cGrid4,kbNoKey)+*new TMenuItem("Grid 1/8",cGrid8,kbNoKey)+*new TMenuItem("Grid 1/16",cGrid16,kbNoKey)+*new TMenuItem("Grid 1/32",cGrid32,kbNoKey)+
             *new TSubMenu("~E~dit",kbAltE)+*new TMenuItem("Undo",cUndo,kbCtrlZ)+*new TMenuItem("Redo",cRedo,kbCtrlY)+
@@ -456,6 +502,7 @@ public:
         case cAudioImport:if(!editing())view->importAudio();break;
         case cAudioSplit:if(wave)wave->split();break;case cAudioTrim:if(wave)wave->trim();break;case cAudioControls:if(wave)wave->controls();break;
         case cVstList:showVst3();break;
+        case cFxAdd:case cFxList:case cFxParam:case cFxBypass:case cFxRemove:case cFxUp:case cFxDown:case cFxSave:case cFxLoad:effects(e.message.command);break;
         case cPartAdd:if(!editing())view->addPart();break;case cPartDelete:if(!editing())view->removePart();break;case cPartDuplicate:if(!editing())view->duplicatePart();break;
         case cPartLeft:if(!editing())view->movePart(-1,false);break;case cPartRight:if(!editing())view->movePart(1,false);break;
         case cPartShorter:if(!editing())view->movePart(-1,true);break;case cPartLonger:if(!editing())view->movePart(1,true);break;
