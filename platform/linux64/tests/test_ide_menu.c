@@ -213,6 +213,24 @@ static void test_verification(void){
  assert(ard_ide_debug_report("crash-report.txt"));report=sourcefile_read("crash-report.txt",1024*1024);assert(report&&strstr(report,"Signal 11"));free(report);
  puts("PASS: actual IDE verification menus: benchmark, GCC coverage and gprof, ASan error, fixture regression pass/fail, report, Lua analysis, crash evidence.");
 }
+static void test_team_git(void){
+ char previous[4096];assert(getcwd(previous,sizeof previous));
+ assert(!mkdir("team-git-test",0700));assert(!chdir("team-git-test"));
+ mode_t mask=umask(077);
+ assert(system("git init -q --initial-branch=main && git config user.name Test && git config user.email test@example.invalid")==0);
+ fixture("source.c","int f(void){return 42;}\n");
+ assert(system("git add source.c && git commit -q -m initial")==0);
+ fixture("source.c","int f(void){return 43;}\n");
+ umask(mask);
+ top("Project");item("Team / Git");item("Status");
+ assert(compiler_view==2&&team_result.code==0&&strstr(team_result.text,"# branch.head main"));
+ top("Project");item("Team / Git");item("Diff");
+ assert(compiler_view==2&&team_result.code==0&&strstr(team_result.text,"+int f(void){return 43;}"));
+ draw_interface();assert(compiler_total>0&&strstr(compiler_log,"return 43"));
+ assert(rad_handle_key(1UL<<16));assert(!compiler_view&&!team_result.text);
+ assert(!chdir(previous));
+ puts("PASS: real Git engine, X11 project menu status and diff, scrollable output and close");
+}
 int main(int argc,char **argv){
  (void)argc;assert(ard_ide_host_init(argv[0]));config_defaults(&ide_config);assert(select_language(1));
  assert(editor_init(&editor,"#include <stdio.h>\nint main(void){puts(\"IDE_C_OK\");return 0;}\n"));source_clean=rad_copy(editor.data);
@@ -298,6 +316,7 @@ int main(int argc,char **argv){
  assert(editor_init(&editor,"while true do end"));menu("Build","Run");assert(ard_ide_running());assert(ard_ide_stop());until_done();
  test_lua_debugger();
  test_verification();
+ test_team_git();
 #else
  puts("SKIP local embedded Lua: headers unavailable (required by CI)");
 #endif

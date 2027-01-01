@@ -19,6 +19,7 @@
 #include "lua/runtime.h"
 #ifdef ARD_LINUX_IDE
 #include "ide_host.h"
+#include "team/git_service.h"
 #include "db_workspace.h"
 #include "rad/design.h"
 #include "filebrowse.h"
@@ -691,6 +692,18 @@ static char *linux_clipboard;
 static int compiler_view,compiler_follow;
 static size_t compiler_scroll,compiler_total;
 static char compiler_log[8192];
+static ArGitResult team_result;
+static char team_title[100];
+static size_t output_page(size_t first,size_t rows,char *out,size_t cap){
+    return compiler_view==2?ar_git_page(&team_result,first,rows,72,out,cap):ard_ide_log_page(first,rows,out,cap);
+}
+static void team_view(int action){
+    const char *ops[]={"status","branches","diff","staged-diff","history"};
+    const char *op=ops[action-ACT_GIT_STATUS];
+    ar_git_free(&team_result);ar_git_view(op,&team_result);
+    snprintf(team_title,sizeof team_title,"Git %s%s%s | saved files",op,team_result.code?" (failed)":"",team_result.truncated?" (truncated)":"");
+    compiler_view=2;compiler_follow=0;compiler_scroll=0;compiler_total=0;
+}
 #endif
 static int clipboard_write(const char *data, size_t length)
 {
@@ -2894,7 +2907,7 @@ static int rad_handle_key(unsigned long key)
         }
         if(debug_panel&&debug_scan==1){debug_panel=0;return 1;}
     }
-    if(compiler_view){unsigned scan=(unsigned)((key>>16)&255);if(scan==1)compiler_view=0;
+    if(compiler_view){unsigned scan=(unsigned)((key>>16)&255);if(scan==1){if(compiler_view==2)ar_git_free(&team_result);compiler_view=0;}
         else if(ard_ide_debugging()&&(scan==63||scan==65||scan==66||scan==67||scan==68)){
             int cmd=scan==63?ARD_DEBUG_CONTINUE:scan==65?ARD_DEBUG_STEP:scan==66?ARD_DEBUG_NEXT:scan==67?ARD_DEBUG_LOCALS:ARD_DEBUG_STACK;
             ard_ide_debug_command(cmd);set_status(ard_ide_build_message());
@@ -3728,6 +3741,8 @@ static void execute_menu_action(int action)
     case ACT_TOGGLE_NUMBERS:ide_config.line_numbers=!ide_config.line_numbers;set_status(ide_config.line_numbers?"Line numbers on":"Line numbers off");break;
     case ACT_TOGGLE_SYNTAX:ide_config.syntax_highlight=!ide_config.syntax_highlight;set_status(ide_config.syntax_highlight?"Syntax colors on":"Syntax colors off");break;
 #ifdef ARD_LINUX_IDE
+    case ACT_GIT_STATUS:case ACT_GIT_BRANCHES:case ACT_GIT_DIFF:case ACT_GIT_STAGED:case ACT_GIT_HISTORY:
+        team_view(action);set_status(team_title);break;
     case ACT_BUILD_MESSAGES:compiler_view=1;compiler_scroll=0;compiler_follow=0;compiler_total=0;set_status(ard_ide_build_message());break;
     case ACT_STOP_BUILD:set_status(ard_ide_stop()?"Stop requested":"No running program");break;
     case ACT_PROFILE_RELEASE:case ACT_PROFILE_DEBUG:
@@ -4096,7 +4111,7 @@ static void handle_mouse(void)
     int y = (int)(int16_t)(pos & 0xFFFF);
 #ifdef ARD_LINUX_IDE
     if(compiler_view&&rad_input_mode==RAD_INPUT_NONE&&menu_state.depth==0&&menu_top_at(x,y)<0){
-        if((event&(1UL<<8))&&x>=187&&x<798&&y>=156&&y<516){
+        if(compiler_view==1&&(event&(1UL<<8))&&x>=187&&x<798&&y>=156&&y<516){
             char path[4096];size_t line=0;if(ard_ide_log_source(compiler_scroll+(size_t)(y-156)/18,path,sizeof path,&line)){compiler_view=0;debug_goto(path,line);draw_interface();}
         }return;
     }
@@ -4312,15 +4327,15 @@ static void draw_interface(void)
 #ifdef ARD_LINUX_IDE
     if(compiler_view){
         rect(185,118,613,413,BORDER);rect(186,119,611,411,WHITE);
-        rect(187,120,609,28,MENU);if(ard_ide_debugging())T(198,128,TEXT,"Debug: F5 Continue | F6 Out | F7 Into | F8 Over | F9 Locals");else T(198,128,TEXT,"Compiler / Program Messages");
-        compiler_total=ard_ide_log_page(compiler_scroll,20,compiler_log,sizeof compiler_log);
-        if(compiler_scroll>=compiler_total&&compiler_scroll){compiler_scroll=compiler_total>20?compiler_total-20:0;ard_ide_log_page(compiler_scroll,20,compiler_log,sizeof compiler_log);}
+        rect(187,120,609,28,MENU);if(compiler_view==2)rad_text(198,128,590,TEXT,team_title,0);else if(ard_ide_debugging())T(198,128,TEXT,"Debug: F5 Continue | F6 Out | F7 Into | F8 Over | F9 Locals");else T(198,128,TEXT,"Compiler / Program Messages");
+        compiler_total=output_page(compiler_scroll,20,compiler_log,sizeof compiler_log);
+        if(compiler_scroll>=compiler_total&&compiler_scroll){compiler_scroll=compiler_total>20?compiler_total-20:0;output_page(compiler_scroll,20,compiler_log,sizeof compiler_log);}
         const char *p=compiler_log;int row=0;
         while(*p&&row<20){const char *end=strchr(p,'\n');size_t n=end?(size_t)(end-p):strlen(p);
             if(n>72)n=72;if(n)txt(198,156+18*row,TEXT,p,(unsigned)n);++row;
             if(!end)break;p=end+1;
         }
-        if(!compiler_log[0])T(198,156,MUTED,"No process output yet.");
+        if(!compiler_log[0]){if(compiler_view==2)T(198,156,MUTED,"No output.");else T(198,156,MUTED,"No process output yet.");}
         {char footer[100];snprintf(footer,sizeof footer,"%zu / %zu lines | PgUp/PgDn | End: follow | Esc: close",compiler_total?compiler_scroll+1:0,compiler_total);rad_text(198,513,588,MUTED,footer,0);}
     }
 #endif
@@ -4361,7 +4376,7 @@ int main(void)
         #ifdef ARD_LINUX_IDE
         unsigned long event = _ksys1(23,10);
         if(ard_ide_poll()){set_status(ard_ide_build_message());debug_sync();
-            if(compiler_view&&compiler_follow){compiler_total=ard_ide_log_page(0,0,NULL,0);compiler_scroll=compiler_total>20?compiler_total-20:0;}
+            if(compiler_view==1&&compiler_follow){compiler_total=ard_ide_log_page(0,0,NULL,0);compiler_scroll=compiler_total>20?compiler_total-20:0;}
             draw_interface();}
 #else
         unsigned long event = _ksys0(SF_WAIT_EVENT);
@@ -4400,7 +4415,7 @@ int main(void)
     editor_free(&editor);
     free(replace_find);
 #ifdef ARD_LINUX_IDE
-    assist_close();free(linux_clipboard);ard_workspace_close(&user_sql);ard_ide_shutdown();
+    assist_close();ar_git_free(&team_result);free(linux_clipboard);ard_workspace_close(&user_sql);ard_ide_shutdown();
 #endif
     return 0;
 }

@@ -27,3 +27,27 @@ with tempfile.TemporaryDirectory(prefix="ard-team-pty-") as tmp:
     assert source.read_bytes()==original
     assert not list(state.glob("arderius-ide.*"))
 print("PASS: real terminal launch in isolated workspace, private temporary directory and clean exit")
+
+with tempfile.TemporaryDirectory(prefix="ard-team-git-pty-") as tmp:
+    w=Path(tmp);root=w/"private";remote=w/"remote.git"
+    args=[str(binary),"--root",str(root)]
+    subprocess.run(["git","init","--bare","--initial-branch=main",str(remote)],check=True)
+    subprocess.run(args+["init"],check=True)
+    subprocess.run(args+["clone","demo",str(remote)],check=True)
+    repo=root/"workspaces"/"demo"
+    source=repo/"main.lua"
+    source.write_text("local value = 42\nprint(value)\n")
+    subprocess.run(["git","-C",str(repo),"config","user.name","Arderius PTY"],check=True)
+    subprocess.run(["git","-C",str(repo),"config","user.email","pty@example.invalid"],check=True)
+    subprocess.run(args+["git","demo","stage","main.lua"],check=True)
+    subprocess.run(args+["git","demo","commit","Initial source"],check=True)
+    source.write_text("local value = 43\nprint(value)\n")
+    with Terminal(binary,["--root",root,"enter","demo","main.lua"],tmp) as t:
+        t.wait_for(b"main.lua")
+        t.send(b"\x1bt");t.pump(.3);t.send(b"s")
+        t.wait_for(b"Team Git");t.wait_for(b"branch.head main")
+        t.send(b"\x1bt");t.pump(.3);start=t.send(b"d")
+        t.wait_for(b"+local value = 43",start)
+        t.exit()
+    assert source.read_text()=="local value = 43\nprint(value)\n"
+print("PASS: real Tvision Team menu reads Git status and diff inside personal clone")

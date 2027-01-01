@@ -15,12 +15,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install X11 and Cairo SDK
-        run: sudo apt-get update && sudo apt-get install -y build-essential curl pkg-config libx11-dev libcairo2-dev xvfb xauth fonts-dejavu-core ffmpeg poppler-utils xdotool espeak-ng fp-compiler gdb lua5.4 liblua5.4-dev libsqlite3-dev libgdk-pixbuf-2.0-0 libenchant-2-2 hunspell-en-us liblapack3 libpangocairo-1.0-0
+        run: sudo apt-get update && sudo apt-get install -y build-essential curl git pkg-config libx11-dev libcairo2-dev xvfb xauth fonts-dejavu-core ffmpeg poppler-utils xdotool espeak-ng fp-compiler gdb lua5.4 liblua5.4-dev libsqlite3-dev libgdk-pixbuf-2.0-0 libenchant-2-2 hunspell-en-us liblapack3 libpangocairo-1.0-0
       - name: Shared engine regression
         run: bash platform/linux64/build.sh --test
       - name: Lua 5.4 compatibility
         run: ARDERIUS_LUA_SERIES=5.4 ARDERIUS_LINUX_BUILD="$PWD/build/linux64-lua54" bash platform/linux64/tests/lua-studio.sh
       - name: Native Linux64 build and real X11 smoke
         run: xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/build.sh --smoke
+      - name: Native X11 team workspace launcher
+        run: |
+          bash platform/linux64/team-build.sh --test
+          xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/team/test_x11.sh "$PWD/build/linux64/arderius-session"
       - name: Real-file acceptance (IDE, Office, media)
         run: xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/acceptance/run.sh

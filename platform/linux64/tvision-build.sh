@@ -14,7 +14,7 @@ export ARDERIUS_LINUX_BUILD="$B"
 bash "$HERE/ide-build.sh" --headless
 source "$HERE/lua-sdk.sh"
 flags=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation -DAR_HOST_TEST -DARTSQL_HOST -DARTSQL_DYNAMIC -DARDERIUS_SHARED_FILEIO -I"$HERE" -I"$I" -I"$S")
-sources=("$HERE/tvision/session.c" "$HERE/ide_host.c" "$HERE/debug_model.c" "$I"/{editor,sourcefile}.c "$I"/sql/{engine,project}.c "$I"/rad/{form,document,events}.c "$S/fileio.c")
+sources=("$HERE/team/git_service.c" "$HERE/tvision/session.c" "$HERE/ide_host.c" "$HERE/debug_model.c" "$I"/{editor,sourcefile}.c "$I"/sql/{engine,project}.c "$I"/rad/{form,document,events}.c "$S/fileio.c")
 objs=()
 for f in "${sources[@]}"; do
     obj="$B/tvision-obj/$(basename "$f" .c).o"

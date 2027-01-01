@@ -149,6 +149,15 @@ static const MenuItem view_items[] = {
     DISABLED("Status Bar")
 };
 
+#ifdef ARD_LINUX_IDE
+static const MenuItem team_items[] = {
+    ITEM("Status", ACT_GIT_STATUS),
+    ITEM("Branches", ACT_GIT_BRANCHES),
+    ITEM("Diff", ACT_GIT_DIFF),
+    ITEM("Staged Diff", ACT_GIT_STAGED),
+    ITEM("History", ACT_GIT_HISTORY)
+};
+#endif
 static const MenuItem project_items[] = {
     ITEM("New Project Wizard...", ACT_WIZARD),
     ITEM("New Empty Project", ACT_PROJECT_NEW),
@@ -171,6 +180,9 @@ static const MenuItem project_items[] = {
     SEPARATOR,
 
     DISABLED("Project Properties"),
+#ifdef ARD_LINUX_IDE
+    SUBMENU("Team / Git", team_items),
+#endif
     SUBMENU("Language", language_items)
 };
 

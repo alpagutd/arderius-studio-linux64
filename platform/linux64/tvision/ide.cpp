@@ -22,6 +22,7 @@
 #include <tvision/tv.h>
 #include "session.h"
 #include "ui.h"
+#include "../team/git_service.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -38,10 +39,11 @@ enum : ushort {
     cWatch,cClearWatch,cLocals,cWatches,cStack,cBreaks,cTrace,cMemory,cRegs,cThreads,
     cOutput,cMemoryRead,cReport,cMeasure,cChecks,cValgrind,cCoverage,cProfile,cSuite,
     cLuaTrace,cHelp,cProjectPane,cProjectNew,cProjectOpen,cProjectSave,cProjectSaveAs,
-    cProjectAdd,cProjectAddCurrent,cProjectOpenSelected,cProjectMain,cProjectRemove,cProjectClose,cQuit
+    cProjectAdd,cProjectAddCurrent,cProjectOpenSelected,cProjectMain,cProjectRemove,cProjectClose,
+    cGitStatus,cGitBranches,cGitDiff,cGitStaged,cGitHistory,cQuit
 };
 const char *const langs[]={"Pascal","C","Lua"};
-const char *const panes[]={"Locals","Watch","Stack","Breakpoints","Trace","Memory","Registers","Threads","Output","Project Explorer"};
+const char *const panes[]={"Locals","Watch","Stack","Breakpoints","Trace","Memory","Registers","Threads","Output","Project Explorer","Team Git"};
 const TColorAttr normal=0x17,selected=0x70,heading=0x1F,marked=0x3F,active=0x4F;
 class Workspace : public TView {
 public:
@@ -49,10 +51,13 @@ public:
     size_t top=0,left=0,first=0;
     int pane=0; bool panelFocus=false;
     std::string notice;
+    ArGitResult gitResult{};
+    std::string gitOperation;
     Workspace(const TRect &r,ArTuiSession &session):TView(r),s(session) {
         options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;
         showCursor();
     }
+    ~Workspace(){ar_git_free(&gitResult);}
     int sourceHeight() const {return std::max(0,size.y-std::max(4,size.y/3)-3);}
     int panelHeight() const {return std::max(0,size.y-sourceHeight()-3);}
     size_t row() const {return editor_current_line(&s.editor);}
@@ -62,6 +67,12 @@ public:
     }
     void reset(){top=left=first=0;panelFocus=false;}
     void setPane(int p){pane=p;first=0;panelFocus=true;drawView();}
+    void gitView(const char *op){
+        ar_git_free(&gitResult);ar_git_view(op,&gitResult);
+        gitOperation=std::string("Git ")+op+(gitResult.code?" (failed)":"")+(gitResult.truncated?" (truncated)":"");
+        notice=gitOperation+" | saved files only";
+        setPane(10);
+    }
     void ensure(){
         size_t line=row(),h=static_cast<size_t>(std::max(1,sourceHeight()));
         if(line<top)top=line;else if(line>=top+h)top=line-h+1;
@@ -144,6 +155,17 @@ public:
                 }
                 line(sourceHeight()+2+i,str,at==s.project_selected?selected:normal);
             }
+        }else if(pane==10){
+            size_t width=static_cast<size_t>(std::max(1,size.x));
+            std::vector<char> log(static_cast<size_t>(std::max(rows,1))*(width+1)+1);
+            ar_git_page(&gitResult,first,rows,width,log.data(),log.size());
+            const char *p=log.data();
+            for(int i=0;i<rows;i++){
+                size_t n=strcspn(p,"\n");
+                std::string str=clean(p,n);
+                if(i==0&&!gitResult.length)str=gitOperation.empty()?"Team menu: Git status, branches, diff, history":gitOperation+" | no output";
+                line(sourceHeight()+2+i,str,normal);p+=n;if(*p)++p;
+            }
         }else if(const auto *l=list()){
             for(int i=0;i<rows;i++){
                 size_t at=first+static_cast<size_t>(i);std::string str;
@@ -181,7 +203,7 @@ public:
             }
             s.project_selected=i;return true;
         }
-        size_t count=list()?list()->count:ard_ide_log_page(0,0,nullptr,0),step=static_cast<size_t>(std::max(1,panelHeight()));
+        size_t count=pane==10?ar_git_page(&gitResult,0,0,0,nullptr,0):list()?list()->count:ard_ide_log_page(0,0,nullptr,0),step=static_cast<size_t>(std::max(1,panelHeight()));
         switch(key){case kbUp:if(first)--first;break;case kbDown:if(first+1<count)++first;break;
         case kbPgUp:first=first>step?first-step:0;break;
         case kbPgDn:first=std::min(first+step,count?count-1:0);break;
@@ -206,7 +228,7 @@ public:
         }
         if(e.what!=evKeyDown){TView::handleEvent(e);return;}
         auto &b=s.editor;ushort key=e.keyDown.keyCode;
-        if(key==kbF6){setPane((pane+1)%10);clearEvent(e);return;}
+        if(key==kbF6){setPane((pane+1)%11);clearEvent(e);return;}
         if(key==kbCtrlTab){panelFocus=!panelFocus;drawView();clearEvent(e);return;}
         if(panelFocus&&key==kbTab){panelFocus=false;drawView();clearEvent(e);return;}
         if(panelFocus&&panelKey(key)){drawView();clearEvent(e);return;}
@@ -372,6 +394,10 @@ class IdeApp : public TApplication {
         case cProjectClose:
             if(s.project_active&&projectSwitchOk()&&ar_tui_project_close(&s,1)){work->reset();work->pane=0;work->notice="Project closed";}
             break;
+        case cGitStatus: case cGitBranches: case cGitDiff: case cGitStaged: case cGitHistory: {
+            const char *ops[]={"status","branches","diff","staged-diff","history"};
+            work->gitView(ops[c-cGitStatus]);break;
+        }
         case cHelp:messageBox("F2 Save, F3 Open, F5 Breakpoint, F7 Step, F8 Next, F9 Debug/Continue.\nF4 Project Explorer, F6 cycles panels; Ctrl-Tab changes focus. Click source gutter to toggle breakpoint.\nUses shared editor, file I/O, GDB and Lua runtime.",mfInformation|mfOKButton);break;
         }
         if(c!=cSave&&c!=cSaveAs&&c!=cReport&&c!=cBuild&&c!=cRun&&c!=cDebug&&c<cMeasure)work->notice.clear();
@@ -396,6 +422,9 @@ public:
               *new TMenuItem("Add File...",cProjectAdd,kbNoKey)+*new TMenuItem("Add Current Source",cProjectAddCurrent,kbNoKey)+
               *new TMenuItem("Open Selected",cProjectOpenSelected,kbNoKey)+*new TMenuItem("Set Main File",cProjectMain,kbNoKey)+
               *new TMenuItem("Remove Selected",cProjectRemove,kbNoKey)+newLine()+*new TMenuItem("Close Project",cProjectClose,kbNoKey)+
+            *new TSubMenu("~T~eam",kbAltT)+*new TMenuItem("~S~tatus",cGitStatus,kbNoKey)+
+              *new TMenuItem("~B~ranches",cGitBranches,kbNoKey)+*new TMenuItem("~D~iff",cGitDiff,kbNoKey)+
+              *new TMenuItem("St~a~ged Diff",cGitStaged,kbNoKey)+*new TMenuItem("~H~istory",cGitHistory,kbNoKey)+
             *new TSubMenu("~B~uild",kbAltB)+*new TMenuItem("Compile / Check",cBuild,kbCtrlF9)+*new TMenuItem("Run",cRun,kbCtrlR)+*new TMenuItem("Stop",cStop,kbCtrlF2)+
             *new TSubMenu("~D~ebug",kbAltD)+*new TMenuItem("Debug / Continue",cDebug,kbF9)+*new TMenuItem("Toggle Breakpoint",cBreak,kbF5)+*new TMenuItem("Conditional Breakpoint...",cCondition,kbNoKey)+
               *new TMenuItem("Step Into",cStep,kbF7)+*new TMenuItem("Step Over",cNext,kbF8)+*new TMenuItem("Step Out",cFinish,kbShiftF8)+*new TMenuItem("Interrupt",cInterrupt,kbNoKey)+

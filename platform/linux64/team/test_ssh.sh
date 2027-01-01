@@ -10,12 +10,14 @@ command -v ssh-keygen >/dev/null
 [[ -x /usr/sbin/sshd ]] || { echo "Install openssh-server first" >&2;exit 2; }
 W=$(mktemp -d /tmp/ard-ssh-ci.XXXXXX)
 A="ardci${RANDOM}a";B="ardci${RANDOM}b"
-made_a=0;made_b=0
+G="ardci${RANDOM}g"
+made_a=0;made_b=0;made_g=0
 cleanup(){
     if [[ -r "$W/sshd.pid" ]] ;then sudo kill "$(cat "$W/sshd.pid")" 2>/dev/null || true;fi
     if [[ $made_a == 1 ]];then sudo userdel -r "$A" >/dev/null 2>&1 || true;fi
     if [[ $made_b == 1 ]];then sudo userdel -r "$B" >/dev/null 2>&1 || true;fi
-    rm -rf "$W"
+    if [[ $made_g == 1 ]];then sudo groupdel "$G" >/dev/null 2>&1 || true;fi
+    sudo rm -rf "$W"
 }
 trap cleanup EXIT
 chmod 755 "$W"
@@ -24,6 +26,9 @@ ssh-keygen -q -t ed25519 -N '' -f "$W/client"
 ssh-keygen -q -t ed25519 -N '' -f "$W/host"
 sudo useradd -m -s /bin/bash "$A";made_a=1
 sudo useradd -m -s /bin/bash "$B";made_b=1
+sudo groupadd "$G";made_g=1
+sudo usermod -aG "$G" "$A"
+sudo usermod -aG "$G" "$B"
 for u in "$A" "$B";do
     # Unlock for public-key authentication with a random, unused secret.
     # Password and keyboard-interactive authentication are disabled below.
@@ -75,3 +80,30 @@ a_home=$(getent passwd "$A" | cut -d: -f6)
 if connect "$B" "$W/arderius-session --root $a_home/.arderius list";then echo "Cross-account read was incorrectly allowed" >&2;exit 1;fi
 connect "$B" "test ! -r $a_home/.arderius/workspaces/alpha"
 echo "PASS: two real SSH accounts, distinct UID/workspaces, kernel-enforced cross-user access denial"
+
+# The central repository is group-shared; workspaces stay strictly private.
+remote="$W/shared.git"
+sudo install -d -o "$A" -g "$G" -m2770 "$remote"
+sudo -u "$A" git init --bare --shared=group --initial-branch=main "$remote"
+for u in "$A" "$B";do
+    connect "$u" "git config --global user.name $u && git config --global user.email $u@example.invalid"
+    connect "$u" "git config --global --add safe.directory $remote"
+done
+connect "$A" "$W/arderius-session clone team $remote"
+connect "$A" "printf 'return 42\\n' > ~/.arderius/workspaces/team/main.lua"
+connect "$A" "$W/arderius-session git team stage main.lua"
+connect "$A" "$W/arderius-session git team commit initial"
+connect "$A" "$W/arderius-session git team push"
+connect "$B" "$W/arderius-session clone team $remote"
+connect "$B" "$W/arderius-session git team branch feature"
+connect "$B" "$W/arderius-session git team switch feature"
+connect "$B" "printf 'return 43\\n' > ~/.arderius/workspaces/team/main.lua"
+connect "$B" "$W/arderius-session git team stage main.lua"
+connect "$B" "$W/arderius-session git team commit feature"
+connect "$B" "$W/arderius-session git team push"
+connect "$A" "$W/arderius-session git team fetch"
+connect "$A" "$W/arderius-session git team merge origin/feature"
+connect "$A" "$W/arderius-session git team push"
+[[ "$(connect "$A" "cat ~/.arderius/workspaces/team/main.lua")" == 'return 43' ]]
+connect "$B" "test ! -r $a_home/.arderius/workspaces/team/main.lua"
+echo "PASS: distinct real SSH identities collaborate via group-owned bare Git remote without reading each other's workspace"
