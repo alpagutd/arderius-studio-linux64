@@ -1,0 +1,99 @@
+#include "dtp_session.h"
+#include "../office_libraries.h"
+#include <string.h>
+#include <math.h>
+static int mode(ArOfficeSession *s){return s&&s->doc.mode==AR_MODE_DTP&&s->dtp_page<s->doc.page_count;}
+static void barrier(ArOfficeSession *s){ar_history_clear(&s->history);s->dirty=1;}
+Frame *ar_dtp_selected(ArOfficeSession *s){
+    if(!mode(s))return NULL;
+    Frame *f=page_find(&s->doc,s->dtp_selected);
+    return f&&f->page==s->dtp_page?f:NULL;
+}
+int ar_dtp_select(ArOfficeSession *s,uint32_t id){
+    if(!mode(s))return 0;
+    Frame *f=page_find(&s->doc,id);
+    if(id&&(!f||f->page!=s->dtp_page))return 0;
+    s->dtp_selected=id;s->cursor=s->anchor=0;s->selecting=0;return 1;
+}
+int ar_dtp_page(ArOfficeSession *s,uint32_t page){
+    if(!mode(s)||page>=s->doc.page_count)return 0;
+    s->dtp_page=page;return ar_dtp_select(s,0);
+}
+int ar_dtp_append_page(ArOfficeSession *s){
+    if(!mode(s)||s->doc.page_count==UINT32_MAX)return 0;
+    s->doc.page_count++;barrier(s);return ar_dtp_page(s,s->doc.page_count-1);
+}
+int ar_dtp_cycle(ArOfficeSession *s,int forward){
+    if(!mode(s))return 0;
+    size_t n=s->doc.count;if(!n)return 0;
+    size_t start=0;
+    for(size_t i=0;i<n;i++)if(s->doc.frames[i].id==s->dtp_selected){start=forward?(i+1)%n:(i+n-1)%n;goto found;}
+    start=forward?0:n-1;
+found:
+    for(size_t i=0;i<n;i++){
+        Frame *f=&s->doc.frames[forward?(start+i)%n:(start+n-i)%n];
+        if(f->page==s->dtp_page)return ar_dtp_select(s,f->id);
+    }
+    return 0;
+}
+int ar_dtp_add(ArOfficeSession *s,FrameKind kind){
+    if(!mode(s)||kind==F_IMAGE||kind<F_TEXT||kind>F_ELLIPSE)return 0;
+    int offset=10+(int)(s->doc.count%10)*12;
+    ArRect r={offset,offset,kind==F_TABLE?300:kind==F_CHART?240:200,kind==F_TEXT?100:140};
+    Frame *f=page_add(&s->doc,s->dtp_page,kind,r);
+    if(!f)return 0;
+    barrier(s);return ar_dtp_select(s,f->id);
+}
+int ar_dtp_image(ArOfficeSession *s,const char *path){
+    if(!mode(s)||!path||!*path)return 0;
+    ArImage im={0};
+    if(!ar_image_load(path,&im)&&!ar_linux_image_load(path,&im))return 0;
+    double k=fmin(1.,fmin(220./im.w,170./im.h));
+    Frame *f=page_add(&s->doc,s->dtp_page,F_IMAGE,(ArRect){36,40,(int)(im.w*k+.5),(int)(im.h*k+.5)});
+    if(!f){ar_image_free(&im);return 0;}
+    f->image=im;barrier(s);return ar_dtp_select(s,f->id);
+}
+int ar_dtp_transform(ArOfficeSession *s,ArTransform t){
+    Frame *f=ar_dtp_selected(s);if(!f||t.flip>3)return 0;
+    ArTransform old=f->transform;
+    f->transform=t;page_normalize(f);
+    if(!memcmp(&old,&f->transform,sizeof old))return 1;
+    record_transform(&s->history,f,old);s->dirty=1;return 1;
+}
+static int bound(int64_t x,int max){return x<0?0:x>max?max:(int)x;}
+int ar_dtp_step(ArOfficeSession *s,int dx,int dy,int resize){
+    Frame *f=ar_dtp_selected(s);if(!f)return 0;
+    ArTransform t=f->transform;
+    if(resize){t.rect.w=bound((int64_t)t.rect.w+dx,PAGE_W);t.rect.h=bound((int64_t)t.rect.h+dy,PAGE_H);}
+    else{t.rect.x=bound((int64_t)t.rect.x+dx,PAGE_W);t.rect.y=bound((int64_t)t.rect.y+dy,PAGE_H);}
+    return ar_dtp_transform(s,t);
+}
+int ar_dtp_delete(ArOfficeSession *s){
+    Frame *f=ar_dtp_selected(s);if(!f||!page_delete(&s->doc,f->id))return 0;
+    barrier(s);return ar_dtp_select(s,0);
+}
+int ar_dtp_layer(ArOfficeSession *s,int forward){
+    Frame *f=ar_dtp_selected(s);if(!f||!page_layer_step(&s->doc,f->id,forward))return 0;
+    barrier(s);return 1;
+}
+int ar_dtp_link(ArOfficeSession *s,uint32_t target){
+    Frame *f=ar_dtp_selected(s);if(!f||!page_link(&s->doc,f->id,target))return 0;
+    barrier(s);return 1;
+}
+/* Bind to the same sparse sheet used by the X11 DTP tables and charts. */
+int ar_dtp_bind(ArOfficeSession *s,uint32_t row,uint32_t col){
+    Frame *f=ar_dtp_selected(s);if(!f||(f->kind!=F_TABLE&&f->kind!=F_CHART)||row>=SHEET_ROWS||col>=SHEET_COLS)return 0;
+    if(f->row!=row||f->col!=col){f->row=row;f->col=col;barrier(s);}return 1;
+}
+int ar_dtp_cell(ArOfficeSession *s,uint32_t row,uint32_t col,const char *value){
+    if(!mode(s)||row>=SHEET_ROWS||col>=SHEET_COLS||!value)return 0;
+    if(!strcmp(sheet_input(&s->doc.data.sheet,row,col),value))return 1;
+    if(!change_cell(&s->doc,&s->history,row,col,value))return 0;s->dirty=1;return 1;
+}
+int ar_dtp_color(ArOfficeSession *s,unsigned color){
+    Frame *f=ar_dtp_selected(s);if(!f||(f->kind!=F_RECT&&f->kind!=F_ELLIPSE)||color>0xffffff)return 0;
+    if(f->color!=color){f->color=color;barrier(s);}return 1;
+}
+const char *ar_dtp_kind(FrameKind k){
+    switch(k){case F_TEXT:return "Text";case F_TABLE:return "Table";case F_CHART:return "Chart";case F_IMAGE:return "Image";case F_RECT:return "Rectangle";case F_ELLIPSE:return "Ellipse";default:return "Unknown";}
+}

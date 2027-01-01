@@ -7,13 +7,18 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-static Frame *current(ArWordSession *s){return page_word(&s->doc);}
+Frame *ar_word_frame(ArWordSession *s){
+    if(s->doc.mode!=AR_MODE_DTP)return page_word(&s->doc);
+    Frame *f=page_find(&s->doc,s->dtp_selected);
+    return f&&f->kind==F_TEXT&&f->page==s->dtp_page?page_find(&s->doc,f->text_root):NULL;
+}
+static Frame *current(ArWordSession *s){return ar_word_frame(s);}
 const char *ar_word_text(ArWordSession *s){Frame *f=current(s);return f?page_text(&s->doc,f):"";}
 int ar_word_init(ArWordSession *s){return ar_office_init(s,AR_MODE_WORD);}
 void ar_word_free(ArWordSession *s){ar_office_free(s);}
 int ar_word_new(ArWordSession *s,int discard){return ar_office_new(s,AR_MODE_WORD,discard);}
 int ar_word_open(ArWordSession *s,const char *path,int discard){return ar_office_open(s,path,AR_MODE_WORD,discard);}
-int ar_word_save(ArWordSession *s,const char *path,int replace){return current(s)&&ar_office_save(s,path,replace);}
+int ar_word_save(ArWordSession *s,const char *path,int replace){return page_word(&s->doc)&&ar_office_save(s,path,replace);}
 void ar_word_select(ArWordSession *s,size_t pos,int extend){
     const char *text=ar_word_text(s);size_t n=strlen(text);if(pos>n)pos=n;
     while(pos&&((unsigned char)text[pos]&0xc0)==0x80)--pos;
@@ -67,5 +72,5 @@ int ar_word_undo(ArWordSession *s,int redo){
     if(!ar_office_undo(s,redo))return 0;
     ar_word_select(s,s->cursor,0);s->dirty=1;return 1;
 }
-int ar_word_layout(ArWordSession *s,ArOfficeLayout layout){if(!change_layout(&s->doc,&s->history,layout))return 0;s->dirty=1;return 1;}
-int ar_word_pdf(ArWordSession *s,const char *path){return current(s)&&ar_office_pdf(s,path);}
+int ar_word_layout(ArWordSession *s,ArOfficeLayout layout){if(s->doc.mode!=AR_MODE_WORD||!change_layout(&s->doc,&s->history,layout))return 0;s->dirty=1;return 1;}
+int ar_word_pdf(ArWordSession *s,const char *path){return page_word(&s->doc)&&ar_office_pdf(s,path);}

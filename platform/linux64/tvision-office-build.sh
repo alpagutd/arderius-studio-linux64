@@ -11,7 +11,7 @@ CXX=${CXX:-g++}
 mkdir -p "$B/tvision-office-obj"
 B=$(cd "$B" && pwd)
 flags=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation -DAR_HOST_TEST -DARD_LINUX_TYPOGRAPHY -DARD_LINUX_MATH -I"$HERE" -I"$S/core" -I"$S/app" -I"$IDE" -DARTSQL_HOST -DARTSQL_DYNAMIC)
-sources=("$HERE"/tvision/{office_session,word,sheet_session}.c "$HERE/preview/preview.c" "$S"/core/{fileio,story,sheet,chart,geometry,raster,flow,render,pdf,history}.c "$S"/app/{document,page,pagefile,render_page,export,changes,office_tools}.c "$HERE"/{typography,sheet_lapack,db_model,db_workspace,db_sheet}.c "$IDE/sql/engine.c")
+sources=("$HERE"/tvision/{office_session,word,sheet_session,dtp_session}.c "$HERE/preview/preview.c" "$S"/core/{fileio,story,sheet,chart,geometry,raster,flow,render,pdf,history}.c "$S"/app/{document,page,pagefile,render_page,export,changes,office_tools}.c "$HERE"/{typography,sheet_lapack,db_model,db_workspace,db_sheet,office_libraries}.c "$IDE/sql/engine.c")
 objs=()
 for f in "${sources[@]}";do
     obj="$B/tvision-office-obj/$(basename "$f" .c).o"
@@ -23,6 +23,8 @@ if [[ "${1:-}" == --test || "${1:-}" == --test-core ]];then
     "$B/test-tvision-word"
     "$CC" "${flags[@]}" "$HERE/tvision/test_sheet.c" "${objs[@]}" -ldl -lm -o "$B/test-tvision-sheet"
     "$B/test-tvision-sheet"
+    "$CC" "${flags[@]}" "$HERE/tvision/test_dtp.c" "${objs[@]}" -ldl -lm -o "$B/test-tvision-dtp"
+    "$B/test-tvision-dtp"
     "$CC" "${flags[@]}" "$HERE/preview/test_preview.c" "${objs[@]}" -ldl -lm -o "$B/test-preview"
     "$B/test-preview"
     [[ "${1:-}" != --test-core ]] || exit 0
@@ -34,4 +36,5 @@ echo "Tvision Office: $B/arderius-office-tui"
 if [[ "${1:-}" == --test ]];then
     python3 "$HERE/tvision/test_word_terminal.py" "$B/arderius-office-tui"
     python3 "$HERE/tvision/test_sheet_terminal.py" "$B/arderius-office-tui"
+    python3 "$HERE/tvision/test_dtp_terminal.py" "$B/arderius-office-tui"
 fi

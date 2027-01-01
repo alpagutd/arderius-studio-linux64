@@ -55,7 +55,7 @@ Use `--test-core` for editor/host integration tests without Tvision SDK.
 ## Boundaries
 This is a terminal debugger and source-project workbench, not full X11 feature
 parity. Visual RAD editing, syntax palette, clipboard, advanced editor assistance,
-DTP, DAW and Video terminal workspaces remain separate future phases. The terminal displays UTF-8 with Tvision and
+DAW and Video terminal workspaces remain separate future phases. The terminal displays UTF-8 with Tvision and
 keeps cursor movement/deletion on code-point boundaries; full grapheme-aware
 editing, tab alignment and clipboard support are not yet implemented.
 The existing language-specific debugger limits still apply.
@@ -84,7 +84,7 @@ them, but the terminal editor itself has no graphical link dependency.
 The terminal uses fixed-width screen cells, so stored typeface/size and precise
 print layout are displayed in PDF, not simulated in the terminal. This first
 workspace does not yet support clipboard, on-screen proportional glyph layout,
-spelling dialog or DOCX/ODT import. DTP files are refused without changing the current document.
+spelling dialog or DOCX/ODT import. Opening a DTP file switches to the DTP workspace.
 
 ## Phase 4: Spreadsheet (same Office executable)
 
@@ -117,7 +117,7 @@ guards and PDF remain shared. Only one document model is active at a time.
 - F2 saves ARP with numbered backups; Ctrl+F9 exports PDF; F9 opens live console preview. No graphical library is
   linked directly into the terminal executable. Rich print libraries are optional.
 - Internal spreadsheet clipboard is per active document. Multiple worksheets,
-  rich cell styles, GUI charts and DTP are not yet exposed by this terminal view.
+  rich cell styles and graphical charts are not yet exposed by the Spreadsheet view.
 
 Acceptance tests verify the same ARP model, sparse cells and translations,
 real SQLite SELECT/Pivot, non-overwrite and undo, optional LAPACK, and real PTY
@@ -151,5 +151,37 @@ There is no X11 or Wayland requirement for the direct console presenter.
 `bash platform/linux64/tvision-office-build.sh --test-core` exercises real
 multipage DTP PDF rendering through Poppler and the scanout pixel conversion
 without a graphics device. Physical DRM/VT switching still needs an actual
-console acceptance test. This phase provides the common preview engine; a
-terminal DTP design canvas is a separate next step.
+console acceptance test. This phase provides the common preview engine for all three terminal Office workspaces.
+
+
+## Phase 6: DTP layout workspace
+
+`build/linux64/arderius-office-tui --dtp` or File > New DTP Document opens a
+blank page; opening an existing ARP selects its Word, Sheet or DTP mode.
+The terminal uses the canonical page geometry and object IDs, not a separate
+document format. The canvas is a **cell-based wireframe**, with rulers, guides,
+object bounds, text lines, table values and image/chart labels. Real font
+shapes, vector and raster image output remain in the common PDF engine.
+
+- Tab / Shift+Tab selects objects; click an object or its list entry.
+- Arrows move, Shift+arrows resize in 8 logical units. Mouse dragging moves
+  selected frames; Shift-drag or the lower-right corner resizes. Geometry
+  dialog sets exact coordinates, dimensions, rotation and flip.
+- Ctrl+T inserts a text frame; F4 enters the shared rich story editor and
+  F4/Esc returns to layout. The Layout menu inserts additional frame types,
+  imports BMP and optionally PNG/JPEG, binds the shared sparse worksheet,
+  edits cell formulas and links text frames by ID across pages.
+- F5 inserts a page; Page Up/Down navigates; page and object ID dialogs provide
+  direct navigation. The object list represents actual back-to-front order,
+  and Move Forward/Backward changes that order. It is not yet a named layer
+  collection with per-layer locking and master pages.
+- F2 saves and Ctrl+F9 exports PDF; F9 uses the shared physical-console
+  preview. Existing ARP files and images remain interchangeable with X11.
+- Text, data and transform edits use shared delta history. Structural changes
+  (add/delete/link/reorder/page and binding/color) clear the existing undo
+  history, consistent with the shared DTP engine's current history contract.
+
+This is the initial terminal designer, not full desktop DTP parity. It has
+no proportional live canvas, named layers or master pages yet. The first
+TUI Video Maker will have a disabled video-preview rectangle rather than
+live preview; that media workspace is not part of this Office revision.

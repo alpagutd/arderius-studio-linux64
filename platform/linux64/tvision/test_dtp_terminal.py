@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+from pathlib import Path
+import subprocess
+import tempfile
+import sys
+from terminal_test import Terminal
+
+binary = Path(sys.argv[1]).resolve()
+fixture = binary.with_name("test-tvision-dtp")
+with tempfile.TemporaryDirectory(prefix="ard-dtp-pty-") as tmp:
+    doc = Path(tmp)/"layout.arp"
+    subprocess.run([str(fixture),"--fixture",str(doc)],check=True)
+    with Terminal(binary,doc,tmp) as t:
+        t.wait_for(b"DTP")
+        t.send(b"\x14") # Ctrl+T adds text frame
+        t.pump(.3)
+        t.send(b"\x1b[C") # move selected frame by 8 units
+        t.pump(.2)
+        mark=t.send(b"\x1bOS") # F4 edit story
+        t.wait_for(b"Editing",mark)
+        t.send(b"Hello DTP")
+        t.pump(.2)
+        t.send(b"\x01")
+        t.pump(.2)
+        t.send(b"\x02")
+        t.pump(.2)
+        t.send(b"\x1bOS") # F4 return to layout
+        t.pump(.3)
+        t.send(b"\x1b[15~") # F5 add page
+        t.pump(.3)
+        original=doc.read_bytes()
+        t.send(b"\x1bOQ")
+        t.wait_until(lambda:doc.read_bytes()!=original,"saved DTP ARP")
+        subprocess.run([str(fixture),"--check",str(doc)],check=True)
+        mark=t.send(b"\x1b[20~")
+        t.wait_for(b"physical",mark)
+        t.wait_for(b"TTY.",mark)
+        t.send(b"\r")
+        t.pump(.3)
+        t.wait_for(b"Export PDF",t.send(b"\x1b[20;5~"))
+        t.send(b"\r")
+        pdf=Path(tmp)/"layout.pdf"
+        t.wait_until(lambda:pdf.exists() and pdf.read_bytes().rstrip().endswith(b"%%EOF"),"DTP PDF")
+        assert b"Pages:" in subprocess.check_output(["pdfinfo",str(pdf)])
+        t.exit()
+print("PASS: real Tvision DTP frame creation, move, story formatting, page add, ARP save, preview guard and PDF export")

@@ -10,6 +10,8 @@ void ar_word_free(ArWordSession *);
 int ar_word_new(ArWordSession *,int discard);
 int ar_word_open(ArWordSession *,const char *,int discard);
 int ar_word_save(ArWordSession *,const char *,int replace);
+/* Reuse rich story editing for a selected DTP text frame, including linked roots. */
+Frame *ar_word_frame(ArWordSession *);
 const char *ar_word_text(ArWordSession *);
 void ar_word_select(ArWordSession *,size_t pos,int extend);
 size_t ar_word_start(const ArWordSession *);

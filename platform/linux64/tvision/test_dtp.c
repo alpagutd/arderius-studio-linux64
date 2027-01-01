@@ -1,0 +1,64 @@
+#define _XOPEN_SOURCE 700
+#include "dtp_session.h"
+#include "word.h"
+#include "../preview/preview.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+static uint32_t add(ArOfficeSession *d,FrameKind k){assert(ar_dtp_add(d,k));return d->dtp_selected;}
+int main(int argc,char **argv){
+    if(argc==3&&!strcmp(argv[1],"--fixture")){
+        PageDoc d;page_init(&d);assert(page_new(&d,AR_MODE_DTP));assert(page_save(&d,argv[2]));page_free(&d);return 0;
+    }
+    if(argc==3&&!strcmp(argv[1],"--check")){
+        PageDoc d;page_init(&d);assert(page_load(&d,argv[2]));assert(d.mode==AR_MODE_DTP&&d.page_count==2&&d.count==1);
+        Frame *f=&d.frames[0];assert(f->kind==F_TEXT&&f->page==0&&f->transform.rect.x==18&&f->transform.rect.y==10);
+        assert(!strcmp(f->text,"Hello DTP"));assert(ar_rich_at(&f->rich,0).bold);
+        page_free(&d);return 0;
+    }
+    char tmp[]="/tmp/ard-dtp-test.XXXXXX";assert(mkdtemp(tmp));assert(!chdir(tmp));
+    ArOfficeSession o;assert(ar_office_init(&o,AR_MODE_DTP));
+    uint32_t text=add(&o,F_TEXT);
+    assert(ar_word_replace(&o,"A linked document\nHello",strlen("A linked document\nHello")));
+    ar_word_select(&o,0,0);ar_word_select(&o,1,1);assert(ar_word_format(&o,(ArFormat){.mask=AR_R_BOLD,.bold=1},0,0));
+    assert(ar_word_undo(&o,0));assert(ar_word_undo(&o,1));
+    assert(ar_dtp_step(&o,8,8,0));assert(ar_dtp_selected(&o)->transform.rect.x==18);
+    assert(ar_office_undo(&o,0));assert(ar_dtp_selected(&o)->transform.rect.x==10);
+    assert(ar_office_undo(&o,1));assert(ar_dtp_step(&o,16,8,1));assert(ar_dtp_selected(&o)->transform.rect.w==216);
+    uint32_t table=add(&o,F_TABLE);
+    assert(ar_dtp_bind(&o,2,3));assert(ar_dtp_cell(&o,2,3,"=6*7"));assert(sheet_value(&o.doc.data.sheet,2,3).number==42);
+    assert(ar_office_undo(&o,0));assert(!*sheet_input(&o.doc.data.sheet,2,3));assert(ar_office_undo(&o,1));
+    uint32_t chart=add(&o,F_CHART);assert(ar_dtp_bind(&o,2,3));
+    uint32_t rect=add(&o,F_RECT);assert(ar_dtp_color(&o,0x6a7869));assert(ar_dtp_layer(&o,0));
+    assert(ar_dtp_selected(&o)->id==rect);assert(ar_dtp_cycle(&o,1));
+    assert(ar_dtp_append_page(&o));assert(!ar_dtp_select(&o,text));
+    uint32_t tail=add(&o,F_TEXT);
+    assert(ar_dtp_page(&o,0)&&ar_dtp_select(&o,text));assert(ar_dtp_link(&o,tail));
+    assert(!ar_dtp_link(&o,tail));assert(ar_dtp_page(&o,1)&&ar_dtp_select(&o,tail));
+    assert(ar_word_frame(&o)->id==text&&strstr(ar_word_text(&o),"linked"));
+    ar_word_select(&o,strlen(ar_word_text(&o)),0);assert(ar_word_replace(&o,"!",1));
+    assert(!ar_dtp_image(&o,"absent.png"));
+    /* One ordinary BMP, native portable loader, embedded in the file. */
+    unsigned char bmp[58]={0x42,0x4d,58,0,0,0,0,0,0,0,54,0,0,0,40,0,0,0,1,0,0,0,1,0,0,0,1,0,24};
+    bmp[34]=4;bmp[54]=100;bmp[55]=50;bmp[56]=200;
+    FILE *img=fopen("image.bmp","wb");assert(img);assert(fwrite(bmp,1,sizeof bmp,img)==sizeof bmp&&!fclose(img));
+    assert(ar_dtp_image(&o,"image.bmp"));uint32_t image=o.dtp_selected;assert(ar_dtp_selected(&o)->image.w==1);
+    ArTransform t=ar_dtp_selected(&o)->transform;t.angle=90;t.flip=1;assert(ar_dtp_transform(&o,t));
+    assert(!ar_office_new(&o,AR_MODE_WORD,0));
+    assert(ar_office_save(&o,"layout.arp",0));assert(!ar_office_save(&o,"layout.arp",0));
+    assert(ar_office_pdf(&o,"layout.pdf"));unsigned pages=0;assert(ar_preview_pages("layout.pdf",&pages)&&pages==2);
+    PageDoc x;page_init(&x);assert(page_load(&x,"layout.arp"));
+    assert(x.page_count==2&&x.count==6&&page_find(&x,text)->next==tail&&page_find(&x,tail)->text_root==text);
+    assert(page_find(&x,table)->row==2&&page_find(&x,chart)->col==3&&sheet_value(&x.data.sheet,2,3).number==42);
+    assert(page_find(&x,image)->transform.angle==90&&page_find(&x,image)->image.bgr);
+    assert(strstr(page_text(&x,page_find(&x,tail)),"Hello!"));page_free(&x);
+    assert(ar_office_new(&o,AR_MODE_SHEET,0));assert(ar_office_open(&o,"layout.arp",0,0));
+    assert(o.doc.mode==AR_MODE_DTP&&o.dtp_page==0&&o.dtp_selected==0);
+    assert(ar_dtp_select(&o,text)&&ar_dtp_delete(&o));assert(page_find(&o.doc,tail)->text_root==tail&&strstr(page_text(&o.doc,page_find(&o.doc,tail)),"Hello!"));
+    assert(!ar_office_open(&o,"layout.arp",0,0));
+    ar_office_free(&o);
+    unlink("image.bmp");unlink("layout.arp");unlink("layout.pdf");assert(!chdir("/")&&!rmdir(tmp));
+    puts("PASS: DTP page/frame editing, rich linked story, movement/resize history, live table/chart data, raster transform, layers, dirty guards, ARP/PDF roundtrip");
+}

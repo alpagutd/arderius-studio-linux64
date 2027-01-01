@@ -148,7 +148,7 @@ debugger workbench as `build/linux64/arderius-ide-tui`. The existing X11
 suite remains the default. See [terminal build and controls](platform/linux64/TVISION.md).
 
 
-Terminal Office includes Word Processor and Spreadsheet using the same ARP
+Terminal Office includes Word Processor, Spreadsheet and an initial DTP wireframe designer using the same ARP
 documents, calculation engine, SQLite/Pivot and PDF pipeline as X11: `bash platform/linux64/tvision-office-build.sh --test` builds
 `build/linux64/arderius-office-tui`. Pango/Cairo runtime packages enable rich PDF.
 
@@ -160,3 +160,5 @@ No desktop server is required. Install `libdrm-dev poppler-utils` on Debian/Ubun
 (`libdrm poppler` on Arch) to build and use the optional presenter.
 See [console requirements and limitations](platform/linux64/TVISION.md#phase-5-direct-linux-console-print-preview).
 Physical GPU/console acceptance testing is still pending.
+
+Start DTP with `build/linux64/arderius-office-tui --dtp`; the same ARP document opens in both frontends. See the Tvision guide for editing controls and limits.

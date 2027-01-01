@@ -5,12 +5,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-static int supported(ArOfficeMode mode){return mode==AR_MODE_WORD||mode==AR_MODE_SHEET;}
+static int supported(ArOfficeMode mode){return mode==AR_MODE_WORD||mode==AR_MODE_SHEET||mode==AR_MODE_DTP;}
 static void reset(ArOfficeSession *s){
     ar_history_clear(&s->history);
     ar_sheet_clip_free(&s->clip);
     s->cursor=s->anchor=0;s->selecting=s->dirty=0;
     s->row=s->col=s->anchor_row=s->anchor_col=0;
+    s->dtp_page=s->dtp_selected=0;
 }
 int ar_office_init(ArOfficeSession *s,ArOfficeMode m){
     memset(s,0,sizeof *s);page_init(&s->doc);ar_history_init(&s->history,4u*1024u*1024u);

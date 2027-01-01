@@ -1,0 +1,159 @@
+// Terminal wireframe of the shared logical page. Print layout is rendered
+// separately by the canonical PDF pipeline; terminal cells are not pixels.
+class DtpView : public TView {
+    struct Box {int x,y,w,h;};
+    Box canvas{};
+    bool guides=true;
+    int sidebar=0;
+    void geometry(){
+        sidebar=size.x>=84?26:0;
+        int aw=std::max(1,size.x-sidebar-5),ah=std::max(1,size.y-6);
+        int w=std::max(1,std::min(aw,ah*PAGE_W*2/PAGE_H));
+        int h=std::max(1,std::min(ah,w*PAGE_H/(PAGE_W*2)));
+        canvas={4+(aw-w)/2,3,w,h};
+    }
+    Box projection(ArTransform t) const{
+        ArRect r=ar_bounds(t),clip{};
+        if(!ar_intersect(r,ArRect{0,0,PAGE_W,PAGE_H},&clip))return {0,0,0,0};
+        int a=clip.x*canvas.w/PAGE_W,b=clip.y*canvas.h/PAGE_H;
+        int z=(clip.x+clip.w)*canvas.w/PAGE_W,q=(clip.y+clip.h)*canvas.h/PAGE_H;
+        return {canvas.x+a,canvas.y+b,std::max(1,z-a),std::max(1,q-b)};
+    }
+    static void flow(void *ctx,unsigned row,const char *s,size_t len){
+        auto &out=*static_cast<std::vector<std::string> *>(ctx);
+        if(row==out.size())out.push_back(clean(s,len));
+    }
+    void line(int y,const std::string &s,TColorAttr a){
+        if(y<0||y>=size.y||size.x<=0)return;
+        TDrawBuffer b;b.moveChar(0,' ',a,size.x);b.moveStr(0,tv(s),a,size.x);writeLine(0,y,size.x,1,b);
+    }
+    std::string label(const Frame &f) const {return "#"+std::to_string(f.id)+" "+ar_dtp_kind(f.kind);}
+    std::string addr(uint32_t r,uint32_t c) const {char b[16];sheet_column(c,b,sizeof b);return std::string(b)+std::to_string(r+1);}
+    struct Item {Frame *f;Box box;std::vector<std::string> rows;};
+    std::vector<Item> items(){
+        std::vector<Item> out;
+        for(size_t i=0;i<doc.doc.count;i++){
+            Frame *f=&doc.doc.frames[i];if(f->page!=doc.dtp_page)continue;
+            Item item{f,projection(f->transform),{}};
+            if(f->kind==F_TEXT){
+                int over=0;page_flow(&doc.doc,f,flow,&item.rows,&over);
+                if(over)item.rows.push_back("[Overflow]");
+                if(f->next)item.rows.push_back("-> #"+std::to_string(f->next));
+            }else if(f->kind==F_TABLE){
+                ArTableGrid g;if(page_table_grid(f,&g))for(int r=0;r<g.rows;r++){
+                    std::string row;for(int c=0;c<g.cols;c++){uint32_t sr=f->row+r,sc=f->col+c;if(sr>=SHEET_ROWS||sc>=SHEET_COLS)continue;
+                        char val[96];sheet_format(&doc.doc.data.sheet,sr,sc,val,sizeof val);
+                        if(!row.empty())row+=" | ";
+                        row+=safe(val);
+                    }item.rows.push_back(row);
+                }
+            }else if(f->kind==F_CHART){
+                item.rows.push_back("Data: "+addr(f->row,f->col));
+                for(unsigned i=0;i<6&&f->row+i<SHEET_ROWS;i++){char val[96];sheet_format(&doc.doc.data.sheet,f->row+i,f->col,val,sizeof val);item.rows.push_back(safe(val));}
+            }else if(f->kind==F_IMAGE)item.rows.push_back(std::to_string(f->image.w)+"x"+std::to_string(f->image.h)+" raster");
+            else if(f->kind==F_RECT||f->kind==F_ELLIPSE){char color[16];std::snprintf(color,sizeof color,"#%06X",f->color);item.rows.push_back(color);}
+            out.push_back(std::move(item));
+        }return out;
+    }
+    std::string details() const{
+        Frame *f=ar_dtp_selected(&doc);
+        if(!f)return "Tab selects objects | DTP menu inserts frames";
+        auto r=f->transform.rect;
+        return label(*f)+" | X "+std::to_string(r.x)+" Y "+std::to_string(r.y)+" W "+std::to_string(r.w)+" H "+std::to_string(r.h)+" | "+std::to_string(f->transform.angle)+" deg";
+    }
+public:
+    ArOfficeSession &doc;
+    std::string status="Ready";
+    DtpView(const TRect &r,ArOfficeSession &d):TView(r),doc(d){options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;hideCursor();}
+    void toggleGuides(){guides=!guides;drawView();}
+    void draw() override{
+        hideCursor();if(size.x<28||size.y<10){line(0,"Enlarge terminal",bar);return;}
+        geometry();auto all=items();
+        line(0,std::string("Arderius Office | DTP | ")+(doc.path[0]?safe(doc.path):"Untitled")+(doc.dirty?" *":""),bar);
+        line(1,"Page "+std::to_string(doc.dtp_page+1)+"/"+std::to_string(doc.doc.page_count)+" | Wireframe | PgUp/PgDn | Tab | F4 Story",bar);
+        size_t first=0;
+        if(sidebar&&all.size()>static_cast<size_t>(std::max(1,canvas.h-1)))for(size_t i=0;i<all.size();i++)if(all[i].f->id==doc.dtp_selected){if(i>=static_cast<size_t>(canvas.h-1))first=i-(canvas.h-2);break;}
+        for(int y=2;y<size.y-2;y++){
+            TDrawBuffer b;b.moveChar(0,' ',bar,size.x);
+            if(y==2&&guides){
+                for(int tick=0;tick<PAGE_W;tick+=80){
+                    int x=canvas.x+tick*canvas.w/PAGE_W;
+                    std::string n=std::to_string(tick);
+                    if(x+static_cast<int>(n.size())<=canvas.x+canvas.w)b.moveStr(x,tv(n),bar,n.size());
+                }
+            }
+            if(y>=canvas.y&&y<canvas.y+canvas.h){
+                b.moveChar(canvas.x,guides?'.':' ',paper,canvas.w);
+                if(guides){char num[8];std::snprintf(num,sizeof num,"%3d",(y-canvas.y)*PAGE_H/canvas.h);b.moveStr(0,TStringView(num,3),bar,3);}
+                for(auto &item:all){
+                    const Box r=item.box;Frame &f=*item.f;
+                    if(!r.w||!r.h||y<r.y||y>=r.y+r.h)continue;
+                    bool selected=f.id==doc.dtp_selected;
+                    TColorAttr a=selected?selection:paper;const int n=y-r.y;
+                    b.moveChar(r.x,(n==0||n==r.h-1)?'-':' ',a,r.w);
+                    b.moveChar(r.x,(n==0||n==r.h-1)?'+':'|',a,1);
+                    if(r.w>1)b.moveChar(r.x+r.w-1,(n==0||n==r.h-1)?'+':'|',a,1);
+                    if(r.w>2){
+                        if(n==0)b.moveStr(r.x+1,tv(label(f)),a,r.w-2);
+                        else if(n<r.h-1&&static_cast<size_t>(n-1)<item.rows.size())
+                            b.moveStr(r.x+1,tv(item.rows[n-1]),a,r.w-2);
+                    }
+                }
+            }
+            if(sidebar){
+                int x=size.x-sidebar;size_t idx=first+static_cast<size_t>(std::max(0,y-3));
+                if(y==2)b.moveStr(x,"Objects / back to front",bar,sidebar);
+                else if(idx<all.size()){
+                    Frame &f=*all[idx].f;auto text=label(f);
+                    b.moveChar(x,' ',f.id==doc.dtp_selected?selection:bar,sidebar);
+                    b.moveStr(x,tv(text),f.id==doc.dtp_selected?selection:bar,sidebar);
+                }
+            }
+            writeLine(0,y,size.x,1,b);
+        }
+        line(size.y-2,details(),bar);line(size.y-1,status,bar);
+    }
+    void handleEvent(TEvent &e) override{
+        if(e.what==evMouseDown){
+            geometry();TPoint p=makeLocal(e.mouse.where);
+            if(p.x>=canvas.x&&p.x<canvas.x+canvas.w&&p.y>=canvas.y&&p.y<canvas.y+canvas.h){
+                ar_dtp_select(&doc,page_hit(&doc.doc,doc.dtp_page,(p.x-canvas.x)*PAGE_W/canvas.w,(p.y-canvas.y)*PAGE_H/canvas.h));
+                Frame *f=ar_dtp_selected(&doc);
+                if(f){
+                    ArTransform before=f->transform;Box r=projection(before);
+                    bool resize=(e.mouse.controlKeyState&kbShift)||(r.w>2&&r.h>2&&p.x==r.x+r.w-1&&p.y==r.y+r.h-1);
+                    // Drag a single shared transform; commit exactly one undo
+                    // record on mouse release rather than one per mouse move.
+                    while(mouseEvent(e,evMouseMove)){
+                        TPoint q=makeLocal(e.mouse.where);ArTransform next=before;
+                        int dx=(q.x-p.x)*PAGE_W/canvas.w,dy=(q.y-p.y)*PAGE_H/canvas.h;
+                        if(resize){next.rect.w+=dx;next.rect.h+=dy;}
+                        else{next.rect.x+=dx;next.rect.y+=dy;}
+                        f->transform=next;page_normalize(f);drawView();
+                    }
+                    ArTransform final=f->transform;f->transform=before;
+                    ar_dtp_transform(&doc,final);
+                }
+            }else if(sidebar&&p.x>=size.x-sidebar&&p.y>=3){
+                auto all=items();size_t first=0;if(all.size()>static_cast<size_t>(std::max(1,canvas.h-1)))for(size_t i=0;i<all.size();i++)if(all[i].f->id==doc.dtp_selected){if(i>=static_cast<size_t>(canvas.h-1))first=i-(canvas.h-2);break;}
+                size_t idx=first+p.y-3;if(idx<all.size())ar_dtp_select(&doc,all[idx].f->id);
+            }
+            drawView();clearEvent(e);return;
+        }
+        if(e.what!=evKeyDown){TView::handleEvent(e);return;}
+        bool used=true,shift=!!(e.keyDown.controlKeyState&kbShift);
+        switch(e.keyDown.keyCode){
+        case kbTab:ar_dtp_cycle(&doc,!shift);break;
+        case kbShiftTab:ar_dtp_cycle(&doc,0);break;
+        case kbLeft:ar_dtp_step(&doc,-8,0,shift);break;
+        case kbRight:ar_dtp_step(&doc,8,0,shift);break;
+        case kbUp:ar_dtp_step(&doc,0,-8,shift);break;
+        case kbDown:ar_dtp_step(&doc,0,8,shift);break;
+        case kbPgUp:if(doc.dtp_page)ar_dtp_page(&doc,doc.dtp_page-1);break;
+        case kbPgDn:if(doc.dtp_page+1<doc.doc.page_count)ar_dtp_page(&doc,doc.dtp_page+1);break;
+        case kbEsc:ar_dtp_select(&doc,0);break;
+        default:used=false;break;
+        }
+        if(used){drawView();clearEvent(e);}else TView::handleEvent(e);
+    }
+};
