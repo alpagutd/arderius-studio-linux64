@@ -86,18 +86,18 @@ static ArFormat word_effective(Frame *f,size_t pos){
 }
 #endif
 #ifdef ARD_LINUX_TYPOGRAPHY
-static const char *word_current_font(void){if(model.mode==AR_MODE_SHEET&&!story_edit_id)return sheet_font;Frame *f=word_target();if(word_pending_font)return word_pending_font;if(f){ArFormat q=word_effective(f,word_lo());if(q.mask&AR_R_FONT){const char *name=ar_rich_font_name(&f->rich,q.font);if(name)return name;}}const char *name=getenv("ARDERIUS_TEXT_FONT");return name&&*name?name:"Sans";}
+static const char *word_current_font(void){if(model.mode==AR_MODE_SHEET&&!story_edit_id){ArSheetFont sf=page_sheet_font(&model,row,col);return sf.font?sf.font:"Sans";}Frame *f=word_target();if(word_pending_font)return word_pending_font;if(f){ArFormat q=word_effective(f,word_lo());if(q.mask&AR_R_FONT){const char *name=ar_rich_font_name(&f->rich,q.font);if(name)return name;}}const char *name=getenv("ARDERIUS_TEXT_FONT");return name&&*name?name:"Sans";}
 static void word_apply_font(const char *name){
- if(model.mode==AR_MODE_SHEET&&!story_edit_id){if(ar_font_name_valid(name)){snprintf(sheet_font,sizeof sheet_font,"%s",name);message("Spreadsheet display font changed (view only).");}return;}
+ if(model.mode==AR_MODE_SHEET&&!story_edit_id){ArCellRange a=sheet_range();ArSheetStyle q={.r0=a.r0,.r1=a.r1,.c0=a.c0,.c1=a.c1};if(!name||strlen(name)>=sizeof q.font||!ar_font_name_valid(name))return;strcpy(q.font,name);if(change_sheet_style(&model,&history,q)){dirty=1;message("Font applied to selected cells. Undo available.");}else message("Cell font update failed.");return;}
  Frame *f=word_target();if(!f||!ar_font_name_valid(name))return;size_t a=word_lo(),b=word_hi(),len=strlen(f->text);if(a>len)a=len;if(b>len)b=len;if(a==b)ar_paragraph_range(f->text,&a,&b);
  if(a==b){char *copy=malloc(strlen(name)+1);if(!copy){message("Not enough memory.");return;}strcpy(copy,name);word_font_clear();word_pending_font=copy;message("Font selected for next text.");return;}
  if(change_font(&model,&history,f->id,a,b,name)){word_font_clear();dirty=1;message("Font applied. Undo available.");}else message("Font update failed; document unchanged.");
 }
 #endif
 #ifdef ARD_LINUX_TYPOGRAPHY
-static unsigned word_current_size(void){if(model.mode==AR_MODE_SHEET&&!story_edit_id)return sheet_point;Frame *f=word_target();return word_pending_size?word_pending_size:f?word_effective(f,word_lo()).size:14;}
+static unsigned word_current_size(void){if(model.mode==AR_MODE_SHEET&&!story_edit_id){ArSheetFont sf=page_sheet_font(&model,row,col);return sf.point?sf.point:13;}Frame *f=word_target();return word_pending_size?word_pending_size:f?word_effective(f,word_lo()).size:14;}
 static void word_apply_size(unsigned size){
- if(model.mode==AR_MODE_SHEET&&!story_edit_id){if(size>=6&&size<=24){sheet_point=size;message("Spreadsheet display point size changed (view only).");}else message("Spreadsheet view supports 6 to 24 pt.");return;}
+ if(model.mode==AR_MODE_SHEET&&!story_edit_id){if(size>=6&&size<=24){ArCellRange a=sheet_range();ArSheetStyle q={.r0=a.r0,.r1=a.r1,.c0=a.c0,.c1=a.c1,.point=size};if(change_sheet_style(&model,&history,q)){dirty=1;message("Point size applied to selected cells. Undo available.");}else message("Cell point size update failed.");}else message("Spreadsheet supports 6 to 24 pt.");return;}
  Frame *f=word_target();if(!f||size<4||size>144)return;size_t a=word_lo(),b=word_hi(),len=strlen(f->text);if(a>len)a=len;if(b>len)b=len;
  if(a==b)ar_paragraph_range(f->text,&a,&b);
  if(a==b){word_pending_size=size;message("Point size selected for next text.");return;}

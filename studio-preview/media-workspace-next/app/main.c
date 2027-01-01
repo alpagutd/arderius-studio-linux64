@@ -81,10 +81,7 @@ static int ui_dispatch_mouse(void);
 static void ui_cleanup(void);
 static PageDoc model;
 static int has_doc=0,sheet_chart=0;
-#ifdef ARD_LINUX_TYPOGRAPHY
-static char sheet_font[256]="Sans";
-static unsigned sheet_point=13;
-#endif
+
 static int sheet_chart_visible(void){return model.mode==AR_MODE_DTP||sheet_chart;}
 static void mode_refresh(void);
 static void word_reset(void);
@@ -216,13 +213,14 @@ button(719,64,"Clear",0);
 label(CHART_X+8,78,MUTED,"SPREADSHEET");}
  sheet_column(col,cl,sizeof cl);snprintf(b,sizeof b,"%s%u",cl,row+1);rect(8,77,92,28,PAPER);label(15,85,INK,b);int formula_right=CHART_X-12;
 #ifdef ARD_LINUX_TYPOGRAPHY
- if(model.mode==AR_MODE_SHEET){formula_right-=176;char pts[16];snprintf(pts,sizeof pts,"%u pt",sheet_point);ar_tool_field(rect,cliptext,formula_right+4,78,110,26,sheet_font,0);ar_tool_field(rect,cliptext,formula_right+118,78,62,26,pts,0);}
+ if(model.mode==AR_MODE_SHEET){formula_right-=176;ArSheetFont sf=page_sheet_font(&model,row,col);char pts[16];snprintf(pts,sizeof pts,"%u pt",sf.point?sf.point:13);ar_tool_field(rect,cliptext,formula_right+4,78,110,26,sf.font?sf.font:"Sans",0);ar_tool_field(rect,cliptext,formula_right+118,78,62,26,pts,0);}
 #endif
  rect(108,77,formula_right-108,28,editing?SELECT:PAPER);label(115,85,ACCENT,"fx");const char *s=editing?input:sheet_input(&doc.sheet,row,col);size_t n=strlen(s);size_t max=(size_t)(formula_right-174)/8;const char *v=editing&&n>max?s+n-max:s;cliptext(141,85,INK,v,max);if(editing){size_t vis=strlen(v);if(vis>max)vis=max;rect(141+(int)vis*8,83,1,16,ACCENT);}
  rect(8,GY,40,RH,HEADER);for(unsigned c=0;c<COLS&&left+c<SHEET_COLS;c++){int x=GX+(int)c*CW;sheet_column(left+c,cl,sizeof cl);rect(x,GY,CW-1,RH-1,left+c>=selection.c0&&left+c<=selection.c1?SELECT:HEADER);label(x+7,GY+8,INK,cl);}
  for(unsigned r=0;r<ROWS&&top+r<SHEET_ROWS;r++){int y=GY+RH+(int)r*RH;snprintf(b,sizeof b,"%u",top+r+1);rect(8,y,39,RH-1,top+r>=selection.r0&&top+r<=selection.r1?SELECT:HEADER);cliptext(11,y+8,MUTED,b,5);for(unsigned c=0;c<COLS&&left+c<SHEET_COLS;c++){int x=GX+(int)c*CW;int selected=row==top+r&&col==left+c;int inrange=model.mode==AR_MODE_SHEET&&top+r>=selection.r0&&top+r<=selection.r1&&left+c>=selection.c0&&left+c<=selection.c1;rect(x,y,CW-(model.mode==AR_MODE_SHEET&&!model.layout.sheet_grid?0:1),RH-(model.mode==AR_MODE_SHEET&&!model.layout.sheet_grid?0:1),(selected||inrange)?SELECT:PAPER);sheet_format(&doc.sheet,top+r,left+c,cell,sizeof cell); 
 #ifdef ARD_LINUX_TYPOGRAPHY
- if(model.mode!=AR_MODE_SHEET||!ar_type_cell_font(ar_linux_cairo_context(),cell,x+4,y,CW-8,RH-1,(ArTextStyle){cell[0]=='#'?WARN:INK,1,0,0},sheet_font,sheet_point))
+ ArSheetFont sf=page_sheet_font(&model,top+r,left+c);
+ if(model.mode!=AR_MODE_SHEET||!ar_type_cell_font(ar_linux_cairo_context(),cell,x+4,y,CW-8,RH-1,(ArTextStyle){cell[0]=='#'?WARN:INK,1,0,0},sf.font,sf.point?sf.point:13))
 #endif
  cliptext(x+4,y+(RH-14)/2,cell[0]=='#'?WARN:INK,cell,(size_t)(CW-8)/8);if(selected){rect(x,y,CW-1,1,ACCENT);rect(x,y+RH-2,CW-1,1,ACCENT);rect(x,y,1,RH-1,ACCENT);rect(x+CW-2,y,1,RH-1,ACCENT);}}}
  if(model.mode==AR_MODE_SHEET)sheet_panel();else if(sheet_chart_visible())draw_chart();rect(8,STATUS_Y,win_w-20,1,EDGE);cliptext(12,STATUS_Y+9,pending?WARN:MUTED,status,(size_t)(win_w-40)/8);label(12,win_h-20,INK,"Shift+arrows select | Ctrl+C / V | Ctrl+G go to | F2 edit");if(dirty)label(win_w-96,win_h-20,WARN,"Modified");ui_overlay();_ksys1(SF_REDRAW,SSF_END_DRAW);}

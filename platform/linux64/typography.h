@@ -49,5 +49,6 @@ int ar_type_cell(void *cairo,const char *,int,int,int,int,ArTextStyle);
 int ar_type_cell_n(void *,const char *,size_t,int,int,int,int,ArTextStyle);
 int ar_type_cell_buffer(uint32_t *,int,int,const char *,size_t,int,int,int,int,ArTextStyle);
 void *ar_linux_cairo_context(void);
+int ar_type_pdf_cell_font(ArPainter *,const char *,int,int,int,int,ArTextStyle,const char *,unsigned);
 int ar_type_pdf(const char *,unsigned,unsigned,uint32_t,double,double,ArPdfPage,void *);
 #endif

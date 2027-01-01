@@ -48,10 +48,21 @@ static int print_sheet(void *ctx,uint32_t page,ArPainter *p){
  SheetPrint *s=ctx;Tile t=s->tiles[page];ArTextStyle style={0x24343D,1,0,0};ArTextStyle head={0x24343D,1,1,0};
  for(unsigned c=0;c<s->cols&&t.col+c<SHEET_COLS;c++){int x=45+(int)c*s->cw;char b[20];sheet_column(t.col+c,b,sizeof b);p->fill(p->ctx,(ArRect){x,12,(int)s->cw-1,17},0xDCE6E8);p->text(p->ctx,x+3,12,b,strlen(b),head);}
  for(unsigned r=0;r<s->rows&&t.row+r<SHEET_ROWS;r++){int y=30+(int)r*s->rh;char b[128];snprintf(b,sizeof b,"%u",t.row+r+1);p->fill(p->ctx,(ArRect){3,y,41,(int)s->rh-1},0xDCE6E8);ar_text_fit(p,5,y,40,b,strlen(b),style);
- for(unsigned c=0;c<s->cols&&t.col+c<SHEET_COLS;c++){int x=45+(int)c*s->cw;if(s->doc->layout.sheet_grid)ar_border(p,(ArRect){x,y,(int)s->cw,(int)s->rh},0xBDC9CD);sheet_format(&s->doc->data.sheet,t.row+r,t.col+c,b,sizeof b);ar_text_fit(p,x+2,y,(int)s->cw-4,b,strlen(b),style);}}
+ for(unsigned c=0;c<s->cols&&t.col+c<SHEET_COLS;c++){int x=45+(int)c*s->cw;if(s->doc->layout.sheet_grid)ar_border(p,(ArRect){x,y,(int)s->cw,(int)s->rh},0xBDC9CD);sheet_format(&s->doc->data.sheet,t.row+r,t.col+c,b,sizeof b);
+#ifdef ARD_LINUX_TYPOGRAPHY
+ ArSheetFont sf=page_sheet_font(s->doc,t.row+r,t.col+c);if((sf.font||sf.point)&&!ar_type_pdf_cell_font(p,b,x+2,y,(int)s->cw-4,(int)s->rh-1,style,sf.font,sf.point?sf.point:13))return 0;
+ if(!sf.font&&!sf.point)
+#endif
+ ar_text_fit(p,x+2,y,(int)s->cw-4,b,strlen(b),style);}}
  return 1;
 }
 static int sheet_pdf(PageDoc *d,const char *path){
+ if(d->sheet_style_count){
+#ifdef ARD_LINUX_TYPOGRAPHY
+  if(!ar_type_available())
+#endif
+  {ar_io_fail("Formatted spreadsheet PDF needs Pango/Cairo; document kept.");return 0;}
+ }
  unsigned cw=d->layout.sheet_width,rh=d->layout.sheet_height,cols=510/cw,rows=365/rh;size_t n=d->data.sheet.count;if(n>SIZE_MAX/sizeof(Tile))return 0;Tile *tiles=malloc((n?n:1)*sizeof *tiles);if(!tiles)return 0;
  for(size_t i=0;i<n;i++){const SheetCell *c=d->data.sheet.cells+i;tiles[i]=(Tile){c->row/rows*rows,c->col/cols*cols};}
  if(!n){tiles[0]=(Tile){0,0};n=1;}qsort(tiles,n,sizeof *tiles,cmp_tile);size_t distinct=1;for(size_t i=1;i<n;i++)if(cmp_tile(tiles+i,tiles+distinct-1))tiles[distinct++]=tiles[i];

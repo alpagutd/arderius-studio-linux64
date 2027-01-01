@@ -19,7 +19,14 @@ typedef struct {
 } Frame;
 typedef enum { AR_MODE_DTP=1, AR_MODE_WORD=2, AR_MODE_SHEET=3 } ArOfficeMode;
 typedef struct {uint32_t word_margin,word_landscape,sheet_width,sheet_height,sheet_grid;} ArOfficeLayout;
-typedef struct {OfficeDoc data; ArOfficeLayout layout; ArOfficeMode mode; Frame *frames; size_t count,capacity;uint32_t page_count,next_id;} PageDoc;
+/* Sparse ordered style patches. Huge selections allocate one range, not
+ * millions of cells. Each attribute resolves independently, newest first. */
+#define AR_SHEET_STYLE_LIMIT 16384u
+typedef struct {uint32_t r0,c0,r1,c1,point;char font[256];} ArSheetStyle;
+typedef struct {const char *font;unsigned point;} ArSheetFont;
+typedef struct {OfficeDoc data; ArOfficeLayout layout; ArOfficeMode mode; Frame *frames; size_t count,capacity;uint32_t page_count,next_id;ArSheetStyle *sheet_styles;size_t sheet_style_count,sheet_style_cap;} PageDoc;
+int page_sheet_style_append(PageDoc *,ArSheetStyle);
+ArSheetFont page_sheet_font(const PageDoc *,uint32_t,uint32_t);
 void page_init(PageDoc *d);
 void page_free(PageDoc *d);
 int page_new(PageDoc *d,ArOfficeMode mode);

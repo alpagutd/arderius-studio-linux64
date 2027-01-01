@@ -3,6 +3,7 @@
 #include "page.h"
 #include "../core/history.h"
 /* Delta history: no copying image assets. Structural edits are history barriers in this revision. */
+int change_sheet_style(PageDoc *,ArHistory *,ArSheetStyle);
 int change_font(PageDoc *,ArHistory *,uint32_t,size_t,size_t,const char *);
 int change_format(PageDoc *,ArHistory *,uint32_t,size_t,size_t,ArFormat,unsigned);
 int change_text_with_rich(PageDoc *,ArHistory *,uint32_t,size_t,size_t,const char *,size_t,const ArRich *);

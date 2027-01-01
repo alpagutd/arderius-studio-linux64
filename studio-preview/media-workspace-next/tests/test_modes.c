@@ -16,6 +16,19 @@ int main(int argc,char **argv){assert(argc==2);char p[1024];PageDoc d;page_init(
  assert(page_new(&d,AR_MODE_SHEET));assert(!d.count);assert(sheet_set(&d.data.sheet,0,0,"20")&&sheet_set(&d.data.sheet,0,1,"=A1*2"));assert(sheet_value(&d.data.sheet,0,1).number==40);assert(sheet_set(&d.data.sheet,100000,20,"123"));
  path(p,argv[1],"sheet.arp");assert(page_save(&d,p));assert(page_new(&d,AR_MODE_DTP));assert(page_load(&d,p));assert(d.mode==AR_MODE_SHEET&&!d.count&&sheet_value(&d.data.sheet,0,1).number==40);
  path(p,argv[1],"sheet.pdf");assert(page_pdf(&d,p));
+ /* Overlapping sparse formatting, independent attributes, transactional history,
+  * file roundtrip and isolation of an invalid style record. */
+ ArSheetStyle font={.r0=0,.c0=0,.r1=100000,.c1=20,.font="Serif"},size={.r0=0,.c0=1,.r1=0,.c1=2,.point=18};
+ assert(change_sheet_style(&d,&h,font)&&change_sheet_style(&d,&h,size));
+ assert(d.sheet_style_count==2&&!strcmp(page_sheet_font(&d,0,1).font,"Serif")&&page_sheet_font(&d,0,1).point==18&&!page_sheet_font(&d,1,1).point&&!page_sheet_font(&d,0,21).font);
+ assert(ar_history_undo(&h,&d)&&!page_sheet_font(&d,0,1).point&&ar_history_redo(&h,&d)&&page_sheet_font(&d,0,1).point==18);
+ ar_history_clear(&h);assert(sheet_value(&d.data.sheet,0,1).number==40);
+ path(p,argv[1],"styled-sheet.arp");assert(page_save(&d,p)&&page_load(&d,p)&&d.sheet_style_count==2&&!strcmp(page_sheet_font(&d,100000,20).font,"Serif")&&page_sheet_font(&d,0,1).point==18&&sheet_value(&d.data.sheet,0,1).number==40);
+ ArSheetStyle invalid=size;invalid.point=25;assert(!page_sheet_style_append(&d,invalid)&&d.sheet_style_count==2);
+ #ifndef ARD_LINUX_TYPOGRAPHY
+ path(p,argv[1],"styled-sheet.pdf");assert(!page_pdf(&d,p));
+ #endif
+
  assert(page_new(&d,AR_MODE_DTP));assert(page_demo(&d));path(p,argv[1],"dtp.arp");assert(page_save(&d,p));assert(page_new(&d,AR_MODE_SHEET));assert(page_load(&d,p)&&d.mode==AR_MODE_DTP&&d.count>0);
  /* Invalid mode byte must be rejected without replacing the current document. */
  FILE *fp=fopen(p,"r+b");assert(fp&&!fseek(fp,8,SEEK_SET));fputc(99,fp);fclose(fp);assert(!page_load(&d,p)&&d.mode==AR_MODE_DTP&&d.count>0);

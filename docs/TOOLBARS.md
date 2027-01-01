@@ -17,9 +17,11 @@ actions are visually muted and retain the menu's availability checks.
   paragraph. In DTP page mode select a text frame, then Font or Size to
   open its linked story.
 - **Spreadsheet:** existing worksheet, calculation, chart, PDF and database
-  commands, with font family and 6–24 pt display options. This release does
-  not implement persistent per-cell font styles or change the PDF layout
-  based on the view preference.
+  commands, with font family and 6–24 pt formatting of the selected cell or range.
+  Styles use sparse range overlays, support Undo/Redo, are saved in ARDPG08
+  and are applied to the Pango PDF export. Older native files still open;
+  older versions cannot open newly styled ARDPG08 files. Clipboard currently
+  copies values/formulas, not range styles.
 - **Media Workspace:** shared native icons for project I/O, clip and
   arrangement commands, recording-free preview/export, MIDI and mixer
   workspace navigation, plus a common display-font/point selector.

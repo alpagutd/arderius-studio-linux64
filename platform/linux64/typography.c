@@ -365,6 +365,9 @@ static int fit_pdf(void *v,int x,int y,int width,const char *s,size_t n,ArTextSt
  /* Do not silently replace invalid UTF-8 in an advanced PDF. */
  if(!ok)d->ok=0;return 1;
 }
+int ar_type_pdf_cell_font(ArPainter *painter,const char *s,int x,int y,int w,int h,ArTextStyle style,const char *family,unsigned points){
+ if(!painter||painter->fit!=fit_pdf)return 0;Print *d=painter->ctx;if(!ar_type_cell_font(d->cr,s,x,y,w,h,style,family,points))d->ok=0;return 1;
+}
 static void text_pdf(void *v,int x,int y,const char *s,size_t n,ArTextStyle style){
  Print *d=v;if(!n)return;
  if(n>INT_MAX/PU/24){d->ok=0;return;}

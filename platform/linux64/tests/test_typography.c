@@ -44,6 +44,7 @@ int main(int argc,char **argv){
  Frame *vector=page_add(&d,1,F_ELLIPSE,(ArRect){100,150,100,30});assert(vector);
  snprintf(path,sizeof path,"%s/dtp.pdf",argv[1]);assert(page_pdf(&d,path));
  assert(page_new(&d,AR_MODE_SHEET));assert(sheet_set(&d.data.sheet,0,0,"Caf\xc3\xa9"));assert(sheet_set(&d.data.sheet,1,0,"=2+3"));assert(sheet_value(&d.data.sheet,1,0).number==5);
+ assert(page_sheet_style_append(&d,(ArSheetStyle){.r0=0,.c0=0,.r1=2,.c1=1,.font="DejaVu Serif"}));assert(page_sheet_style_append(&d,(ArSheetStyle){.r0=0,.c0=0,.r1=2,.c1=1,.point=14}));assert(page_sheet_font(&d,0,0).point==14&&!strcmp(page_sheet_font(&d,1,1).font,"DejaVu Serif"));
  snprintf(path,sizeof path,"%s/sheet.pdf",argv[1]);assert(page_pdf(&d,path));page_free(&d);
  puts("PASS: real Pango glyph metrics, alignment, hit testing, UTF-8 ranges, raster paint, linked frames, vector PDF and no-overwrite");return 0;
 }

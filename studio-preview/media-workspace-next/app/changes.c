@@ -64,3 +64,14 @@ int change_cells(PageDoc *d,ArHistory *h,const ArCellEdit *edits,size_t n){
  sheet_free(&d->data.sheet);d->data.sheet=next;return 1;
  bad:batch_free(b);return 0;
 }
+
+typedef struct {size_t at;ArSheetStyle style;} SheetStyleDelta;
+static int sheet_style_delta(void *ctx,void *payload,int forward){PageDoc *d=ctx;SheetStyleDelta *a=payload;
+ if(forward)return d->sheet_style_count==a->at&&page_sheet_style_append(d,a->style);
+ if(d->sheet_style_count!=a->at+1)return 0;d->sheet_style_count--;return 1;
+}
+int change_sheet_style(PageDoc *d,ArHistory *h,ArSheetStyle style){
+ SheetStyleDelta *a=malloc(sizeof *a);if(!a)return 0;*a=(SheetStyleDelta){d->sheet_style_count,style};
+ if(!page_sheet_style_append(d,style)){free(a);return 0;}
+ if(!ar_history_record(h,(ArChange){a,sheet_style_delta,free,sizeof *a})){d->sheet_style_count--;free(a);return 0;}return 1;
+}
