@@ -14,6 +14,16 @@ builds the applications, exercises the native UI and captures actual X11
 windows and terminal output. Other terminal captures showed display artifacts
 in the capture environment and were excluded from this gallery.
 
+## Measured footprint
+
+A later Linux64 development preview
+([`35137e9`](https://github.com/alpagutd/arderius-studio-linux64/commit/35137e9a5603bdf97f00c7b54683bd91dc06dcab))
+measured **893.1 KiB** for the three stripped X11 application binaries and
+**3.03 MiB** for 13 stripped executables across X11, TUI and helpers.
+These are executable-file sizes, excluding system libraries and assets, not
+the installation size of the screenshot revision. See the
+[full measurement and methodology](../../platform/linux64/README.md#measured-binary-footprint).
+
 ## IDE — native X11
 
 The C editor shows an example program and its successful execution result.
