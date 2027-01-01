@@ -61,6 +61,26 @@ public:
     void selectItem(short item) override {
         if(item>=0&&item<range){focusItem(item);endModal(cmOK);}
     }
+    void handleEvent(TEvent &e) override {
+        if(e.what==evKeyDown&&range){
+            auto key=e.keyDown.keyCode;
+            if(key==kbEnter){selectItem(focused);clearEvent(e);return;}
+            if(key==kbHome||key==kbEnd){focusItem(key==kbHome?0:range-1);drawView();clearEvent(e);return;}
+            // Jump by first letter. Cycling the same letter visits all matches.
+            if(e.keyDown.textLength==1){
+                char c=e.keyDown.text[0];if(c>='A'&&c<='Z')c=static_cast<char>(c-'A'+'a');
+                if(c>='a'&&c<='z'){
+                    for(int step=1;step<=range;step++){
+                        short i=static_cast<short>((focused+step)%range);char f=fonts.names[i][0];
+                        if(f>='A'&&f<='Z')f=static_cast<char>(f-'A'+'a');
+                        if(f==c){focusItem(i);drawView();break;}
+                    }
+                    clearEvent(e);return;
+                }
+            }
+        }
+        TListViewer::handleEvent(e);
+    }
 };
 static bool chooseFont(char *name,size_t cap){
     ArFontList fonts{};
