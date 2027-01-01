@@ -47,7 +47,7 @@ window(){
     done
     echo "Window not found: $1";return 1
 }
-start(){ "$1" >"$2.log" 2>&1 & pid=$!;window "$3"; }
+start(){ "$1" >"$2.log" 2>&1 & pid=$!;if ! window "$3";then cat "$2.log";return 1;fi; }
 click(){ xdotool mousemove --window "$WIN" "$1" "$2" click 1;sleep .12; }
 key(){ xdotool key --clearmodifiers "$@";sleep .12; }
 type(){ xdotool type --clearmodifiers --delay 8 "$1";sleep .18; }

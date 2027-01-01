@@ -13,6 +13,7 @@ A="ardci${RANDOM}a";B="ardci${RANDOM}b"
 G="ardci${RANDOM}g"
 made_a=0;made_b=0;made_g=0
 cleanup(){
+    if [[ -f "$W/job-socket/pid" ]] ;then sudo kill "$(sudo cat "$W/job-socket/pid")" 2>/dev/null || true;fi
     if [[ -r "$W/sshd.pid" ]] ;then sudo kill "$(cat "$W/sshd.pid")" 2>/dev/null || true;fi
     if [[ $made_a == 1 ]];then sudo userdel -r "$A" >/dev/null 2>&1 || true;fi
     if [[ $made_b == 1 ]];then sudo userdel -r "$B" >/dev/null 2>&1 || true;fi
@@ -108,3 +109,31 @@ connect "$A" "$W/arderius-session git team push"
 [[ "$(connect "$A" "cat ~/.arderius/workspaces/team/main.lua")" == 'return 43' ]]
 connect "$B" "test ! -r $a_home/.arderius/workspaces/team/main.lua"
 echo "PASS: distinct real SSH identities collaborate via group-owned bare Git remote without reading each other's workspace"
+
+# The same broker serves the two SSH accounts without seeing their private data.
+if [[ $# -ge 2 ]];then
+    install -m755 "$(realpath "$2")" "$W/arderius-job"
+    sudo install -d -o "$A" -g "$G" -m2750 "$W/job-socket"
+    sudo install -d -o "$A" -g "$G" -m700 "$W/job-state"
+    socket="$W/job-socket/queue.sock"
+    sudo -u "$A" sh -c 'echo $$ > "$1/job-socket/pid"; exec "$1/arderius-job" --socket "$2" serve "$1/job-state" --slots 1 --wall 15' sh "$W" "$socket" > "$W/queue.log" 2>&1 &
+    for i in {1..100};do [[ -S "$socket" ]] && break;sleep .1;done
+    [[ -S "$socket" ]] || { cat "$W/queue.log";exit 1; }
+    J="$W/arderius-job --socket $socket"
+    connect "$A" "printf 'int main(void){return 0;}\n' > ~/.arderius/workspaces/alpha/main.c"
+    connect "$B" "printf 'int main(void){return 0;}\n' > ~/.arderius/workspaces/beta/main.c"
+    id_a=$(connect "$A" "$J submit alpha c-test main.c" | python3 -c 'import json,sys;print(json.load(sys.stdin)["jobs"][0]["id"])')
+    if connect "$B" "$J status $id_a";then echo "Cross-user queue visibility" >&2;exit 1;fi
+    if connect "$B" "$J cancel $id_a";then echo "Cross-user job cancellation" >&2;exit 1;fi
+    connect "$B" "$J work --once"
+    connect "$A" "$J status $id_a" | python3 -c 'import json,sys;assert json.load(sys.stdin)["jobs"][0]["state"]=="queued"'
+    id_b=$(connect "$B" "$J submit beta c-test main.c" | python3 -c 'import json,sys;print(json.load(sys.stdin)["jobs"][0]["id"])')
+    connect "$B" "$J work --once"
+    connect "$A" "$J work --once"
+    for pair in "$A:$id_a" "$B:$id_b";do
+        u=${pair%:*};j=${pair#*:}
+        connect "$u" "$J status $j" | python3 -c 'import json,sys;assert json.load(sys.stdin)["jobs"][0]["state"]=="done"'
+    done
+    connect "$B" "test ! -r $a_home/.arderius/jobs"
+    echo "PASS: single broker, genuine separate SSH users, private job permissions and actual native builds"
+fi
