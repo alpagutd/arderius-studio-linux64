@@ -22,5 +22,7 @@ jobs:
           bash platform/linux64/tests/lua-studio.sh
       - name: Actual terminal Office acceptance
         run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_REQUIRE_TYPOGRAPHY=1 ARDERIUS_REQUIRE_LAPACK=1 ARDERIUS_REQUIRE_DRM=1 ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-office-build.sh --test
+      - name: Generate IDE Wizard acceptance fixtures
+        run: bash platform/linux64/ide-build.sh --test
       - name: Native X11 build and smoke
         run: xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/build.sh --smoke
