@@ -347,7 +347,8 @@ class OfficeApp : public TApplication {
     static bool unsignedValue(const char *s,uint32_t &v){
         if(!s||!*s||*s<'0'||*s>'9')return false;
         char *end=nullptr;errno=0;unsigned long n=std::strtoul(s,&end,10);
-        if(errno||*end||n>UINT32_MAX)return false;v=static_cast<uint32_t>(n);return true;
+        if(errno||*end||n>UINT32_MAX)return false;
+        v=static_cast<uint32_t>(n);return true;
     }
     bool dtpCommand(ushort c){
         if(doc.doc.mode!=AR_MODE_DTP||c<cStory||c>cGuides)return false;
@@ -408,9 +409,12 @@ class OfficeApp : public TApplication {
             if(!ask("Cell value","Text, number or formula",path,sizeof path))return true;
             ok=ar_dtp_cell(&doc,row,col,path);break;
         case cColor:
-            if(!f)break;std::snprintf(path,sizeof path,"%06X",f->color);
+            if(!f)break;
+            std::snprintf(path,sizeof path,"%06X",f->color);
             if(!ask("Object color","Six hexadecimal RGB digits",path,sizeof path))return true;
-            if(std::strlen(path)==6&&std::strspn(path,"0123456789abcdefABCDEF")==6)ok=ar_dtp_color(&doc,static_cast<unsigned>(std::strtoul(path,nullptr,16)));break;
+            if(std::strlen(path)==6&&std::strspn(path,"0123456789abcdefABCDEF")==6)
+                ok=ar_dtp_color(&doc,static_cast<unsigned>(std::strtoul(path,nullptr,16)));
+            break;
         case cGuides:layoutView->toggleGuides();return true;
         default:return false;
         }

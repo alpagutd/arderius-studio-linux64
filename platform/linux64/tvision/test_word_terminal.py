@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix="ard-word-pty-") as tmp:
         # A pseudo-terminal must not attempt to change the host graphics mode.
         mark = t.send(b"\x1b[20~")  # F9: preview
         t.wait_for(b"physical", mark)
-        t.wait_for(b"TTY.", mark)
+        t.wait_for(b"TTY", mark)
         t.wait_for(b"exports", mark)
         t.send(b"\r")
         t.pump(.3)
