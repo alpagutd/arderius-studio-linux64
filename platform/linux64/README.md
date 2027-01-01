@@ -129,6 +129,11 @@ Newly functional:
   Watches, Call Stack and Breakpoints, with source-line marking, frame
   selection, stepping, pause and resume. See [DEBUGGER.md](DEBUGGER.md).
   GDB remains optional on user machines; Lua debugging does not require it.
+- Build > Verify provides real run benchmarks, optional Valgrind, GCC
+  sanitizers, gcov and gprof, Pascal runtime checks, Lua analysis and line
+  trace, exact-output regression suites with timeout, and local LLM-ready
+  diagnostic reports. Breakpoint/watch settings are saved in project SQLite
+  transactions. See [DEBUGGER.md](DEBUGGER.md) for language-specific limits.
 - The SQLite palette and catalog-driven C data application wizard remain available.
   System clipboard, language-wide semantic completion, richer multi-file
   build configuration, Lua native GUI, Pascal/Lua database bindings and a

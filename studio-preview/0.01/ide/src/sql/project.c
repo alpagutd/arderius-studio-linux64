@@ -120,7 +120,7 @@ static const char *schema=
  "CREATE TABLE component(form_id INTEGER NOT NULL REFERENCES form(id),ordinal INTEGER NOT NULL,id INTEGER NOT NULL,kind INTEGER NOT NULL,x INTEGER NOT NULL,y INTEGER NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,name TEXT NOT NULL,caption TEXT NOT NULL,PRIMARY KEY(form_id,id),UNIQUE(form_id,ordinal));"
  "CREATE TABLE binding(form_id INTEGER NOT NULL REFERENCES form(id),sender INTEGER NOT NULL,event_type INTEGER NOT NULL,handler TEXT NOT NULL,PRIMARY KEY(form_id,sender,event_type));"
  "CREATE TABLE project_file(path TEXT PRIMARY KEY,language INTEGER NOT NULL,ordinal INTEGER NOT NULL);";
-int art_project_save_full(const char *path,const RadForm *form,int lang,const ArtProjectFiles *files,int replace)
+int art_project_save_extended(const char *path,const RadForm *form,int lang,const ArtProjectFiles *files,int replace,ArtProjectSaveExtension extension,void *context)
 {
     if(!path||!*path||lang<0||lang>2||(form&&!rad_form_validate(form))||!valid_files(files))return 0;
     int exists=file_exists(path);if(exists&&!replace)return 0;
@@ -159,6 +159,7 @@ int art_project_save_full(const char *path,const RadForm *form,int lang,const Ar
         ok=statement_done(s,ok);s=NULL;if(!ok)goto end;
     }
     }
+    if(extension&&!extension(db,context))goto end;
     ok=art_sql_exec(db,"COMMIT");if(ok)transaction=0;
 end:
     art_sql_finish(s);
@@ -167,6 +168,9 @@ end:
     /* A failed newly created database must not appear to be a saved project. */
     if(!ok&&!exists)remove(path);
     return ok;
+}
+int art_project_save_full(const char *path,const RadForm *form,int lang,const ArtProjectFiles *files,int replace){
+    return art_project_save_extended(path,form,lang,files,replace,NULL,NULL);
 }
 int art_project_load_full(const char *path,RadForm *form,int *has_form,int *language,ArtProjectFiles *files)
 {

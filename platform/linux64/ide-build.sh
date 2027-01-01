@@ -17,7 +17,8 @@ mv -f "$CAT/catalog.db" "$CAT/catalog.pack" "$B/ide-assets/library/"
 CFLAGS=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation -DARD_LINUX_IDE -DARDERIUS_SHARED_FILEIO -DAR_HOST_TEST -DARTSQL_HOST -DARTSQL_DYNAMIC -I"$HERE" -I"$HERE/include" -I"$I/src" -I"$S/core")
 CORE=("$I"/src/{editor,config,pascal,menu,sourcefile}.c "$I"/src/components/component.c "$I"/src/rad/{form,document,events,design}.c "$I"/src/sql/{engine,project}.c "$I"/src/wizard/catalog.c "$S/core/fileio.c" "$S/core/filebrowse.c" "$S/core/history.c" "$HERE/ide_host.c" "$HERE/debug_model.c" "$HERE/db_model.c" "$HERE/db_workspace.c")
 source "$HERE/lua-sdk.sh"
-"$CC" -std=c11 -O2 -Wall -Wextra "${LUAFLAGS[@]}" "$HERE/lua_cli.c" "$HERE/lua_debug.c" "$HERE/debug_model.c" "${LUALIB[@]}" -lm -ldl -o "$B/arderius-lua"
+"$CC" -std=c11 -O2 -Wall -Wextra "${LUAFLAGS[@]}" "$HERE/lua_cli.c" "$HERE/lua_debug.c" "$HERE/lua_analyze.c" "$HERE/debug_model.c" "${LUALIB[@]}" -lm -ldl -o "$B/arderius-lua"
+"$CC" -std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation "$HERE/verify_runner.c" -o "$B/arderius-verify"
 LUA_SRC=("$I/src/lua/runtime.c")
 if [[ "${1:-}" == --test ]];then
  if [[ "${CI:-}" == true ]];then command -v fpc >/dev/null || { echo "Free Pascal missing";exit 1; };command -v gdb >/dev/null || { echo "GDB missing";exit 1; };fi

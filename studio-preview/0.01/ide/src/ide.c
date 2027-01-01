@@ -111,7 +111,7 @@ enum {
     RAD_INPUT_WIZARD_QUERY,
     RAD_INPUT_PROJECT_OPEN,
     RAD_INPUT_PROJECT_SAVE,
-    RAD_INPUT_PROJECT_ADD, RAD_INPUT_GOTO_LINE, RAD_INPUT_REPLACE_FIND, RAD_INPUT_REPLACE_WITH, RAD_INPUT_SQL_NEW, RAD_INPUT_SQL_OPEN, RAD_INPUT_SQL_EDIT, RAD_INPUT_DB_GENERATE, RAD_INPUT_DEBUG_WATCH, RAD_INPUT_DEBUG_CONDITION
+    RAD_INPUT_PROJECT_ADD, RAD_INPUT_GOTO_LINE, RAD_INPUT_REPLACE_FIND, RAD_INPUT_REPLACE_WITH, RAD_INPUT_SQL_NEW, RAD_INPUT_SQL_OPEN, RAD_INPUT_SQL_EDIT, RAD_INPUT_DB_GENERATE, RAD_INPUT_DEBUG_WATCH, RAD_INPUT_DEBUG_CONDITION, RAD_INPUT_DEBUG_MEMORY, RAD_INPUT_VERIFY_SUITE, RAD_INPUT_VERIFY_TEMPLATE, RAD_INPUT_DEBUG_REPORT
 };
 static char *replace_find;
 
@@ -688,7 +688,8 @@ typedef struct {
 
 #ifdef ARD_LINUX_IDE
 static char *linux_clipboard;
-static int compiler_view,compiler_scroll;
+static int compiler_view,compiler_follow;
+static size_t compiler_scroll,compiler_total;
 static char compiler_log[8192];
 #endif
 static int clipboard_write(const char *data, size_t length)
@@ -1529,10 +1530,10 @@ static void rad_cancel_input(void)
 }
 
 #ifdef ARD_LINUX_IDE
-enum {DBG_LOCALS,DBG_WATCHES,DBG_STACK,DBG_BREAKS};
+enum {DBG_LOCALS,DBG_WATCHES,DBG_STACK,DBG_BREAKS,DBG_TRACE,DBG_MEMORY,DBG_REGS,DBG_THREADS};
 static const ArDebugList *debug_rows(void){
     const ArDebugModel *d=ard_ide_debug_model();
-    return debug_tab==DBG_LOCALS?&d->locals:debug_tab==DBG_WATCHES?&d->watches:debug_tab==DBG_STACK?&d->stack:&d->breakpoints;
+    return debug_tab==DBG_LOCALS?&d->locals:debug_tab==DBG_WATCHES?&d->watches:debug_tab==DBG_STACK?&d->stack:debug_tab==DBG_BREAKS?&d->breakpoints:debug_tab==DBG_TRACE?&d->trace:debug_tab==DBG_MEMORY?&d->memory:debug_tab==DBG_REGS?&d->registers:&d->threads;
 }
 static void debug_tab_open(int tab){debug_panel=1;compiler_view=0;debug_tab=tab;debug_first=0;}
 static void debug_goto(const char *path,size_t line){
@@ -1547,6 +1548,7 @@ static void debug_sync(void){
     debug_last_stop=d->stop_revision;
     if(d->state==ARD_DBG_PAUSED){
         debug_first=0;
+        if(ard_ide_debug_is_native()&&debug_panel){if(debug_tab==DBG_REGS)ard_ide_debug_inspect(ARD_INSPECT_REGISTERS);else if(debug_tab==DBG_THREADS)ard_ide_debug_inspect(ARD_INSPECT_THREADS);}
         /* Follow the current file automatically; open other files on explicit stack selection. */
         if(!source_dirty()&&same_file(source_path,d->path)&&d->line&&d->line<=editor_line_count(&editor)){
             editor_selection_clear(&editor);editor.cursor=editor_line_start(&editor,d->line-1);
@@ -1558,17 +1560,17 @@ static void debug_draw(void){
     const char *state=d->state==ARD_DBG_PAUSED?"Paused":d->state==ARD_DBG_RUNNING?"Running":d->state==ARD_DBG_EXITED?"Finished":"Idle";
     char head[256];if(d->line)snprintf(head,sizeof head,"%s | %s  line %zu",state,d->function?d->function:"",d->line);else snprintf(head,sizeof head,"%s",state);
     rect(187,350,611,180,WHITE);rect(187,350,611,25,0x354A61);rad_text(197,357,552,WHITE,head,0);T(770,357,WHITE,"X");
-    const char *tabs[]={"Locals","Watches","Call Stack","Breakpoints"};
-    for(int i=0;i<4;i++){int x=190+i*132;rect(x,378,129,21,i==debug_tab?0xDCE8F5:MENU);rad_text(x+6,384,119,TEXT,tabs[i],0);}
+    const char *tabs[]={"Locals","Watch","Stack","Breaks","Trace","Memory","Regs","Threads"};
+    for(int i=0;i<8;i++){int x=190+i*66;rect(x,378,64,21,i==debug_tab?0xDCE8F5:MENU);rad_text(x+2,384,60,TEXT,tabs[i],0);}
     rect(727,378,31,21,MENU);T(734,384,TEXT,"<");rect(762,378,31,21,MENU);T(770,384,TEXT,">");
     rect(190,402,603,18,PANEL);T(197,407,MUTED,"Name / Expression");T(441,407,MUTED,"Value / Location");
     if(debug_first>=l->count)debug_first=l->count?((l->count-1)/6)*6:0;
     for(size_t j=0;j<6&&debug_first+j<l->count;j++){
         size_t i=debug_first+j;const ArDebugRow *r=l->rows+i;int y=422+(int)j*17;
         if((debug_tab==DBG_STACK&&i==d->selected_frame)||j%2)rect(190,y,603,17,debug_tab==DBG_STACK&&i==d->selected_frame?0xDCE8F5:PANEL);
-        rad_text(197,y+3,237,TEXT,r->name,0);
-        if(debug_tab==DBG_STACK||debug_tab==DBG_BREAKS){char loc[512];snprintf(loc,sizeof loc,"%s:%zu%s%s",r->path,r->line,debug_tab==DBG_BREAKS&&*r->value?" if ":"",debug_tab==DBG_BREAKS?r->value:"");rad_text(441,y+3,346,TEXT,loc,0);}
-        else rad_text(441,y+3,346,TEXT,r->value,0);
+        rad_text(197,y+3,237,TEXT,debug_tab==DBG_TRACE?r->value:r->name,0);
+        if(debug_tab==DBG_STACK||debug_tab==DBG_BREAKS||debug_tab==DBG_TRACE){char loc[512];snprintf(loc,sizeof loc,"%s:%zu%s%s",r->path,r->line,debug_tab==DBG_BREAKS&&*r->value?" if ":debug_tab==DBG_TRACE?" | ":"",debug_tab==DBG_BREAKS||debug_tab==DBG_TRACE?r->value:"");rad_text(441,y+3,346,TEXT,loc,0);}
+        else if(debug_tab==DBG_MEMORY)rad_text(330,y+3,461,TEXT,r->value,0);else rad_text(441,y+3,346,TEXT,r->value,0);
     }
     if(!l->count)rad_text(197,428,590,MUTED,debug_tab==DBG_WATCHES?"Build > Debugger > Add Watch...":debug_tab==DBG_BREAKS?"Click the source gutter to set a breakpoint.":"No values until execution pauses.",0);
 }
@@ -1576,8 +1578,8 @@ static int debug_mouse(int x,int y,int pressed){
     if(!debug_panel||x<187||x>=798||y<350||y>=530)return 0;
     if(!pressed)return 1;
     if(y<375&&x>=760){debug_panel=0;return 1;}
-    if(y>=378&&y<400){if(x>=190&&x<718){int i=(x-190)/132;if(i<4)debug_tab_open(i);}else if(x>=727&&x<758){debug_first=debug_first>=6?debug_first-6:0;}else if(x>=762&&debug_first+6<debug_rows()->count)debug_first+=6;return 1;}
-    if(y>=422&&y<524&&(debug_tab==DBG_STACK||debug_tab==DBG_BREAKS)){
+    if(y>=378&&y<400){if(x>=190&&x<718){int i=(x-190)/66;if(i<8){debug_tab_open(i);if(i==DBG_REGS)ard_ide_debug_inspect(ARD_INSPECT_REGISTERS);else if(i==DBG_THREADS)ard_ide_debug_inspect(ARD_INSPECT_THREADS);}}else if(x>=727&&x<758){debug_first=debug_first>=6?debug_first-6:0;}else if(x>=762&&debug_first+6<debug_rows()->count)debug_first+=6;return 1;}
+    if(y>=422&&y<524&&(debug_tab==DBG_STACK||debug_tab==DBG_BREAKS||debug_tab==DBG_TRACE)){
         size_t i=debug_first+(size_t)(y-422)/17;const ArDebugList *rows=debug_rows();
         if(i<rows->count){const ArDebugRow *r=rows->rows+i;if(debug_tab==DBG_STACK){if(ard_ide_debug_select_frame(i))debug_goto(r->path,r->line);}else debug_goto(r->path,r->line);}
     }
@@ -1585,7 +1587,13 @@ static int debug_mouse(int x,int y,int pressed){
 }
 static void debug_toggle_at(size_t line){
     if(!source_path||source_dirty())set_status("Save source before setting breakpoints");
-    else {ard_ide_breakpoint_toggle(source_path,line);set_status(ard_ide_build_message());}
+    else {if(ard_ide_breakpoint_toggle(source_path,line)&&project_active)project_dirty=1;set_status(ard_ide_build_message());}
+}
+static int verify_begin(int mode,const char *suite){
+ if(!source_path||source_dirty()){set_status("Save source before verification");return 0;}
+ int ok=ard_ide_verify_file(active_language,source_path,mode,suite);set_status(ard_ide_build_message());
+ if(ok){debug_panel=0;compiler_view=1;compiler_follow=1;compiler_scroll=0;compiler_total=0;}
+ return ok;
 }
 static void debug_dispatch(int command){
     if(command==ARD_DEBUG_LOCALS)debug_tab_open(DBG_LOCALS);
@@ -1800,6 +1808,9 @@ static int rad_save_document(const char *filename)
 
 static void project_clear(void)
 {
+#ifdef ARD_LINUX_IDE
+    if(project_active)ard_ide_debug_project_clear();
+#endif
     free(project_db_path);project_db_path=NULL;
     art_files_free(&project_files);
     project_active=project_dirty=0;project_selected=SIZE_MAX;project_scroll=0;
@@ -1859,7 +1870,12 @@ static int project_save_form(const char *path)
     char *name=rad_copy(path);
     if(!name){set_status("Out of memory");return 0;}
     int replace=project_db_path&&!strcmp(path,project_db_path);
-    if(!art_project_save_full(path,rad_ready?&rad_form:NULL,project_language,&project_files,replace)){
+    #ifdef ARD_LINUX_IDE
+    int saved=art_project_save_extended(path,rad_ready?&rad_form:NULL,project_language,&project_files,replace,ard_ide_debug_project_save,NULL);
+#else
+    int saved=art_project_save_full(path,rad_ready?&rad_form:NULL,project_language,&project_files,replace);
+#endif
+    if(!saved){
         free(name);set_status("Project save failed or existing file protected");return 0;
     }
     free(project_db_path);project_db_path=name;
@@ -1868,6 +1884,9 @@ static int project_save_form(const char *path)
 }
 static int project_open_form(const char *path)
 {
+#ifdef ARD_LINUX_IDE
+    if(ard_ide_running()){set_status("End current process before opening project");return 0;}
+#endif
     if(!art_sql_verified()){set_status("SQLite backend unavailable");return 0;}
     if(source_dirty()){set_status("Save current source first");return 0;}
     ArtProjectFiles next_files={0};RadForm next={0};int language=0,present=0;
@@ -1889,6 +1908,9 @@ static int project_open_form(const char *path)
         project_reveal((size_t)(main-project_files.items));
         if(!source_open(main->path)){set_status("Project opened; main source unavailable");return 1;}
     } else if(present)rad_visible=1;
+    #ifdef ARD_LINUX_IDE
+    if(!ard_ide_debug_project_load(path)){ard_ide_debug_project_clear();set_status("Project opened; debugger settings invalid");return 1;}
+#endif
     set_status("SQLite project opened");return 1;
 }
 static void project_build_main(void)
@@ -1971,6 +1993,9 @@ static void rad_perform_action(int action)
 static void rad_request_action(int action)
 {
     menu_reset(&menu_state);
+    #ifdef ARD_LINUX_IDE
+    if(project_switch(action)&&ard_ide_running()){set_status("End current process before switching projects");return;}
+#endif
     if (project_switch(action) && source_dirty()) {
         set_status("Save source first or File > Discard Changes");
         return;
@@ -2874,10 +2899,12 @@ static int rad_handle_key(unsigned long key)
             int cmd=scan==63?ARD_DEBUG_CONTINUE:scan==65?ARD_DEBUG_STEP:scan==66?ARD_DEBUG_NEXT:scan==67?ARD_DEBUG_LOCALS:ARD_DEBUG_STACK;
             ard_ide_debug_command(cmd);set_status(ard_ide_build_message());
         }
-        else if(scan==72&&compiler_scroll>0)--compiler_scroll;
-        else if(scan==80&&compiler_scroll<255)++compiler_scroll;
-        else if(scan==73)compiler_scroll=compiler_scroll>12?compiler_scroll-12:0;
-        else if(scan==81&&compiler_scroll<244)compiler_scroll+=12;
+        else if(scan==72&&compiler_scroll>0){--compiler_scroll;compiler_follow=0;}
+        else if(scan==80&&compiler_scroll+20<compiler_total){++compiler_scroll;compiler_follow=0;}
+        else if(scan==73){compiler_scroll=compiler_scroll>12?compiler_scroll-12:0;compiler_follow=0;}
+        else if(scan==81){size_t last=compiler_total>20?compiler_total-20:0;compiler_scroll=compiler_scroll+12<last?compiler_scroll+12:last;compiler_follow=0;}
+        else if(scan==71){compiler_scroll=0;compiler_follow=0;}
+        else if(scan==79){compiler_scroll=compiler_total>20?compiler_total-20:0;compiler_follow=1;}
         return 1;}
 #endif
     #ifdef ARD_LINUX_IDE
@@ -3033,9 +3060,18 @@ static int rad_handle_key(unsigned long key)
             }
             #ifdef ARD_LINUX_IDE
             else if(mode==RAD_INPUT_DEBUG_WATCH){
-                if(ard_ide_watch_add(value)){debug_tab_open(DBG_WATCHES);set_status(ard_ide_build_message());}else set_status("Watch expression required");
+                if(ard_ide_watch_add(value)){if(project_active)project_dirty=1;debug_tab_open(DBG_WATCHES);set_status(ard_ide_build_message());}else set_status("Watch expression required");
+            }else if(mode==RAD_INPUT_DEBUG_MEMORY){
+                if(ard_ide_debug_memory(value))debug_tab_open(DBG_MEMORY);set_status(ard_ide_build_message());
+            }else if(mode==RAD_INPUT_VERIFY_SUITE){
+                verify_begin(ARD_VERIFY_TEST,value);
+            }else if(mode==RAD_INPUT_VERIFY_TEMPLATE){
+                const char *data="# Arderius regression suite: TAB-separated fields\n# name<TAB>exit<TAB>stdin_file<TAB>expected_file<TAB>timeout_seconds\n# Paths relative to suite; - means empty input/output.\n# Add fixtures and change expected outputs before execution.\n# smoke\t0\t-\t-\t10\n";
+                set_status(sourcefile_write(value,data,strlen(data),0)==1?"Suite template created; add cases and fixtures":"Cannot create suite (existing file protected)");
+            }else if(mode==RAD_INPUT_DEBUG_REPORT){
+                ard_ide_debug_report(value);set_status(ard_ide_build_message());
             }else if(mode==RAD_INPUT_DEBUG_CONDITION){
-                if(ard_ide_breakpoint_condition(source_path,editor_current_line(&editor)+1,value)){debug_tab_open(DBG_BREAKS);set_status(ard_ide_build_message());}else set_status("Cannot set breakpoint condition");
+                if(ard_ide_breakpoint_condition(source_path,editor_current_line(&editor)+1,value)){if(project_active)project_dirty=1;debug_tab_open(DBG_BREAKS);set_status(ard_ide_build_message());}else set_status("Cannot set breakpoint condition");
             }
             else if(mode==RAD_INPUT_SQL_NEW||mode==RAD_INPUT_SQL_OPEN)
                 sql_open_user(value,mode==RAD_INPUT_SQL_NEW);
@@ -3175,7 +3211,7 @@ static void draw_rad_dialog(void)
         rad_input_mode != RAD_INPUT_GOTO_LINE && rad_input_mode != RAD_INPUT_REPLACE_FIND &&
         rad_input_mode != RAD_INPUT_REPLACE_WITH &&
         rad_input_mode != RAD_INPUT_SQL_NEW && rad_input_mode != RAD_INPUT_SQL_OPEN &&
-        rad_input_mode != RAD_INPUT_SQL_EDIT && rad_input_mode != RAD_INPUT_DB_GENERATE && rad_input_mode != RAD_INPUT_DEBUG_WATCH && rad_input_mode != RAD_INPUT_DEBUG_CONDITION)
+        rad_input_mode != RAD_INPUT_SQL_EDIT && rad_input_mode != RAD_INPUT_DB_GENERATE && rad_input_mode != RAD_INPUT_DEBUG_WATCH && rad_input_mode != RAD_INPUT_DEBUG_CONDITION && rad_input_mode != RAD_INPUT_DEBUG_MEMORY && rad_input_mode != RAD_INPUT_VERIFY_SUITE && rad_input_mode != RAD_INPUT_VERIFY_TEMPLATE && rad_input_mode != RAD_INPUT_DEBUG_REPORT)
         return;
 
 #ifdef ARD_LINUX_IDE
@@ -3232,6 +3268,10 @@ static void draw_rad_dialog(void)
         rad_input_mode == RAD_INPUT_DB_GENERATE ? "Generate SQLite C application (new source)" :
         rad_input_mode == RAD_INPUT_DEBUG_WATCH ? "Watch Expression (Lua: name or table.field)" :
         rad_input_mode == RAD_INPUT_DEBUG_CONDITION ? "Native Breakpoint Condition (empty clears)" :
+        rad_input_mode == RAD_INPUT_DEBUG_MEMORY ? "Read 64 bytes: native address expression" :
+        rad_input_mode == RAD_INPUT_VERIFY_SUITE ? "Run Regression Suite (TSV path)" :
+        rad_input_mode == RAD_INPUT_VERIFY_TEMPLATE ? "Create Test Suite Template (new TSV)" :
+        rad_input_mode == RAD_INPUT_DEBUG_REPORT ? "Save Diagnostic Report (review before sharing)" :
         "Save Form As",
         0
     );
@@ -3385,13 +3425,18 @@ static int menu_action_enabled(int action)
         return !ard_ide_running();
     case ACT_STOP_BUILD:return ard_ide_running();
     case ACT_PROFILE_RELEASE:case ACT_PROFILE_DEBUG:return !ard_ide_running();
-    case ACT_DEBUG_START:case ACT_DEBUG_START_BREAKS:return ard_ide_debug_available_for(active_language)&&!ard_ide_running()&&!rad_visible&&!sql_visible&&(action==ACT_DEBUG_START||ard_ide_debug_model()->breakpoints.count>0);
+    case ACT_DEBUG_START:case ACT_DEBUG_START_BREAKS:case ACT_DEBUG_CATCH:return ard_ide_debug_available_for(active_language)&&!ard_ide_running()&&!rad_visible&&!sql_visible&&(action!=ACT_DEBUG_START_BREAKS||ard_ide_debug_model()->breakpoints.count>0);
     case ACT_DEBUG_CONTINUE:case ACT_DEBUG_STEP:case ACT_DEBUG_NEXT:case ACT_DEBUG_FINISH:case ACT_DEBUG_LOCALS:case ACT_DEBUG_STACK:return ard_ide_debugging()&&ard_ide_debug_model()->state==ARD_DBG_PAUSED;
     case ACT_DEBUG_INTERRUPT:return ard_ide_debugging()&&ard_ide_debug_model()->state==ARD_DBG_RUNNING;
     case ACT_DEBUG_END:return ard_ide_debugging();
     case ACT_DEBUG_TOGGLE:return !ard_ide_running()&&!rad_visible&&!sql_visible&&source_path&&!source_dirty();
     case ACT_DEBUG_CONDITION:return active_language!=2&&!ard_ide_running()&&!rad_visible&&!sql_visible&&source_path&&!source_dirty();
     case ACT_DEBUG_WATCH_ADD:case ACT_DEBUG_WATCH_CLEAR:case ACT_DEBUG_PANEL:return !rad_visible&&!sql_visible;
+    case ACT_DEBUG_TRACE:return !rad_visible&&!sql_visible;
+    case ACT_DEBUG_MEMORY:case ACT_DEBUG_REGISTERS:case ACT_DEBUG_THREADS:return ard_ide_debugging()&&ard_ide_debug_model()->state==ARD_DBG_PAUSED&&ard_ide_debug_is_native();
+    case ACT_VERIFY_MEASURE:case ACT_VERIFY_MEMORY:case ACT_VERIFY_VALGRIND:case ACT_VERIFY_COVERAGE:case ACT_VERIFY_PROFILE:case ACT_VERIFY_TEST:return !rad_visible&&!sql_visible&&source_path&&!source_dirty()&&!ard_ide_running()&&ard_ide_verify_available(active_language,action-ACT_VERIFY_MEASURE+ARD_VERIFY_MEASURE);
+    case ACT_VERIFY_TRACE:return active_language==2&&!rad_visible&&!sql_visible&&source_path&&!source_dirty()&&!ard_ide_running()&&ard_ide_verify_available(2,ARD_VERIFY_TRACE);
+    case ACT_VERIFY_TEMPLATE:case ACT_DEBUG_REPORT:return !rad_visible&&!sql_visible;
 #else
         return active_language == 2;
 #endif
@@ -3683,11 +3728,11 @@ static void execute_menu_action(int action)
     case ACT_TOGGLE_NUMBERS:ide_config.line_numbers=!ide_config.line_numbers;set_status(ide_config.line_numbers?"Line numbers on":"Line numbers off");break;
     case ACT_TOGGLE_SYNTAX:ide_config.syntax_highlight=!ide_config.syntax_highlight;set_status(ide_config.syntax_highlight?"Syntax colors on":"Syntax colors off");break;
 #ifdef ARD_LINUX_IDE
-    case ACT_BUILD_MESSAGES:compiler_view=1;compiler_scroll=0;ard_ide_read_log(compiler_log,sizeof compiler_log);set_status(ard_ide_build_message());break;
+    case ACT_BUILD_MESSAGES:compiler_view=1;compiler_scroll=0;compiler_follow=0;compiler_total=0;set_status(ard_ide_build_message());break;
     case ACT_STOP_BUILD:set_status(ard_ide_stop()?"Stop requested":"No running program");break;
     case ACT_PROFILE_RELEASE:case ACT_PROFILE_DEBUG:
         ard_ide_profile(action==ACT_PROFILE_DEBUG);set_status(ard_ide_debug_profile()?"Debug build profile":"Release build profile");break;
-    case ACT_DEBUG_START:case ACT_DEBUG_START_BREAKS:
+    case ACT_DEBUG_START:case ACT_DEBUG_START_BREAKS:case ACT_DEBUG_CATCH:
         if(!source_path||source_dirty())set_status("Save source before debugging");
         else if(ard_ide_debug_file(active_language,source_path,action==ACT_DEBUG_START?editor_current_line(&editor)+1:0)){debug_tab_open(DBG_LOCALS);set_status(ard_ide_build_message());}
         else set_status(ard_ide_build_message());break;
@@ -3697,8 +3742,17 @@ static void execute_menu_action(int action)
     case ACT_DEBUG_TOGGLE:debug_toggle_at(editor_current_line(&editor)+1);break;
     case ACT_DEBUG_CONDITION:{const ArDebugList *b=&ard_ide_debug_model()->breakpoints;const char *v="";for(size_t i=0;i<b->count;i++)if(b->rows[i].line==editor_current_line(&editor)+1&&same_file(source_path,b->rows[i].path)){v=b->rows[i].value;break;}compiler_view=0;rad_begin_input(RAD_INPUT_DEBUG_CONDITION,v);break;}
     case ACT_DEBUG_WATCH_ADD:compiler_view=0;rad_begin_input(RAD_INPUT_DEBUG_WATCH,"");break;
-    case ACT_DEBUG_WATCH_CLEAR:ard_ide_watch_clear();debug_tab_open(DBG_WATCHES);set_status(ard_ide_build_message());break;
+    case ACT_DEBUG_WATCH_CLEAR:ard_ide_watch_clear();if(project_active)project_dirty=1;debug_tab_open(DBG_WATCHES);set_status(ard_ide_build_message());break;
     case ACT_DEBUG_PANEL:debug_panel=!debug_panel;compiler_view=0;break;
+    case ACT_DEBUG_TRACE:debug_tab_open(DBG_TRACE);break;
+    case ACT_DEBUG_MEMORY:compiler_view=0;rad_begin_input(RAD_INPUT_DEBUG_MEMORY,"");break;
+    case ACT_DEBUG_REGISTERS:debug_tab_open(DBG_REGS);ard_ide_debug_inspect(ARD_INSPECT_REGISTERS);set_status(ard_ide_build_message());break;
+    case ACT_DEBUG_THREADS:debug_tab_open(DBG_THREADS);ard_ide_debug_inspect(ARD_INSPECT_THREADS);set_status(ard_ide_build_message());break;
+    case ACT_VERIFY_MEASURE:case ACT_VERIFY_MEMORY:case ACT_VERIFY_VALGRIND:case ACT_VERIFY_COVERAGE:case ACT_VERIFY_PROFILE:verify_begin(action-ACT_VERIFY_MEASURE+ARD_VERIFY_MEASURE,NULL);break;
+    case ACT_VERIFY_TRACE:verify_begin(ARD_VERIFY_TRACE,NULL);break;
+    case ACT_VERIFY_TEST:compiler_view=0;rad_begin_input(RAD_INPUT_VERIFY_SUITE,"tests.tsv");break;
+    case ACT_VERIFY_TEMPLATE:compiler_view=0;rad_begin_input(RAD_INPUT_VERIFY_TEMPLATE,"tests.tsv");break;
+    case ACT_DEBUG_REPORT:compiler_view=0;rad_begin_input(RAD_INPUT_DEBUG_REPORT,"debug-report.txt");break;
 #endif
     case ACT_FIND:
         find_mode = 1;
@@ -4041,7 +4095,11 @@ static void handle_mouse(void)
     int x = (int)(int16_t)(pos >> 16);
     int y = (int)(int16_t)(pos & 0xFFFF);
 #ifdef ARD_LINUX_IDE
-    if(compiler_view&&menu_state.depth==0&&menu_top_at(x,y)<0)return;
+    if(compiler_view&&rad_input_mode==RAD_INPUT_NONE&&menu_state.depth==0&&menu_top_at(x,y)<0){
+        if((event&(1UL<<8))&&x>=187&&x<798&&y>=156&&y<516){
+            char path[4096];size_t line=0;if(ard_ide_log_source(compiler_scroll+(size_t)(y-156)/18,path,sizeof path,&line)){compiler_view=0;debug_goto(path,line);draw_interface();}
+        }return;
+    }
 #endif
 
     /*
@@ -4076,7 +4134,7 @@ static void handle_mouse(void)
         rad_input_mode == RAD_INPUT_GOTO_LINE || rad_input_mode == RAD_INPUT_REPLACE_FIND ||
         rad_input_mode == RAD_INPUT_REPLACE_WITH ||
         rad_input_mode == RAD_INPUT_SQL_NEW || rad_input_mode == RAD_INPUT_SQL_OPEN ||
-        rad_input_mode == RAD_INPUT_SQL_EDIT || rad_input_mode == RAD_INPUT_DB_GENERATE || rad_input_mode == RAD_INPUT_DEBUG_WATCH || rad_input_mode == RAD_INPUT_DEBUG_CONDITION)
+        rad_input_mode == RAD_INPUT_SQL_EDIT || rad_input_mode == RAD_INPUT_DB_GENERATE || rad_input_mode == RAD_INPUT_DEBUG_WATCH || rad_input_mode == RAD_INPUT_DEBUG_CONDITION || rad_input_mode == RAD_INPUT_DEBUG_MEMORY || rad_input_mode == RAD_INPUT_VERIFY_SUITE || rad_input_mode == RAD_INPUT_VERIFY_TEMPLATE || rad_input_mode == RAD_INPUT_DEBUG_REPORT)
         return;
 
     if(wizard_visible){if(wizard_mouse(x,y,pressed)&&pressed)draw_interface();return;}
@@ -4255,14 +4313,15 @@ static void draw_interface(void)
     if(compiler_view){
         rect(185,118,613,413,BORDER);rect(186,119,611,411,WHITE);
         rect(187,120,609,28,MENU);if(ard_ide_debugging())T(198,128,TEXT,"Debug: F5 Continue | F6 Out | F7 Into | F8 Over | F9 Locals");else T(198,128,TEXT,"Compiler / Program Messages");
-        ard_ide_read_log(compiler_log,sizeof compiler_log);
-        const char *p=compiler_log;int line=0,row=0;
+        compiler_total=ard_ide_log_page(compiler_scroll,20,compiler_log,sizeof compiler_log);
+        if(compiler_scroll>=compiler_total&&compiler_scroll){compiler_scroll=compiler_total>20?compiler_total-20:0;ard_ide_log_page(compiler_scroll,20,compiler_log,sizeof compiler_log);}
+        const char *p=compiler_log;int row=0;
         while(*p&&row<20){const char *end=strchr(p,'\n');size_t n=end?(size_t)(end-p):strlen(p);
-            if(line++>=compiler_scroll){if(n>72)n=72;if(n)txt(198,156+18*row,TEXT,p,(unsigned)n);++row;}
+            if(n>72)n=72;if(n)txt(198,156+18*row,TEXT,p,(unsigned)n);++row;
             if(!end)break;p=end+1;
         }
         if(!compiler_log[0])T(198,156,MUTED,"No process output yet.");
-        T(198,513,MUTED,"Up/Down or PgUp/PgDn: scroll     Esc: close");
+        {char footer[100];snprintf(footer,sizeof footer,"%zu / %zu lines | PgUp/PgDn | End: follow | Esc: close",compiler_total?compiler_scroll+1:0,compiler_total);rad_text(198,513,588,MUTED,footer,0);}
     }
 #endif
 
@@ -4302,7 +4361,7 @@ int main(void)
         #ifdef ARD_LINUX_IDE
         unsigned long event = _ksys1(23,10);
         if(ard_ide_poll()){set_status(ard_ide_build_message());debug_sync();
-            if(compiler_view&&ard_ide_debugging()){ard_ide_read_log(compiler_log,sizeof compiler_log);int lines=0;for(char *p=compiler_log;*p;p++)lines+=*p=='\n';compiler_scroll=lines>19?lines-19:0;}
+            if(compiler_view&&compiler_follow){compiler_total=ard_ide_log_page(0,0,NULL,0);compiler_scroll=compiler_total>20?compiler_total-20:0;}
             draw_interface();}
 #else
         unsigned long event = _ksys0(SF_WAIT_EVENT);

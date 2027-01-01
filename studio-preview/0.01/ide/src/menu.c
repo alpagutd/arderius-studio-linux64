@@ -216,15 +216,17 @@ static const MenuItem component_items[] = {
 
 #ifdef ARD_LINUX_IDE
 static const MenuItem profile_items[]={ITEM("Release (-O2)",ACT_PROFILE_RELEASE),ITEM("Debug (symbols)",ACT_PROFILE_DEBUG)};
+static const MenuItem inspect_items[]={ITEM("Execution Stop Trace",ACT_DEBUG_TRACE),ITEM("Read Memory...",ACT_DEBUG_MEMORY),ITEM("Registers",ACT_DEBUG_REGISTERS),ITEM("Threads",ACT_DEBUG_THREADS)};
+static const MenuItem verify_items[]={ITEM("Execution Benchmark",ACT_VERIFY_MEASURE),ITEM("Runtime Memory Checks",ACT_VERIFY_MEMORY),ITEM("Valgrind Memcheck",ACT_VERIFY_VALGRIND),ITEM("Source Coverage",ACT_VERIFY_COVERAGE),ITEM("Function Profile",ACT_VERIFY_PROFILE),ITEM("Lua Line Trace",ACT_VERIFY_TRACE),SEPARATOR,ITEM("Run Regression Suite...",ACT_VERIFY_TEST),ITEM("Create Suite Template...",ACT_VERIFY_TEMPLATE),SEPARATOR,ITEM("Export LLM Debug Report...",ACT_DEBUG_REPORT)};
 static const MenuItem debug_items[]={
- ITEM("Run to Cursor",ACT_DEBUG_START),ITEM("Run with Breakpoints",ACT_DEBUG_START_BREAKS),
+ ITEM("Run to Cursor",ACT_DEBUG_START),ITEM("Run with Breakpoints",ACT_DEBUG_START_BREAKS),ITEM("Run and Catch Error",ACT_DEBUG_CATCH),
  ITEM("Continue (F5)",ACT_DEBUG_CONTINUE),ITEM("Step Into (F7)",ACT_DEBUG_STEP),
  ITEM("Step Over (F8)",ACT_DEBUG_NEXT),ITEM("Step Out (F6)",ACT_DEBUG_FINISH),
  ITEM("Pause",ACT_DEBUG_INTERRUPT),ITEM("End Session",ACT_DEBUG_END),SEPARATOR,
  ITEM("Toggle Breakpoint",ACT_DEBUG_TOGGLE),ITEM("Breakpoint Condition...",ACT_DEBUG_CONDITION),
  ITEM("Add Watch...",ACT_DEBUG_WATCH_ADD),ITEM("Clear Watches",ACT_DEBUG_WATCH_CLEAR),
  ITEM("Local Variables (F9)",ACT_DEBUG_LOCALS),ITEM("Call Stack (F10)",ACT_DEBUG_STACK),
- ITEM("Debugger Panel",ACT_DEBUG_PANEL)};
+ ITEM("Debugger Panel",ACT_DEBUG_PANEL),SUBMENU("Inspect",inspect_items)};
 
 #endif
 static const MenuItem build_items[] = {
@@ -245,7 +247,7 @@ static const MenuItem build_items[] = {
     SEPARATOR,
 
     #ifdef ARD_LINUX_IDE
-    ITEM("Compiler Messages", ACT_BUILD_MESSAGES), SUBMENU("Build Profile",profile_items), SUBMENU("Debugger",debug_items),
+    ITEM("Compiler Messages", ACT_BUILD_MESSAGES), SUBMENU("Build Profile",profile_items), SUBMENU("Debugger",debug_items), SUBMENU("Verify",verify_items),
 #else
     DISABLED("Compiler Messages"),
 #endif

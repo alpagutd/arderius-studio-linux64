@@ -78,9 +78,18 @@ static void test_debug_model(void){
  assert(!ar_debug_model_record(&m,"1001^done,value=\"stale\""));
  assert(ar_debug_model_record(&m,"1002^done,value=\"42\"")&&row_is(&m.watches,"x","42"));
  assert(ar_debug_model_record(&m,"^done,variables=[]")&&!m.locals.count);
+ assert(ar_debug_model_record(&m,"^done,register-names=[\"rax\",\"rbx\"]"));
+ assert(ar_debug_model_record(&m,"^done,register-values=[{number=\"0\",value=\"0x2a\"}]"));
+ assert(row_is(&m.registers,"rax","0x2a"));
+ assert(ar_debug_model_record(&m,"10^done,memory=[{begin=\"0x1000\",contents=\"01020304\"}]"));
+ assert(row_is(&m.memory,"0x1000","01 02 03 04"));
+ assert(ar_debug_model_record(&m,"^done,threads=[{id=\"1\",state=\"stopped\",frame={func=\"main\"}}]")&&m.threads.count==1);
  assert(ar_debug_model_record(&m,"*running,thread-id=\"all\""));
  assert(m.state==ARD_DBG_RUNNING);ar_debug_model_clear(&m);
  puts("PASS: debugger MI model, nested/comma values, empty variables and late watch token isolation.");
+}
+static void wait_inspection(const ArDebugList *list){
+ struct timespec t={0,5000000};for(int i=0;i<2000&&!list->count;i++){ard_ide_poll();nanosleep(&t,NULL);}assert(list->count);
 }
 static void test_native_debugger(void){
  if(!ard_ide_debug_available())return;
@@ -89,7 +98,13 @@ static void test_native_debugger(void){
  assert(ard_ide_breakpoint_condition("conditional.c",4,"i == 2"));
  assert(ard_ide_watch_add("i"));size_t stop=ard_ide_debug_model()->stop_revision;
  assert(ard_ide_debug_file(1,"conditional.c",0));wait_pause(4,stop,"i","2");
- wait_local("i","2");assert(ard_ide_debug_command(ARD_DEBUG_CONTINUE));
+ wait_local("i","2");
+ const ArDebugModel *d=ard_ide_debug_model();
+ assert(ard_ide_debug_memory("&i"));wait_inspection(&d->memory);assert(d->memory.count==4&&strstr(d->memory.rows[0].value,"02 00 00 00"));
+ assert(ard_ide_debug_inspect(ARD_INSPECT_REGISTERS));wait_inspection(&d->registers);assert(d->registers.count>8);
+ assert(ard_ide_debug_inspect(ARD_INSPECT_THREADS));wait_inspection(&d->threads);assert(d->trace.count>=1);
+ assert(ard_ide_debug_report("native-debug-report.txt"));
+ assert(ard_ide_debug_command(ARD_DEBUG_CONTINUE));
  debug_wait("reason=\"exited-normally\"");assert(ard_ide_debug_command(ARD_DEBUG_EXIT));until_done();
  assert(ard_ide_breakpoint_toggle("conditional.c",4));ard_ide_watch_clear();
  puts("PASS: native C conditional breakpoint skips earlier loop iterations and populates live watch/local model.");
@@ -144,6 +159,59 @@ static void test_lua_debugger(void){
  stop=ard_ide_debug_model()->stop_revision;debugger_menu("Pause");wait_pause(2,stop,NULL,NULL);assert(!strcmp(ard_ide_debug_model()->reason,"interrupt"));
  debugger_menu("End Session");until_done();debugger_menu("Debugger Panel");
  puts("PASS: real Lua debugger UI, breakpoints, locals, watches, stack frame selection, step into/over/out and runtime error.");
+}
+static void verify_menu(const char *label){top("Build");item("Verify");item(label);}
+static void fixture(const char *file,const char *data){FILE *f=fopen(file,"wb");assert(f);assert(fputs(data,f)>=0);assert(!fclose(f));}
+static void verify_log(const char *needle){char b[65536];ard_ide_read_log(b,sizeof b);if(!strstr(b,needle)){fprintf(stderr,"Missing verification evidence: %s\n%s\n",needle,b);assert(0);}}
+static void verify_done(void){until_done();assert(compiler_view);rad_handle_key(1UL<<16);assert(!compiler_view);}
+static void test_verification(void){
+ fixture("check.c","#include <stdio.h>\nstatic int twice(int a){return a*2;}\nint main(void){int n=twice(21); if(n==42) puts(\"VERIFY_OK\"); else puts(\"UNREACHED\"); return 0;}\n");
+ assert(source_open("check.c")&&active_language==1);
+ verify_menu("Execution Benchmark");verify_done();verify_log("Peak RSS");verify_log("VERIFY_OK");
+ fixture("c-expected.txt","VERIFY_OK\n");fixture("c-suite.tsv","native smoke\t0\t-\tc-expected.txt\t5\n");
+ verify_menu("Run Regression Suite...");enter_value("c-suite.tsv");verify_done();verify_log("Regression: 1/1 passed");
+ if(ard_ide_verify_available(1,ARD_VERIFY_VALGRIND)){verify_menu("Valgrind Memcheck");verify_done();verify_log("ERROR SUMMARY: 0 errors");}
+ if(ard_ide_verify_available(1,ARD_VERIFY_COVERAGE)){verify_menu("Source Coverage");verify_done();verify_log("Source line / branch coverage");verify_log("function main called 1");
+  size_t total=ard_ide_log_page(0,0,NULL,0),line=0;char path[4096];int found=0;
+  for(size_t i=0;i<total;i++)if(ard_ide_log_source(i,path,sizeof path,&line)&&strstr(path,"check.c")&&line==3){found=1;break;}
+  assert(found);
+ }
+ if(ard_ide_verify_available(1,ARD_VERIFY_PROFILE)){verify_menu("Function Profile");verify_done();verify_log("Flat profile");verify_log("twice");}
+ fixture("bad-memory.c","#include <stdlib.h>\nint main(void){volatile int *p=malloc(sizeof(int));p[1]=42;free((void*)p);return 0;}\n");
+ assert(source_open("bad-memory.c"));
+ /* LeakSanitizer cannot inspect this local sandbox under ptrace. ASan/UBSan
+    still run here; real CI uses default LSAN behavior. */
+ if(!getenv("CI"))setenv("ASAN_OPTIONS","detect_leaks=0",1);
+ verify_menu("Runtime Memory Checks");verify_done();verify_log("heap-buffer-overflow");verify_log("FAILED");
+ fixture("check.lua","local n=tonumber(io.read())\nprint(n*2)\n");
+ fixture("input1.txt","21\n");fixture("input2.txt","7\n");fixture("expected1.txt","42\n");fixture("expected2.txt","14\n");
+ fixture("suite.tsv","double 21\t0\tinput1.txt\texpected1.txt\t5\ndouble 7\t0\tinput2.txt\texpected2.txt\t5\n");
+ assert(source_open("check.lua")&&active_language==2);
+ verify_menu("Run Regression Suite...");enter_value("suite.tsv");verify_done();verify_log("Regression: 2/2 passed");
+ fixture("expected2.txt","WRONG\n");
+ verify_menu("Run Regression Suite...");enter_value("suite.tsv");verify_done();verify_log("Regression: 1/2 passed");verify_log("First output difference");
+ verify_menu("Export LLM Debug Report...");enter_value("evidence.txt");
+ char *report=sourcefile_read("evidence.txt",1024*1024);assert(report&&strstr(report,"Regression: 1/2 passed")&&strstr(report,"Review"));free(report);
+ assert(!ard_ide_debug_report("evidence.txt"));
+ verify_menu("Create Suite Template...");enter_value("new-suite.tsv");assert(access("new-suite.tsv",F_OK)==0);
+ fixture("coverage.lua","local function twice(x)\n return x*2\nend\nlocal n=twice(21)\nif n~=42 then\n error('unreached')\nend\nprint(n)\n");
+ assert(source_open("coverage.lua"));verify_menu("Source Coverage");verify_done();verify_log("Discovered executable lines:");verify_log("hits=0");
+ verify_menu("Function Profile");verify_done();verify_log("instruction-samples=");
+ verify_menu("Lua Line Trace");verify_done();verify_log("TRACE ");verify_log("Lua line trace: COMPLETE");
+ fixture("loop-test.lua","while true do end\n");fixture("timeout-suite.tsv","timeout\t0\t-\t-\t1\n");assert(source_open("loop-test.lua"));
+ verify_menu("Run Regression Suite...");enter_value("timeout-suite.tsv");verify_done();verify_log("timeout");verify_log("Regression: 0/1 passed");
+ if(ard_ide_tool_available(0)){
+  fixture("verify.pas","program verify_pas; begin writeln('PASCAL_VERIFY_OK'); end.\n");
+  fixture("pas-expected.txt","PASCAL_VERIFY_OK\n");fixture("pas-suite.tsv","pascal smoke\t0\t-\tpas-expected.txt\t5\n");assert(source_open("verify.pas"));
+  verify_menu("Run Regression Suite...");enter_value("pas-suite.tsv");verify_done();verify_log("Regression: 1/1 passed");
+  fixture("bad-range.pas","program bad_range; var i:longint; a:array[1..2] of integer; begin i:=3; a[i]:=1; end.\n");assert(source_open("bad-range.pas"));
+  verify_menu("Runtime Memory Checks");verify_done();verify_log("Runtime error 201");
+ }
+ /* A native crash must leave a signal result even without GDB. */
+ fixture("crash.c","#include <signal.h>\nint main(void){raise(SIGSEGV);return 0;}\n");
+ assert(source_open("crash.c"));menu("Build","Run");until_done();assert(strstr(ard_ide_build_message(),"Signal 11"));
+ assert(ard_ide_debug_report("crash-report.txt"));report=sourcefile_read("crash-report.txt",1024*1024);assert(report&&strstr(report,"Signal 11"));free(report);
+ puts("PASS: actual IDE verification menus: benchmark, GCC coverage and gprof, ASan error, fixture regression pass/fail, report, Lua analysis, crash evidence.");
 }
 int main(int argc,char **argv){
  (void)argc;assert(ard_ide_host_init(argv[0]));config_defaults(&ide_config);assert(select_language(1));
@@ -214,9 +282,9 @@ int main(int argc,char **argv){
  menu("Form","Generate Source...");enter_value("button.c");assert(access("button.c",F_OK)==0);
  menu("Form","Close Form");assert(!rad_ready);
  menu("Project","New Empty Project");assert(project_active);menu("Project","Add File...");enter_value("test.c");assert(project_files.count==1);
- menu("Project","Set Main File");menu("Project","Save Project As...");enter_value("demo.db");assert(access("demo.db",F_OK)==0);
+ menu("Project","Set Main File");assert(ard_ide_watch_add("project_value"));assert(ard_ide_breakpoint_toggle("test.c",2));project_dirty=1;menu("Project","Save Project As...");enter_value("demo.db");assert(access("demo.db",F_OK)==0);
  menu("Project","Close Project");assert(!project_active);
- menu("Project","Open Project...");enter_value("demo.db");assert(project_active&&project_files.count==1);
+ menu("Project","Open Project...");enter_value("demo.db");assert(project_active&&project_files.count==1);assert(ard_ide_has_breakpoint("test.c",2)&&row_is(&ard_ide_debug_model()->watches,"project_value","Not evaluated"));puts("PASS: breakpoint and watch settings round-trip in SQLite project transaction.");
  menu("Project","Close Project");assert(!project_active);
  menu("Tools","Application Wizard");assert(wizard_visible&&wiz_preview.count>0);wizard_close();
  if(ard_ide_tool_available(0)){
@@ -229,6 +297,7 @@ int main(int argc,char **argv){
  assert(editor_init(&editor,"print('IDE_LUA_OK')"));menu("Build","Compile");until_done();assert(strstr(ard_ide_build_message(),"Lua syntax OK"));menu("Build","Run");until_done();assert(strstr(ard_ide_build_message(),"IDE_LUA_OK"));
  assert(editor_init(&editor,"while true do end"));menu("Build","Run");assert(ard_ide_running());assert(ard_ide_stop());until_done();
  test_lua_debugger();
+ test_verification();
 #else
  puts("SKIP local embedded Lua: headers unavailable (required by CI)");
 #endif
