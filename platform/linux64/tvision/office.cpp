@@ -1,0 +1,244 @@
+// Terminal view of the same Office PageDoc, rich text and history as X11.
+#define Uses_TApplication
+#define Uses_TDeskTop
+#define Uses_TEvent
+#define Uses_TKeys
+#define Uses_TView
+#define Uses_TDrawBuffer
+#define Uses_TColorAttr
+#define Uses_TText
+#define Uses_TMenuBar
+#define Uses_TSubMenu
+#define Uses_TMenuItem
+#define Uses_TStatusLine
+#define Uses_TStatusDef
+#define Uses_TStatusItem
+#define Uses_TDialog
+#define Uses_TInputLine
+#define Uses_TStaticText
+#define Uses_TButton
+#define Uses_MsgBox
+#include <tvision/tv.h>
+#include "word.h"
+#include "ui.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+#include <unistd.h>
+namespace {
+using namespace ard_tv;
+enum : ushort { cNew=2000,cOpen,cSave,cSaveAs,cUndo,cRedo,cAll,cBold,cItalic,cUnder,cFont,cSize,
+    cLeft,cCenter,cRight,cJustify,cClear,cPortrait,cLandscape,cMargins,cPDF,cHelp,cQuit };
+const TColorAttr paper=0x70,bar=0x1F,selection=0x3F;
+struct Line {size_t a,b,next;};
+class WordView : public TView {
+    std::vector<Line> lines;
+    size_t top=0;
+    int columns() const {return std::max(1,size.x-6);}
+    int height() const {return std::max(1,size.y-3);}
+    void wrap(){
+        lines.clear();const char *s=ar_word_text(&doc);const size_t len=std::strlen(s);
+        size_t a=0;
+        for(;;){
+            size_t b=a,space=a,width=0;
+            while(b<len&&s[b]!='\n'){
+                size_t n=std::max<size_t>(1,TText::next(TStringView(s+b,len-b)));
+                n=std::min(n,len-b);
+                size_t w=TText::width(tv(clean(s+b,n)));
+                if(b>a&&width+w>static_cast<size_t>(columns()))break;
+                width+=w;b+=n;if(s[b-1]==' ')space=b;
+            }
+            size_t next=b;
+            if(b<len&&s[b]=='\n')next++;
+            else if(b<len&&space>a&&s[b]!=' ')b=next=space;
+            lines.push_back({a,b,next});
+            if(next==len&&!(b<len&&s[b]=='\n'))break;
+            a=next;
+        }
+    }
+    size_t row() const {
+        auto it=std::upper_bound(lines.begin(),lines.end(),doc.cursor,[](size_t pos,const Line &line){return pos<line.a;});
+        return it==lines.begin()?0:static_cast<size_t>(it-lines.begin()-1);
+    }
+    std::string text(const Line &l){return clean(ar_word_text(&doc)+l.a,l.b-l.a);}
+    size_t width(const Line &l,size_t to){return TText::width(tv(clean(ar_word_text(&doc)+l.a,std::min(to,l.b)-l.a)));}
+    int origin(const Line &l){
+        Frame *f=page_word(&doc.doc);ArFormat fmt=ar_rich_at(&f->rich,l.a);
+        unsigned align=fmt.mask&AR_R_ALIGN?fmt.align:f->style.align;
+        int unused=std::max(0,columns()-static_cast<int>(width(l,l.b)));
+        return 3+(align==1?unused/2:align==2?unused:0);
+    }
+    void wholeLine(int y,const std::string &s,TColorAttr color){
+        if(size.x<=0||y<0||y>=size.y)return;
+        TDrawBuffer b;b.moveChar(0,' ',color,size.x);b.moveStr(0,tv(s),color,size.x);writeLine(0,y,size.x,1,b);
+    }
+    size_t position(size_t index,int x){
+        const Line &l=lines[index];auto s=text(l);
+        return l.a+TText::scroll(tv(s),std::max(0,x-origin(l)),False);
+    }
+    TColorAttr attributes(Frame *f,size_t at){
+        if(at>=ar_word_start(&doc)&&at<ar_word_end(&doc))return selection;
+        ArFormat r=ar_rich_at(&f->rich,at);
+        ushort style=0;
+        if(r.mask&AR_R_BOLD?r.bold:f->style.bold)style|=slBold;
+        if(r.mask&AR_R_ITALIC&&r.italic)style|=slItalic;
+        if(r.mask&AR_R_UNDER&&r.under)style|=slUnderline;
+        auto fg=TColorRGB(r.mask&AR_R_COLOR?r.color:f->style.color);
+        return TColorAttr(fg,TColorBIOS(7),style);
+    }
+public:
+    ArWordSession &doc;
+    std::string status="Ready";
+    WordView(const TRect &r,ArWordSession &d):TView(r),doc(d){options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;showCursor();}
+    void reset(){top=0;drawView();}
+    void draw() override{
+        if(size.x<16||size.y<6){wholeLine(0,"Enlarge terminal",bar);hideCursor();return;}
+        wrap();size_t current=row();
+        if(current<top)top=current;else if(current>=top+static_cast<size_t>(height()))top=current-height()+1;
+        Frame *f=page_word(&doc.doc);
+        wholeLine(0,std::string("Arderius Office | Word Processor | ")+(doc.path[0]?safe(doc.path):"Untitled")+(doc.dirty?" *":""),bar);
+        for(int y=0;y<height();y++){
+            TDrawBuffer b;b.moveChar(0,' ',paper,size.x);size_t at=top+static_cast<size_t>(y);
+            if(at<lines.size()){
+                const auto &l=lines[at];std::string t=text(l);int x=origin(l);
+                b.moveStr(x,tv(t),paper,size.x-x);
+                size_t i=0,col=0;
+                while(i<t.size()){
+                    size_t old=i;TText::next(tv(t),i,col);
+                    if(i<=old)break;
+                    size_t ncol=TText::width(TStringView(t.data()+old,i-old));
+                    size_t start=col>=ncol?col-ncol:0;
+                    TColorAttr a=attributes(f,l.a+old);
+                    for(size_t dx=start;dx<col&&static_cast<size_t>(x)+dx<static_cast<size_t>(size.x);dx++)b.putAttribute(x+dx,a);
+                }
+            }
+            writeLine(0,1+y,size.x,1,b);
+        }
+        ArFormat r=ar_rich_at(&f->rich,std::min(doc.cursor,std::strlen(f->text)));
+        std::string fmt="Font: "+std::string(ar_rich_font_name(&f->rich,r.mask&AR_R_FONT?r.font:0))+"  "+std::to_string(r.mask&AR_R_SIZE?r.size:12)+" pt";
+        if(r.mask&AR_R_BOLD?r.bold:f->style.bold)fmt+=" Bold";
+        if(r.mask&AR_R_ITALIC&&r.italic)fmt+=" Italic";
+        if(r.mask&AR_R_UNDER&&r.under)fmt+=" Underline";
+        wholeLine(size.y-2,fmt+" | "+(doc.doc.layout.word_landscape?"Landscape":"Portrait"),bar);
+        wholeLine(size.y-1,"Line "+std::to_string(current+1)+" / "+std::to_string(lines.size())+" | "+status,bar);
+        int x=origin(lines[current])+static_cast<int>(width(lines[current],doc.cursor));
+        setCursor(std::min(x,size.x-1),1+static_cast<int>(current-top));showCursor();
+    }
+    void handleEvent(TEvent &e) override{
+        if(e.what==evMouseDown){
+            TPoint p=makeLocal(e.mouse.where);wrap();
+            if(p.y>=1&&p.y<=height()&&top+static_cast<size_t>(p.y-1)<lines.size()){
+                ar_word_select(&doc,position(top+p.y-1,p.x),!!(e.mouse.controlKeyState&kbShift));drawView();
+            }
+            clearEvent(e);return;
+        }
+        if(e.what!=evKeyDown){TView::handleEvent(e);return;}
+        wrap();size_t pos=doc.cursor,i=row();bool used=true,moving=true;auto key=e.keyDown.keyCode;
+        const char *s=ar_word_text(&doc);size_t len=std::strlen(s);
+        switch(key){
+        case kbLeft:if(pos)pos-=std::max<size_t>(1,TText::prev(TStringView(s,len),pos));break;
+        case kbRight:if(pos<len)pos+=std::max<size_t>(1,TText::next(TStringView(s+pos,len-pos)));break;
+        case kbHome:pos=lines[i].a;break;case kbEnd:pos=lines[i].b;break;
+        case kbCtrlHome:pos=0;break;case kbCtrlEnd:pos=len;break;
+        case kbUp:case kbDown:case kbPgUp:case kbPgDn:{
+            int x=origin(lines[i])+static_cast<int>(width(lines[i],pos));size_t step=key==kbPgUp||key==kbPgDn?static_cast<size_t>(height()):1;
+            size_t n=key==kbUp||key==kbPgUp?(i>step?i-step:0):std::min(i+step,lines.size()-1);
+            pos=position(n,x);break;}
+        default:moving=false;break;
+        }
+        if(moving)ar_word_select(&doc,pos,!!(e.keyDown.controlKeyState&kbShift));
+        else if(key==kbBack||key==kbDel)ar_word_erase(&doc,key==kbBack);
+        else if(key==kbEnter)ar_word_replace(&doc,"\n",1);
+        else if(key==kbTab)ar_word_replace(&doc,"\t",1);
+        else if(e.keyDown.textLength&&!(e.keyDown.controlKeyState&(kbCtrlShift|kbAltShift))){
+            if(!ar_word_replace(&doc,e.keyDown.text,e.keyDown.textLength))status="Cannot insert text";
+        }else used=false;
+        if(used){drawView();clearEvent(e);}else TView::handleEvent(e);
+    }
+};
+class OfficeApp : public TApplication {
+    ArWordSession &doc;WordView *view;
+    bool save(bool as){
+        char path[sizeof doc.path]={};if(doc.path[0])std::strcpy(path,doc.path);
+        if(as||!path[0]){if(!path[0])std::strcpy(path,"document.arp");if(!ask("Save document","Arderius Office document",path,sizeof path))return false;}
+        bool replace=doc.path[0]&&!strcmp(path,doc.path);
+        if(!replace&&access(path,F_OK)==0){
+            if(messageBox("Replace document? A backup will be kept.",mfConfirmation|mfYesNoCancel)!=cmYes)return false;replace=true;
+        }
+        if(!ar_word_save(&doc,path,replace)){messageBox("Document save failed.",mfError|mfOKButton);return false;}
+        view->status="Document saved";return true;
+    }
+    bool switchOk(){
+        if(!doc.dirty)return true;
+        auto r=messageBox("Save modified document?",mfConfirmation|mfYesNoCancel);return r==cmNo||(r==cmYes&&save(false));
+    }
+    void apply(ArFormat p,unsigned clear=0,bool para=false){
+        view->status=ar_word_format(&doc,p,clear,para)?"Format applied":"Select text or a nonempty paragraph first";
+    }
+    void command(ushort c){
+        char path[4096]={};Frame *f=page_word(&doc.doc);ArFormat old=ar_rich_at(&f->rich,ar_word_start(&doc)),p{};ArOfficeLayout layout=doc.doc.layout;
+        switch(c){
+        case cNew:if(switchOk()&&ar_word_new(&doc,1)){view->status="New document";view->reset();}break;
+        case cOpen:if(switchOk()&&ask("Open document","Word document (.arp)",path,sizeof path)){
+            if(ar_word_open(&doc,path,1)){view->status="Document opened";view->reset();}
+            else messageBox("Cannot open as a word document. Use X11 Office for DTP or spreadsheets.",mfError|mfOKButton);
+        }break;
+        case cSave:save(false);break;case cSaveAs:save(true);break;
+        case cUndo:if(ar_word_undo(&doc,0))view->status="Undo";break;
+        case cRedo:if(ar_word_undo(&doc,1))view->status="Redo";break;
+        case cAll:ar_word_select(&doc,0,0);ar_word_select(&doc,std::strlen(ar_word_text(&doc)),1);break;
+        case cBold:p.mask=AR_R_BOLD;p.bold=!(old.mask&AR_R_BOLD?old.bold:f->style.bold);apply(p);break;
+        case cItalic:p.mask=AR_R_ITALIC;p.italic=!old.italic;apply(p);break;
+        case cUnder:p.mask=AR_R_UNDER;p.under=!old.under;apply(p);break;
+        case cFont:std::snprintf(path,sizeof path,"%s",ar_rich_font_name(&f->rich,old.mask&AR_R_FONT?old.font:0));
+            if(ask("Font family","System font name (used for PDF)",path,sizeof path))view->status=ar_word_font(&doc,path)?"Font applied":"Select text or enter a valid font name";break;
+        case cSize:std::snprintf(path,sizeof path,"%u",old.mask&AR_R_SIZE?old.size:12);
+            if(ask("Point size","4 to 144 points",path,sizeof path)){char *end=nullptr;long v=std::strtol(path,&end,10);if(*end||v<4||v>144)view->status="Invalid point size";else{p.mask=AR_R_SIZE;p.size=static_cast<uint32_t>(v);apply(p);}}break;
+        case cLeft:case cCenter:case cRight:case cJustify:p.mask=AR_R_ALIGN;p.align=c-cLeft;apply(p,0,true);break;
+        case cClear:apply(p,AR_R_ALL);break;
+        case cPortrait:case cLandscape:layout.word_landscape=c==cLandscape;if(ar_word_layout(&doc,layout))view->status="Page layout changed";break;
+        case cMargins:std::snprintf(path,sizeof path,"%u",layout.word_margin);
+            if(ask("Page margin","15 to 75 logical units",path,sizeof path)){char *end=nullptr;long v=std::strtol(path,&end,10);if(*end||v<15||v>75)view->status="Invalid margin";else{layout.word_margin=static_cast<uint32_t>(v);if(ar_word_layout(&doc,layout))view->status="Margin changed";}}break;
+        case cPDF:std::strcpy(path,"document.pdf");
+            if(ask("Export PDF","New PDF path",path,sizeof path)){
+                if(ar_word_pdf(&doc,path))view->status="PDF exported";else messageBox("PDF export failed. Choose a new path and install Pango/Cairo for rich text.",mfError|mfOKButton);
+            }break;
+        case cHelp:messageBox("F2 Save, F3 Open, F9 Export PDF. Shift+arrows or Ctrl+A select.\nCtrl+B/U and Alt+I format text. Font size and family are saved in the shared ARP document and used by PDF.\nTerminal display uses fixed-width cells.",mfInformation|mfOKButton);break;
+        }
+        view->drawView();
+    }
+public:
+    OfficeApp(ArWordSession &d):TProgInit(&initStatusLine,&initMenuBar,&initDeskTop),doc(d){view=new WordView(deskTop->getExtent(),doc);deskTop->insert(view);view->select();}
+    static TMenuBar *initMenuBar(TRect r){
+        r.b.y=r.a.y+1;
+        return new TMenuBar(r,*new TSubMenu("~F~ile",kbAltF)+
+            *new TMenuItem("New Word Document",cNew,kbCtrlN)+*new TMenuItem("Open...",cOpen,kbF3)+*new TMenuItem("Save",cSave,kbF2)+*new TMenuItem("Save As...",cSaveAs,kbShiftF2)+
+            *new TMenuItem("Export PDF...",cPDF,kbF9)+newLine()+*new TMenuItem("Exit",cQuit,kbAltX)+
+            *new TSubMenu("~E~dit",kbAltE)+*new TMenuItem("Undo",cUndo,kbCtrlZ)+*new TMenuItem("Redo",cRedo,kbCtrlY)+*new TMenuItem("Select All",cAll,kbCtrlA)+
+            *new TSubMenu("F~o~rmat",kbAltO)+*new TMenuItem("Bold",cBold,kbCtrlB)+*new TMenuItem("Italic",cItalic,kbAltI)+*new TMenuItem("Underline",cUnder,kbCtrlU)+
+            *new TMenuItem("Font Family...",cFont,kbNoKey)+*new TMenuItem("Point Size...",cSize,kbNoKey)+newLine()+
+            *new TMenuItem("Align Left",cLeft,kbNoKey)+*new TMenuItem("Center",cCenter,kbNoKey)+*new TMenuItem("Align Right",cRight,kbNoKey)+*new TMenuItem("Justify",cJustify,kbNoKey)+*new TMenuItem("Clear Formatting",cClear,kbNoKey)+
+            *new TSubMenu("~P~age",kbAltP)+*new TMenuItem("Portrait",cPortrait,kbNoKey)+*new TMenuItem("Landscape",cLandscape,kbNoKey)+*new TMenuItem("Margins...",cMargins,kbNoKey)+
+            *new TSubMenu("~H~elp",kbAltH)+*new TMenuItem("Keys...",cHelp,kbF1));
+    }
+    static TStatusLine *initStatusLine(TRect r){r.a.y=r.b.y-1;return new TStatusLine(r,*new TStatusDef(0,0xFFFF)+*new TStatusItem("~F2~ Save",kbF2,cSave)+*new TStatusItem("~F3~ Open",kbF3,cOpen)+*new TStatusItem("~F9~ PDF",kbF9,cPDF)+*new TStatusItem("~Alt-X~ Exit",kbAltX,cQuit)+*new TStatusItem(nullptr,kbF10,cmMenu));}
+    void handleEvent(TEvent &e) override{
+        if(e.what==evCommand&&(e.message.command==cQuit||e.message.command==cmQuit)){
+            if(switchOk()){e.message.command=cmQuit;TApplication::handleEvent(e);}else clearEvent(e);return;
+        }
+        TApplication::handleEvent(e);
+        if(e.what==evCommand&&e.message.command>=cNew&&e.message.command<cQuit){command(e.message.command);clearEvent(e);}
+    }
+};
+}
+int main(int argc,char **argv){
+    if(argc>2||(argc==2&&!std::strcmp(argv[1],"--help"))){std::printf("Usage: %s [word-document.arp]\n",argv[0]);return argc>2?2:0;}
+    if(!isatty(STDIN_FILENO)||!isatty(STDOUT_FILENO)){std::fprintf(stderr,"A terminal is required.\n");return 2;}
+    ArWordSession d;if(!ar_word_init(&d))return 1;
+    if(argc==2&&!ar_word_open(&d,argv[1],0)){std::fprintf(stderr,"Cannot open as a word document: %s\n",argv[1]);ar_word_free(&d);return 1;}
+    {OfficeApp app(d);app.run();}
+    ar_word_free(&d);return 0;
+}

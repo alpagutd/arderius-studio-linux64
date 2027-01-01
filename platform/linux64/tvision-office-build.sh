@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Optional native Office terminal frontend; no X11/Cairo link dependency.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../.." && pwd)
+S="$ROOT/studio-preview/media-workspace-next"
+B=${ARDERIUS_LINUX_BUILD:-"$ROOT/build/linux64"}
+CC=${CC:-gcc}
+CXX=${CXX:-g++}
+mkdir -p "$B/tvision-office-obj"
+B=$(cd "$B" && pwd)
+flags=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation -DAR_HOST_TEST -DARD_LINUX_TYPOGRAPHY -DARD_LINUX_MATH -I"$HERE" -I"$S/core" -I"$S/app")
+sources=("$HERE/tvision/word.c" "$S"/core/{fileio,story,sheet,chart,geometry,raster,flow,render,pdf,history}.c "$S"/app/{document,page,pagefile,render_page,export,changes}.c "$HERE"/{typography,sheet_lapack}.c)
+objs=()
+for f in "${sources[@]}";do
+    obj="$B/tvision-office-obj/$(basename "$f" .c).o"
+    "$CC" "${flags[@]}" -c "$f" -o "$obj"
+    objs+=("$obj")
+done
+if [[ "${1:-}" == --test || "${1:-}" == --test-core ]];then
+    "$CC" "${flags[@]}" "$HERE/tvision/test_word.c" "${objs[@]}" -ldl -lm -o "$B/test-tvision-word"
+    "$B/test-tvision-word"
+    [[ "${1:-}" != --test-core ]] || exit 0
+fi
+source "$HERE/tvision-sdk.sh"
+"$CXX" -std=c++14 -O2 -Wall -Wextra -Wno-deprecated -Wno-unknown-pragmas -ffunction-sections -fdata-sections -I"$TV/include" -I"$HERE" -I"$S/core" "$HERE/tvision/office.cpp" "${objs[@]}" "$B/tvision-sdk/build/libtvision.a" "${curses_libs[@]}" -ldl -lm -Wl,--gc-sections -o "$B/arderius-office-tui"
+echo "Tvision Office: $B/arderius-office-tui"
+if [[ "${1:-}" == --test ]];then
+    python3 "$HERE/tvision/test_word_terminal.py" "$B/arderius-office-tui"
+fi

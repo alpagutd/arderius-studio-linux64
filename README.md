@@ -146,3 +146,8 @@ See [Studio Lua guide](platform/linux64/LUA.md) for APIs, examples and limits.
 `bash platform/linux64/tvision-build.sh --test` builds the initial terminal
 debugger workbench as `build/linux64/arderius-ide-tui`. The existing X11
 suite remains the default. See [terminal build and controls](platform/linux64/TVISION.md).
+
+
+The first terminal Office workspace uses the same ARP word documents and PDF
+engine as X11: `bash platform/linux64/tvision-office-build.sh --test` builds
+`build/linux64/arderius-office-tui`. Pango/Cairo runtime packages enable rich PDF.

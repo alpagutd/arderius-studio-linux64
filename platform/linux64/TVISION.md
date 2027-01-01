@@ -55,7 +55,7 @@ Use `--test-core` for editor/host integration tests without Tvision SDK.
 ## Boundaries
 This is a terminal debugger and source-project workbench, not full X11 feature
 parity. Visual RAD editing, syntax palette, clipboard, advanced editor assistance,
-Office, DAW and Video terminal workspaces remain separate future phases. The terminal displays UTF-8 with Tvision and
+Spreadsheet, DTP, DAW and Video terminal workspaces remain separate future phases. The terminal displays UTF-8 with Tvision and
 keeps cursor movement/deletion on code-point boundaries; full grapheme-aware
 editing, tab alignment and clipboard support are not yet implemented.
 The existing language-specific debugger limits still apply.
@@ -66,3 +66,23 @@ Tests: the core test runs real Lua and C programs; the terminal test drives the
 actual Tvision executable through a PTY with X11/Wayland removed. These are
 additional tests, not replacements for the existing X11 acceptance workflow.
 No bundled Turbo Vision library or release binary is published by this commit.
+
+
+## Phase 3: Word Processor
+```sh
+bash platform/linux64/tvision-office-build.sh --test
+build/linux64/arderius-office-tui document.arp
+```
+This separate executable uses the existing Office PageDoc, ARP files, history
+deltas, rich-text runs and PDF renderer. The Document menu and native Tvision
+dialogs support new/open/save/save as with unsaved guards and backups.
+Select with Shift+arrow or Ctrl+A, then apply bold/italic/underline, font family,
+point size, alignment or clear formatting. Page orientation and margins are
+stored in the original Office layout. F9 exports through the existing PDF engine.
+Pango/Cairo are optional dynamically loaded runtime libraries; rich PDF requires
+them, but the terminal editor itself has no graphical link dependency.
+The terminal uses fixed-width screen cells, so stored typeface/size and precise
+print layout are displayed in PDF, not simulated in the terminal. This first
+workspace does not yet support clipboard, on-screen proportional glyph layout,
+spelling dialog, DOCX/ODT import, or the spreadsheet and DTP workspaces.
+Other ARP modes are refused without changing the open word document.

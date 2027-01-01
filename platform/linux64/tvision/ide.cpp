@@ -21,6 +21,7 @@
 #define Uses_MsgBox
 #include <tvision/tv.h>
 #include "session.h"
+#include "ui.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -30,6 +31,7 @@
 #include <sys/stat.h>
 
 namespace {
+using namespace ard_tv;
 enum : ushort {
     cNewPas=1000,cNewC,cNewLua,cOpen,cSave,cSaveAs,cUndo,cRedo,cSelect,
     cBuild,cRun,cStop,cDebug,cBreak,cCondition,cStep,cNext,cFinish,cInterrupt,
@@ -41,33 +43,6 @@ enum : ushort {
 const char *const langs[]={"Pascal","C","Lua"};
 const char *const panes[]={"Locals","Watch","Stack","Breakpoints","Trace","Memory","Registers","Threads","Output","Project Explorer"};
 const TColorAttr normal=0x17,selected=0x70,heading=0x1F,marked=0x3F,active=0x4F;
-static std::string clean(const char *p,size_t n)
-{
-    std::string s(p,n);
-    for(char &c:s)if(static_cast<unsigned char>(c)<32 || c==127)c=' ';
-    return s;
-}
-static std::string safe(const char *p){return p?clean(p,strlen(p)):std::string();}
-static TStringView tv(const std::string &s){return TStringView(s.data(),s.size());}
-static int ask(const char *title,const char *label,char *buf,size_t cap)
-{
-    // Unlike inputBox's uchar limit, TInputLine accepts long POSIX paths.
-    TRect r=TProgram::deskTop->getExtent();
-    int w=std::min(76,r.b.x-r.a.x),h=7;
-    if(w<24||r.b.y-r.a.y<h)return 0;
-    TDialog *d=new TDialog(TRect(0,0,w,h),title);
-    d->options|=ofCentered;
-    d->insert(new TStaticText(TRect(2,1,w-2,2),label));
-    TInputLine *in=new TInputLine(TRect(2,2,w-2,3),static_cast<int>(cap-1));
-    d->insert(in);in->setData(buf);
-    d->insert(new TButton(TRect(w-22,4,w-12,6),"~O~K",cmOK,bfDefault));
-    d->insert(new TButton(TRect(w-11,4,w-1,6),"Cancel",cmCancel,bfNormal));
-    in->select();
-    ushort result=TProgram::deskTop->execView(d);
-    if(result==cmOK)in->getData(buf);
-    TObject::destroy(d);
-    return result==cmOK;
-}
 class Workspace : public TView {
 public:
     ArTuiSession &s;

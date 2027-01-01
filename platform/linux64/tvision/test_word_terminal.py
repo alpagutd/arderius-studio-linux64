@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Real keyboard edits and printable rich document, without DISPLAY."""
+from pathlib import Path
+from terminal_test import Terminal
+import subprocess
+import shutil
+import sys
+import tempfile
+
+binary = Path(sys.argv[1]).resolve()
+fixture = binary.with_name("test-tvision-word")
+with tempfile.TemporaryDirectory(prefix="ard-word-pty-") as tmp:
+    doc = Path(tmp) / "word.arp"
+    subprocess.run([str(fixture), "--fixture", str(doc)], check=True)
+    with Terminal(binary, doc, tmp) as t:
+        t.wait_for(b"Word Processor")
+        t.send(b"Hello ")
+        t.pump(.2)
+        t.send(b"\x01")  # Ctrl+A: Select All
+        t.pump(.2)
+        t.wait_for(b"Format applied", t.send(b"\x02"))  # Ctrl+B
+        t.wait_for(b"Document saved", t.send(b"\x1bOQ")) # F2
+        subprocess.run([str(fixture), "--check", str(doc)], check=True)
+        t.wait_for(b"Export PDF", t.send(b"\x1b[20~")) # F9
+        t.wait_for(b"PDF exported", t.send(b"\r"))
+        pdf = Path(tmp)/"document.pdf"
+        assert pdf.read_bytes().startswith(b"%PDF-")
+        pdftotext = shutil.which("pdftotext")
+        if pdftotext:
+            assert "Hello" in subprocess.check_output([pdftotext, str(pdf), "-"], text=True)
+        t.exit()
+print("PASS: real Tvision Word Processor, native keyboard edit, rich formatting, ARP save and printable PDF")
