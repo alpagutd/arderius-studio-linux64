@@ -143,12 +143,15 @@ with tempfile.TemporaryDirectory(prefix="ard-llm-") as tmp:
         until = time.monotonic() + 5
         while time.monotonic() < until:
             s = call("debug.status", {"job_id": j})["debug"]
-            if s["state"] == "paused" and s["line"] == 2:
+            # The stop event and subsequent locals reply are independent
+            # asynchronous debugger records. Wait for observed data, not
+            # just the first paused snapshot.
+            if (s["state"] == "paused" and s["line"] == 2
+                    and any(r["name"] == "value" and r["value"] == "42" for r in s["locals"])):
                 break
             time.sleep(.05)
         else:
             raise AssertionError(s)
-        assert any(r["name"] == "value" and r["value"] == "42" for r in s["locals"])
         report = call("debug.command", {"job_id": j, "action": "report"})
         assert "value: 42" in evidence(j, artifact="report", report_name=report["file"])["text"]
         call("evidence.read", {"job_id": j, "artifact": "report", "report_name": "../output.log"}, ok=False)
