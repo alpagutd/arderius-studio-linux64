@@ -1,6 +1,7 @@
 #include <kolibrios/syscall.h>
 #include "../core/kit.h"
 #include "../../core/filebrowse.h"
+#include "../../core/toolbar.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -24,7 +25,7 @@ static int wave[320],haswave;
 static void msg(const char *s){snprintf(status,sizeof status,"%s",s);}
 static void rect(int x,int y,int w,int h,unsigned c){if(x>=0&&y>=0&&w>0&&h>0)_ksys4(SF_DRAW_RECT,((unsigned long)x<<16)|(unsigned)(w-1),((unsigned long)y<<16)|(unsigned)(h-1),c,0);}
 static void text(int x,int y,unsigned c,const char *s,size_t cap){size_t n=strlen(s);if(n>cap)n=cap;if(n)_ksys5(SF_DRAW_TEXT,((unsigned long)x<<16)|(unsigned)y,0x10000000UL|c,(unsigned long)s,0,n);}
-static void btn(int x,int y,int w,const char *s,int on){rect(x,y,w,25,on?ACCENT:WHITE);text(x+5,y+5,on?WHITE:INK,s,(w-5)/8);}
+static void btn(int x,int y,int w,const char *s,int on){ar_tool_button(rect,text,x,y,w,25,s,ar_tool_name(s),on);}
 static void pos(char *s,size_t n,uint64_t t){snprintf(s,n,"%lu:%02lu.%03lu",(unsigned long)(t/AR_RATE/60),(unsigned long)(t/AR_RATE%60),(unsigned long)(t%AR_RATE*1000/AR_RATE));}
 static uint64_t at(int x){uint64_t d=info.ticks;unsigned p=(unsigned)(x-X);uint64_t v=d/W*p+(d%W*p)/W;return info.kind==AR_VIDEO?v/AR_VSTEP*AR_VSTEP:v;}
 static int px(uint64_t v){return !info.ticks?X:X+(int)(v*W/info.ticks);}

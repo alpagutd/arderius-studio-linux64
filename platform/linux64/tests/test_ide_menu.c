@@ -234,6 +234,9 @@ static void test_team_git(void){
 int main(int argc,char **argv){
  (void)argc;assert(ard_ide_host_init(argv[0]));config_defaults(&ide_config);assert(select_language(1));
  assert(editor_init(&editor,"#include <stdio.h>\nint main(void){puts(\"IDE_C_OK\");return 0;}\n"));source_clean=rad_copy(editor.data);
+ click(480,65);assert(ide_display.open==1);click(480,81+22+8);assert(!ide_display.open&&ide_display.family==1&&!strcmp(getenv("ARDERIUS_UI_FONT"),"Sans"));
+ click(555,65);assert(ide_display.open==2);click(555,81+3*22+8);assert(!ide_display.open&&ide_display.point==3&&!strcmp(getenv("ARDERIUS_UI_POINT"),"11"));
+ unsetenv("ARDERIUS_UI_FONT");unsetenv("ARDERIUS_UI_POINT");
  /* Edit popup uses real lexer, supports typed prefix and one undo record. */
  assert(editor_init(&editor,"int calculate_total(void){return 5;}\n// calculate_comment\nint main(void){return calcul;}\n"));
  editor.cursor=(size_t)(strstr(editor.data,"calcul;")-editor.data)+6;

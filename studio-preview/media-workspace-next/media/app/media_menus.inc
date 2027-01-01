@@ -146,7 +146,7 @@ static void media_menu_draw(void){
         if(active)rect(r.x,r.y-YOFF,r.w,r.h,ACCENT);
         txt(r.x+10,r.y+4-YOFF,active?WHITE:INK,media_groups[i].label);
     }
-    if(media_menu.open<0||modal)return;
+    if(media_menu.open<0||modal){if(!modal){if(media_display.open)ar_display_popup(rect,text,&media_display,668,8,23);else ar_tool_tip(rect,text,800);}return;}
     ArRect p=ar_menu_panel(&media_menu,800);
     rect(p.x+3,p.y+3-YOFF,p.w,p.h,EDGE);
     rect(p.x,p.y-YOFF,p.w,p.h,INK);

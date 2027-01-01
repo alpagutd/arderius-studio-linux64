@@ -219,7 +219,7 @@ static void ui_overlay(void){
 #ifdef ARD_LINUX_DATABASE
  if(office_db_dialog){office_db_dialog_draw();return;}
 #endif
- if(picker_mode)picker_draw();else if(tool_dialog)pro_draw();else if(!modal){menu_draw();if(pending)confirm_draw();}}
+ if(picker_mode)picker_draw();else if(tool_dialog)pro_draw();else if(!modal){menu_draw();if(pending)confirm_draw();else if(menu.open<0)ar_tool_tip(rect,cliptext,win_w);}}
 static int ui_dispatch_mouse(void){
  if(TOO_SMALL)return 0;ui_pos=_ksys1(SF_MOUSE_GET,SSF_WINDOW_POSITION);ui_event=_ksys1(SF_MOUSE_GET,SSF_BUTTON_EXT);
  int left=!!(_ksys1(SF_MOUSE_GET,2)&1)||!!(ui_event&1);if(left&&!mouse_was_left)ui_event|=1UL<<8;if(!left&&mouse_was_left)ui_event|=1UL<<16;if(left)ui_event|=1;mouse_was_left=left;
@@ -231,7 +231,9 @@ static int ui_dispatch_mouse(void){
  if(tool_dialog)return pro_mouse(x,y,press);
  if(pending)return confirm_mouse(x,y,press);
  if(!modal&&!dragging&&!placing){int was=menu.open>=0,changed=ar_menu_mouse(&menu,win_w,x,y,press,enabled,&cmd);if(cmd)run_menu(cmd);if(changed||was||menu.open>=0)return changed;}
- return !has_doc?home_mouse():(model.mode==AR_MODE_WORD||story_edit_id)?word_mouse():page_mode?page_mouse():mouse();
+ int handled=!has_doc?home_mouse():(model.mode==AR_MODE_WORD||story_edit_id)?word_mouse():page_mode?page_mouse():mouse();
+ if(!left&&!press&&has_doc&&((y>=52&&y<110)||ar_tool_hover.tip))return 1;
+ return handled;
 }
 
 static void draw_home(void){if(!start_draw())return;rect(8,28,win_w-20,22,HEADER);label(30,76,INK,"Arderius Office");label(30,103,MUTED,"Choose a workspace");

@@ -43,4 +43,16 @@ static int font_mouse(int x,int y,int press){if(!press)return 0;ArRect r=font_bo
  if(y>=257&&y<280){if(x>=0&&x<95)font_scroll(-1,8);else if(x>=100&&x<195)font_scroll(1,8);return 1;}
  if(y>=335&&y<358){if(x>=0&&x<301){int which=x<146?10:11;if(!ar_font_library_available()){message("Font import requires Fontconfig and Pango FT2.");return 1;}font_picker_close();picker_open(which);}else if(x>=307&&x<407)font_refresh_ui();else if(x>=413&&x<500)font_apply_choice();else if(x>=505&&x<596)font_picker_close();}return 1;
 }
+/* Numeric point size picker: presets plus exact 4–144 pt input. */
+static char size_input[4];
+static const unsigned size_presets[]={8,9,10,11,12,14,16,18,20,22,24,28,32,36,48,72};
+static void word_size_open(void){snprintf(size_input,sizeof size_input,"%u",word_current_size());tool_dialog=4;menu.open=menu.hover=-1;}
+static ArRect size_box(void){return (ArRect){(win_w-380)/2,(win_h-282)/2,380,282};}
+static void size_draw(void){ArRect r=size_box();int x=r.x+12,y=r.y;rect(r.x-2,y-2,r.w+4,r.h+4,INK);rect(r.x,y,r.w,r.h,PAPER);rect(r.x,y,r.w,30,HEADER);label(x,y+8,INK,"Font point size");
+ label(x,y+42,INK,"Size (4-144 pt)");rect(x+152,y+35,90,26,SELECT);label(x+160,y+42,INK,size_input);
+ for(size_t i=0;i<sizeof size_presets/sizeof *size_presets;i++){char b[8];snprintf(b,sizeof b,"%u",size_presets[i]);side_button(x+(int)(i%4)*89,y+74+(int)(i/4)*30,83,b,atoi(size_input)==(int)size_presets[i]);}
+ side_button(x,y+202,120,"Apply",1);side_button(x+128,y+202,120,"Cancel",0);label(x,y+242,MUTED,"F2 clears | Enter applies | Esc closes");}
+static void size_apply(void){unsigned size=(unsigned)atoi(size_input);if(model.mode==AR_MODE_SHEET&&(size<6||size>24)){message("Spreadsheet view supports 6 to 24 pt.");return;}if(size<4||size>144){message("Enter a point size from 4 to 144.");return;}word_apply_size(size);tool_dialog=0;}
+static void size_key(unsigned long k){if(k&255)return;unsigned sc=(k>>16)&255,ch=(k>>8)&255;size_t n=strlen(size_input);if(sc==1)tool_dialog=0;else if(sc==28||ch==13)size_apply();else if(sc==60)size_input[0]=0;else if((sc==14||ch==8)&&n)size_input[n-1]=0;else if(ch>='0'&&ch<='9'&&n<3){size_input[n]=(char)ch;size_input[n+1]=0;}}
+static int size_mouse(int x,int y,int press){if(!press)return 0;ArRect r=size_box();x-=r.x+12;y-=r.y;if(x>=0&&x<356&&y>=74&&y<194){int col=x/89,row=(y-74)/30;if(col<4&&row<4&&x%89<83&&(y-74)%30<23){snprintf(size_input,sizeof size_input,"%u",size_presets[row*4+col]);size_apply();}}else if(y>=202&&y<225){if(x>=0&&x<120)size_apply();else if(x>=128&&x<248)tool_dialog=0;}return 1;}
 #endif

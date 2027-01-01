@@ -44,6 +44,7 @@ typedef void (*ArTypeRange)(void *,int,int);
 void ar_type_selection(const ArTypeLayout *,size_t,size_t,size_t,ArTypeRange,void *);
 void ar_type_paint(void *cairo,const ArTypeLayout *,size_t,int x,int y,double zoom);
 void ar_type_paint_buffer(uint32_t *,int w,int h,const ArTypeLayout *,size_t,int,int);
+int ar_type_cell_font(void *,const char *,int,int,int,int,ArTextStyle,const char *,unsigned);
 int ar_type_cell(void *cairo,const char *,int,int,int,int,ArTextStyle);
 int ar_type_cell_n(void *,const char *,size_t,int,int,int,int,ArTextStyle);
 int ar_type_cell_buffer(uint32_t *,int,int,const char *,size_t,int,int,int,int,ArTextStyle);

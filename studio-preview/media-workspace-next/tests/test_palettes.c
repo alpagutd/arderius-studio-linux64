@@ -14,8 +14,8 @@ static Ev events[]={
  /* Word: direct typing, clipboard, formatting, page layout. */
  CLICK(100,35),CLICK(100,62),
  KEY(0,'H'),KEY(0,'i'),CLICK(250,94),CLICK(90,94),KEY(79,0),CLICK(166,94),
- CLICK(380,60),CLICK(610,60),CLICK(700,174),CLICK(700,232),
- CLICK(170,60),SAVE,CLICK(675,60),SAVE,
+ CLICK(590,60),CLICK(340,94),CLICK(700,174),CLICK(700,232),
+ CLICK(170,60),SAVE,CLICK(734,60),SAVE,
  /* Worksheet: live formula and saved grid layout. */
  CLICK(270,35),CLICK(270,84),
  KEY(0,'2'),KEY(28,13),KEY(0,'3'),KEY(28,13),CLICK(425,60),

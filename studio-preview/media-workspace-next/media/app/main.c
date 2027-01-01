@@ -15,6 +15,7 @@
 #include "../../core/filebrowse.h"
 #include "../../core/fileio.h"
 #include "../../core/timeview.h"
+#include "../../core/toolbar.h"
 #ifndef AR_UNIFIED
 #define AR_UNIFIED 0
 #endif
@@ -61,7 +62,11 @@ static void msg(const char *s){snprintf(status,sizeof status,"%s",s);}
 static void rect(int x,int y,int w,int h,unsigned c){if(x<0||y+YOFF<0||w<=0||h<=0)return;_ksys4(SF_DRAW_RECT,((unsigned long)x<<16)|(unsigned)(w-1),((unsigned long)(y+YOFF)<<16)|(unsigned)(h-1),c,0);}
 static void text(int x,int y,unsigned c,const char *s,size_t limit){size_t n=strlen(s);if(n>limit)n=limit;if(n)_ksys5(SF_DRAW_TEXT,((unsigned long)x<<16)|(unsigned)(y+YOFF),0x10000000UL|c,(unsigned long)s,0,n);}
 static void txt(int x,int y,unsigned c,const char *s){text(x,y,c,s,90);}
-static void button(int x,int y,int w,const char *s,int active){rect(x,y,w,23,active?ACCENT:WHITE);rect(x,y+22,w,1,EDGE);text(x+4,y+4,active?WHITE:INK,s,(size_t)(w-4)/8);}
+static void button(int x,int y,int w,const char *s,int active){ar_tool_button(rect,text,x,y,w,23,s,ar_tool_name(s),active);}
+#if defined(AR_MEDIA_MENUS) && AR_UNIFIED
+static ArToolDisplay media_display={0,2,0};
+static void media_display_apply(void){char pt[8];snprintf(pt,sizeof pt,"%u",ar_display_points[media_display.point]);setenv("ARDERIUS_UI_FONT",ar_display_families[media_display.family],1);setenv("ARDERIUS_UI_POINT",pt,1);}
+#endif
 static int session_synth_stale=1;
 #include "midi_workspace.inc"
 static void picrun(void *unused,int x,int y,int w,const unsigned char *p){(void)unused;_ksys3(SF_PUT_IMAGE,(unsigned long)p,((unsigned long)w<<16)|1,((unsigned long)x<<16)|(unsigned)(y+YOFF));}
@@ -101,10 +106,11 @@ static void soundfonts_draw(void);
 #endif
 #endif
 static void draw(void){
+ unsigned long mp=_ksys1(SF_MOUSE_GET,SSF_WINDOW_POSITION);ar_tool_begin((int16_t)(mp>>16),(int16_t)mp-YOFF,60,!modal&&!(_ksys1(SF_MOUSE_GET,2)&1));
  _ksys1(SF_REDRAW,SSF_BEGIN_DRAW);_ksys5(SF_CREATE_WINDOW,(30UL<<16)|799,(30UL<<16)|(559+YOFF),0x13000000UL|BG,(unsigned long)name,0);
  if(AR_UNIFIED){rect(12,5,775,29,PANEL);button(12,8,126,"Audio/DAW",unified_mode==0);button(143,8,126,"Video Maker",unified_mode==1);button(274,8,126,"MIDI / Piano",unified_mode==2);button(405,8,126,"Media Kit",unified_mode==3);
 #if defined(AR_MEDIA_MENUS) && AR_UNIFIED
- button(536,8,126,"Mixer",unified_mode==4);text(675,13,INK,"Shared .arm",14);
+ button(536,8,126,"Mixer",unified_mode==4);ar_display_fields(rect,text,&media_display,668,8,23);
 #else
  text(548,13,INK,"Shared .arm project",28);
 #endif
@@ -186,7 +192,11 @@ static void exit_action(void){playing=midi_playing=0;if((dirty||midi_dirty)&&con
 #if defined(AR_MEDIA_MENUS) && AR_UNIFIED
 #include "media_menus.inc"
 #endif
-static int key(unsigned long k){if(k&255)return 0;unsigned ch=(k>>8)&255,scan=(k>>16)&255;
+static int key(unsigned long k){
+#if defined(AR_MEDIA_MENUS) && AR_UNIFIED
+ if(media_display.open){media_display.open=0;return 1;}
+#endif
+if(k&255)return 0;unsigned ch=(k>>8)&255,scan=(k>>16)&255;
  if(modal){size_t n=strlen(input);if(ch!=13&&scan!=28)approved[0]=0;if(scan==1){modal=0;msg("Cancelled.");}else if(scan==60){input[0]=0;}else if(ch==13||scan==28)modal_apply();else if(ch==8||scan==14){if(n)input[n-1]=0;}else if(ch==32&&n+1<sizeof input){input[n]=' ';input[n+1]=0;}else if(ch>32&&ch<=126&&n+1<sizeof input){input[n]=(char)ch;input[n+1]=0;}return 1;}
 #if defined(AR_MEDIA_MENUS) && AR_UNIFIED
  media_menu_init();int command=0;
@@ -210,7 +220,9 @@ static int mouse(void){unsigned long pos=_ksys1(SF_MOUSE_GET,SSF_WINDOW_POSITION
  int menu_changed=ar_menu_mouse(&media_menu,800,x,y+YOFF,press,media_menu_enabled,&command);
  if(command)media_menu_action(command);
  if(menu_changed||was_open)return menu_changed;
+ int choice=ar_display_click(&media_display,668,8,23,x,y,press);if(choice){if(choice==2){media_display_apply();msg("Media display typography updated.");}return 1;}
 #endif
+ if(!press&&!left&&((y>=8&&y<60)||ar_tool_hover.tip))return 1;
  if(AR_UNIFIED&&press&&y>=8&&y<31){if(x>=12&&x<138)session_cursor(0);else if(x>=143&&x<269)session_cursor(1);else if(x>=274&&x<400)session_cursor(2);else if(x>=405&&x<531)session_cursor(3);
 #if defined(AR_MEDIA_MENUS) && AR_UNIFIED
  else if(x>=536&&x<662)session_cursor(4);

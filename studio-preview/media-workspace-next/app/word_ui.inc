@@ -12,6 +12,7 @@ static size_t word_cursor,word_anchor,word_top;
 static int word_selecting,word_drag;
 #ifdef ARD_LINUX_TYPOGRAPHY
 static char *word_pending_font;
+static unsigned word_pending_size;
 static void word_font_clear(void){free(word_pending_font);word_pending_font=NULL;}
 #endif
 static int word_x,word_y,word_width,word_height,word_cw,word_lh,word_paper_x,word_paper_w;
@@ -22,7 +23,7 @@ static unsigned word_rows;
 static Frame *word_target(void){if(story_edit_id){Frame *f=page_find(&model,story_edit_id);return f&&f->kind==F_TEXT?page_find(&model,f->text_root):NULL;}return page_word(&model);}
 static void word_reset(void){word_cursor=word_anchor=word_top=0;word_selecting=word_drag=0;ar_story_free(&word_legacy_lines);
 #ifdef ARD_LINUX_TYPOGRAPHY
- ar_type_free(&word_type);word_shaped=0;word_font_clear();
+ ar_type_free(&word_type);word_shaped=0;word_font_clear();word_pending_size=0;
 #endif
 }
 #ifdef ARD_LINUX_TYPOGRAPHY
@@ -61,17 +62,17 @@ static void word_selection_range(void *v,int x,int width){WordSelection *r=v;int
 static int word_origin(const Frame *f,ArStoryLine l){int used=(int)(l.end-l.start)*word_cw;return word_x+(f->style.align==AR_TEXT_CENTER?(word_width-used)/2:f->style.align==AR_TEXT_RIGHT?word_width-used:0);}
 static void word_move(size_t pos,int extend){
 #ifdef ARD_LINUX_TYPOGRAPHY
- if(pos!=word_cursor||extend)word_font_clear();
+ if(pos!=word_cursor||extend){word_font_clear();word_pending_size=0;}
 #endif
 if(extend){if(!word_selecting)word_anchor=word_cursor;word_selecting=1;}else word_selecting=0;word_cursor=pos;}
 static int word_replace(size_t a,size_t b,const char *s,size_t n){Frame *f=word_target();if(!f||b<a)return 0;int ok;
 #ifdef ARD_LINUX_TYPOGRAPHY
- if(n&&word_pending_font){ArRich r={0};ArFormat q={.mask=AR_R_FONT};ok=ar_rich_clone(&r,&f->rich)&&ar_rich_splice(&r,a,b-a,n)&&ar_rich_font_intern(&r,word_pending_font,&q.font)&&ar_rich_apply(&r,a,a+n,q,0)&&change_text_with_rich(&model,&history,f->id,a,b-a,s,n,&r);ar_rich_free(&r);if(ok)word_font_clear();}else
+ if(n&&(word_pending_font||word_pending_size)){ArRich r={0};ArFormat q={0};int good=ar_rich_clone(&r,&f->rich)&&ar_rich_splice(&r,a,b-a,n);if(word_pending_font){q.mask|=AR_R_FONT;good=good&&ar_rich_font_intern(&r,word_pending_font,&q.font);}if(word_pending_size){q.mask|=AR_R_SIZE;q.size=word_pending_size;}ok=good&&ar_rich_apply(&r,a,a+n,q,0)&&change_text_with_rich(&model,&history,f->id,a,b-a,s,n,&r);ar_rich_free(&r);if(ok){word_font_clear();word_pending_size=0;}}else
 #endif
  ok=change_text_range(&model,&history,f->id,a,b-a,s,n);if(!ok){message("Text update failed.");return 0;}word_cursor=a+n;word_selecting=0;dirty=1;return 1;}
 static void word_undo(int redo){
 #ifdef ARD_LINUX_TYPOGRAPHY
- word_font_clear();
+ word_font_clear();word_pending_size=0;
 #endif
  history_action(redo);word_selecting=0;}
 static void word_legacy_style(int op){Frame *f=word_target();if(!f)return;ArTextStyle before=f->style;if(op==1)f->style.bold^=1;else if(op==2&&f->style.scale>1)f->style.scale--;else if(op==3&&f->style.scale<AR_STYLE_MAX_SCALE)f->style.scale++;else if(op==4)f->style.align=(f->style.align+1)%3;else if(op>=10&&op<=12)f->style.align=(unsigned)(op-10);else if(op==5){unsigned colors[]={INK,0x285F99,0x267D61,WARN};unsigned i=0;while(i<4&&colors[i]!=f->style.color)i++;f->style.color=colors[(i+1)%4];}record_style(&history,f,before);if(memcmp(&before,&f->style,sizeof before))dirty=1;}
@@ -85,11 +86,22 @@ static ArFormat word_effective(Frame *f,size_t pos){
 }
 #endif
 #ifdef ARD_LINUX_TYPOGRAPHY
-static const char *word_current_font(void){Frame *f=word_target();if(word_pending_font)return word_pending_font;if(f){ArFormat q=word_effective(f,word_lo());if(q.mask&AR_R_FONT){const char *name=ar_rich_font_name(&f->rich,q.font);if(name)return name;}}const char *name=getenv("ARDERIUS_TEXT_FONT");return name&&*name?name:"Sans";}
+static const char *word_current_font(void){if(model.mode==AR_MODE_SHEET&&!story_edit_id)return sheet_font;Frame *f=word_target();if(word_pending_font)return word_pending_font;if(f){ArFormat q=word_effective(f,word_lo());if(q.mask&AR_R_FONT){const char *name=ar_rich_font_name(&f->rich,q.font);if(name)return name;}}const char *name=getenv("ARDERIUS_TEXT_FONT");return name&&*name?name:"Sans";}
 static void word_apply_font(const char *name){
+ if(model.mode==AR_MODE_SHEET&&!story_edit_id){if(ar_font_name_valid(name)){snprintf(sheet_font,sizeof sheet_font,"%s",name);message("Spreadsheet display font changed (view only).");}return;}
  Frame *f=word_target();if(!f||!ar_font_name_valid(name))return;size_t a=word_lo(),b=word_hi(),len=strlen(f->text);if(a>len)a=len;if(b>len)b=len;if(a==b)ar_paragraph_range(f->text,&a,&b);
  if(a==b){char *copy=malloc(strlen(name)+1);if(!copy){message("Not enough memory.");return;}strcpy(copy,name);word_font_clear();word_pending_font=copy;message("Font selected for next text.");return;}
  if(change_font(&model,&history,f->id,a,b,name)){word_font_clear();dirty=1;message("Font applied. Undo available.");}else message("Font update failed; document unchanged.");
+}
+#endif
+#ifdef ARD_LINUX_TYPOGRAPHY
+static unsigned word_current_size(void){if(model.mode==AR_MODE_SHEET&&!story_edit_id)return sheet_point;Frame *f=word_target();return word_pending_size?word_pending_size:f?word_effective(f,word_lo()).size:14;}
+static void word_apply_size(unsigned size){
+ if(model.mode==AR_MODE_SHEET&&!story_edit_id){if(size>=6&&size<=24){sheet_point=size;message("Spreadsheet display point size changed (view only).");}else message("Spreadsheet view supports 6 to 24 pt.");return;}
+ Frame *f=word_target();if(!f||size<4||size>144)return;size_t a=word_lo(),b=word_hi(),len=strlen(f->text);if(a>len)a=len;if(b>len)b=len;
+ if(a==b)ar_paragraph_range(f->text,&a,&b);
+ if(a==b){word_pending_size=size;message("Point size selected for next text.");return;}
+ if(change_format(&model,&history,f->id,a,b,(ArFormat){.mask=AR_R_SIZE,.size=size},0)){word_pending_size=0;dirty=1;message("Point size applied. Undo available.");}else message("Point size update failed.");
 }
 #endif
 static void word_style(int op){
@@ -97,7 +109,7 @@ static void word_style(int op){
 #ifdef ARD_LINUX_TYPOGRAPHY
  if(ar_type_available()){
   if(op>=20&&op<=25){word_apply_font(ar_rich_font_name(&f->rich,(unsigned)(op-20)));return;}
-  if(op==26||op==37)word_font_clear();
+  if(op==26||op==37){word_font_clear();word_pending_size=0;}
   size_t a=word_lo(),b=word_hi(),len=strlen(f->text);if(a>len)a=len;if(b>len)b=len;
   int para=op==4||(op>=10&&op<=13)||(op>=30&&op<=35);
   if(para||a==b)ar_paragraph_range(f->text,&a,&b);
@@ -245,12 +257,19 @@ static void word_key(unsigned long k){
 static void draw_word(void){
  if(!start_draw())return;rect(8,28,win_w-20,52,HEADER);button(10,60,story_edit_id?"Back":"New",0);button(75,60,story_edit_id?"Layout":"Open",0);button(140,60,"Save",0);button(205,70,"Undo",0);button(280,70,"Redo",0);
  Frame *f=word_target();if(!f){_ksys1(SF_REDRAW,SSF_END_DRAW);return;}
- unsigned bold=f->style.bold,align=f->style.align,color=f->style.color;
+ unsigned bold=f->style.bold,italic=0,under=0,align=f->style.align,color=f->style.color,pt=14*f->style.scale;
+ const char *family="Sans";
 #ifdef ARD_LINUX_TYPOGRAPHY
- if(ar_type_available()){ArFormat q=word_effective(f,word_lo());bold=q.bold;align=q.align;color=q.color;}
+ if(ar_type_available()){ArFormat q=word_effective(f,word_lo());bold=q.bold;italic=q.italic;under=q.under;align=q.align;color=q.color;family=word_current_font();pt=word_current_size();}
 #endif
- palette_rule(352);button(355,62,"Bold",bold);button(422,48,"A-",0);button(475,48,"A+",0);button(528,32,"L",align==0);button(561,32,"C",align==1);button(594,34,"R",align==2);button(633,110,"PDF out",0);
- rect(8,80,win_w-20,30,HEADER);side_button(10,83,55,"Cut",0);side_button(70,83,65,"Copy",0);side_button(140,83,65,"Paste",0);side_button(210,83,90,"Select all",0);side_button(306,83,88,"Text color",0);rect(399,88,15,15,color);side_button(423,83,69,"Find",0);side_button(497,83,89,"Replace",0);side_button(591,83,92,"Go start",0);side_button(688,83,94,"Go end",0);
+ char ptext[20];snprintf(ptext,sizeof ptext,"%u pt",pt);
+ palette_rule(352);ar_tool_field(rect,cliptext,355,52,145,26,family,0);ar_tool_field(rect,cliptext,505,52,64,26,ptext,0);
+ word_tool(575,53,31,"Bold",AR_TI_BOLD,bold);word_tool(610,53,31,"Italic",AR_TI_ITALIC,italic);word_tool(645,53,31,"Underline",AR_TI_UNDER,under);button(680,109,"PDF out",0);
+ rect(8,80,win_w-20,30,HEADER);
+ word_tool(10,83,40,"Cut",AR_TI_CUT,0);word_tool(54,83,54,"Copy",AR_TI_COPY,0);word_tool(112,83,55,"Paste",AR_TI_PASTE,0);word_tool(171,83,80,"Select all",AR_TI_SELECT,0);
+ word_tool(255,83,31,"Align left",AR_TI_LEFT,align==0);word_tool(290,83,31,"Align center",AR_TI_CENTER,align==1);word_tool(325,83,31,"Align right",AR_TI_RIGHT,align==2);word_tool(360,83,31,"Justify",AR_TI_JUSTIFY,align==3);
+ word_tool(395,83,38,"Text color",AR_TI_COLOR,0);rect(437,88,15,15,color);word_tool(457,83,70,"Find",AR_TI_FIND,0);word_tool(531,83,88,"Replace",AR_TI_FIND,0);
+ word_tool(623,83,31,"Smaller text",AR_TI_MINUS,0);word_tool(658,83,31,"Larger text",AR_TI_PLUS,0);word_tool(693,83,43,"Go to start",AR_TI_BACK,0);word_tool(740,83,48,"Go to end",AR_TI_NEXT,0);
  if(!word_layout()){message("Text layout unavailable.");ui_overlay();_ksys1(SF_REDRAW,SSF_END_DRAW);return;}
  rect(word_paper_x,word_y-10,word_paper_w,word_height+30,PAPER);rect(word_x-2,word_y-2,1,word_height+4,EDGE);rect(word_x+word_width+1,word_y-2,1,word_height+4,EDGE);
  const char *s=page_text(&model,f);size_t caretline=ar_story_line_at(&word_lines,word_cursor),a=word_lo(),b=word_hi();
@@ -281,8 +300,22 @@ static void draw_word(void){
 static int word_mouse(void){
  int x=(int16_t)(ui_pos>>16),y=(int16_t)ui_pos,press=!!(ui_event&(1UL<<8)),held=!!(ui_event&1);
  if(!held&&!press){word_drag=0;return 0;}
- if(press&&y>=52&&y<78){word_drag=0;if(x>=10&&x<70){if(story_edit_id)story_edit_end();else action(2);}else if(x>=75&&x<135){if(story_edit_id)story_edit_end();else action(3);}else if(x>=140&&x<200)action(4);else if(x>=205&&x<275)word_undo(0);else if(x>=280&&x<350)word_undo(1);else if(x>=355&&x<417)word_style(1);else if(x>=422&&x<470)word_style(2);else if(x>=475&&x<523)word_style(3);else if(x>=528&&x<561)word_style(10);else if(x>=561&&x<594)word_style(11);else if(x>=594&&x<628)word_style(12);else if(x>=633&&x<743)export_pdf();return 1;}
- if(press&&y>=83&&y<106){word_drag=0;if(x>=10&&x<65)word_clip_action(1);else if(x>=70&&x<135)word_clip_action(2);else if(x>=140&&x<205)word_clip_action(3);else if(x>=210&&x<300)word_all();else if(x>=306&&x<394)word_style(5);else if(x>=423&&x<492)pro_open(1);else if(x>=497&&x<586){pro_open(1);tool_field=1;}else if(x>=591&&x<683)word_move(0,0);else if(x>=688&&x<782){Frame *f=word_target();if(f)word_move(strlen(page_text(&model,f)),0);}return 1;}
+ if(press&&y>=52&&y<78){word_drag=0;
+  if(x>=10&&x<70){if(story_edit_id)story_edit_end();else action(2);}else if(x>=75&&x<135){if(story_edit_id)story_edit_end();else action(3);}else if(x>=140&&x<200)action(4);else if(x>=205&&x<275)word_undo(0);else if(x>=280&&x<350)word_undo(1);
+  else if(x>=355&&x<500){
+#ifdef ARD_LINUX_TYPOGRAPHY
+   font_picker_open();
+#else
+   message("System fonts require Linux typography.");
+#endif
+  }else if(x>=505&&x<569){
+#ifdef ARD_LINUX_TYPOGRAPHY
+   if(ar_type_available())word_size_open();else message("Point size requires Linux typography.");
+#else
+   message("Point size requires Linux typography.");
+#endif
+  }else if(x>=575&&x<606)word_style(1);else if(x>=610&&x<641)word_style(6);else if(x>=645&&x<676)word_style(7);else if(x>=680&&x<789)export_pdf();return 1;}
+ if(press&&y>=83&&y<106){word_drag=0;if(x>=10&&x<50)word_clip_action(1);else if(x>=54&&x<108)word_clip_action(2);else if(x>=112&&x<167)word_clip_action(3);else if(x>=171&&x<251)word_all();else if(x>=255&&x<286)word_style(10);else if(x>=290&&x<321)word_style(11);else if(x>=325&&x<356)word_style(12);else if(x>=360&&x<391)word_style(13);else if(x>=395&&x<453)word_style(5);else if(x>=457&&x<527)pro_open(1);else if(x>=531&&x<619){pro_open(1);tool_field=1;}else if(x>=623&&x<654)word_style(2);else if(x>=658&&x<689)word_style(3);else if(x>=693&&x<736)word_move(0,0);else if(x>=740&&x<788){Frame *f=word_target();if(f)word_move(strlen(page_text(&model,f)),0);}return 1;}
  if(press&&x>=win_w-222&&y>=110&&y<STATUS_Y){if(story_edit_id){if(y>=165&&y<188)word_style(x-(win_w-222)<108?6:7);else if(y>=200&&y<223)story_edit_end();return 1;}return word_panel_click(x,y);}
  if((press||word_drag)&&y>=word_y&&y<word_y+word_height&&x>=word_x-25&&x<word_x+word_width+25&&word_layout()){Frame *f=word_target();size_t j=word_top+(unsigned)(y-word_y)/word_lh;if(j>=word_lines.count)j=word_lines.count-1;ArStoryLine l=word_lines.lines[j];int col=(x-word_origin(f,l)+word_cw/2)/word_cw;if(col<0)col=0;size_t pos=l.start+(size_t)col;if(pos>l.end)pos=l.end;
 #ifdef ARD_LINUX_TYPOGRAPHY
