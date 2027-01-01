@@ -18,9 +18,11 @@ jobs:
       - name: Capture live application windows
         run: xvfb-run -a -s "-screen 0 1600x1000x24" bash tools/preview/capture.sh x11 "$PWD/build/gallery-x11"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: gallery-x11
           path: build/gallery-x11/*.png
+          if-no-files-found: error
   tui:
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -36,6 +38,8 @@ jobs:
       - name: Capture actual terminal windows
         run: xvfb-run -a -s "-screen 0 1600x1000x24" bash tools/preview/capture.sh tui "$PWD/build/gallery-tui"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: gallery-tui
           path: build/gallery-tui/*.png
+          if-no-files-found: error

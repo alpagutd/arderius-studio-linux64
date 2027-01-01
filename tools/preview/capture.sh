@@ -86,10 +86,16 @@ capture(){
 }
 closeapp(){ kill "$pid" 2>/dev/null||true;wait "$pid" 2>/dev/null||true;pid="";sleep .15; }
 terminal(){
-    # Actual xterm window displaying native Turbo Vision, not a reconstructed UI.
-    local name="$1";shift
-    xterm -title "$name" -geometry 110x32+20+20 -fa 'DejaVu Sans Mono' -fs 13 -bg black -fg white -tn xterm-256color -e "$@" >"$name.log" 2>&1 & pid=$!
-    window "^$name$";sleep .7
+    # Actual xterm window displaying unmodified native Turbo Vision PTY bytes.
+    local name="$1" mode="$2";shift 2
+    ready="$TMP/$name-ready";advance="$TMP/$name-next"
+    xterm -title "$name" -geometry 110x32+20+20 -fa 'DejaVu Sans Mono' -fs 13 -bg black -fg white -tn xterm-256color -e /usr/bin/python3 "$ROOT/tools/preview/drive_terminal.py" "$mode" "$@" "$ready" "$advance" >"$name.log" 2>&1 & pid=$!
+    window "^$name$"
+    wait_marker "$ready"
+}
+wait_marker(){
+    for n in {1..150};do [[ -f "$1" ]]&&return;sleep .1;done
+    echo "Missing verified screen marker: $1" >&2;return 1
 }
 if [[ "$1" == x11 ]];then
     start arderius-ide "Arderius IDE Linux64 Preview"
@@ -98,6 +104,8 @@ if [[ "$1" == x11 ]];then
     capture ide-x11
     closeapp
     start arderius-office "Arderius Office"
+    click 100 330;choose inspection.arp;title inspection.arp
+    capture word-x11
     click 100 63;choose inventory.arp;title inventory.arp
     capture spreadsheet-x11
     click 180 63;choose stock-layout.arp;title stock-layout.arp
@@ -108,17 +116,16 @@ if [[ "$1" == x11 ]];then
     capture media-x11
     closeapp
 elif [[ "$1" == tui ]];then
-    terminal Arderius-IDE-TUI "$B/arderius-ide-tui" inventory.lua
-    key F5 F9;sleep .8
+    terminal Arderius-IDE-TUI ide "$B/arderius-ide-tui" inventory.lua
     capture ide-tui
     closeapp
-    terminal Arderius-Sheet-TUI "$B/arderius-office-tui" inventory.arp
+    terminal Arderius-Sheet-TUI sheet "$B/arderius-office-tui" inventory.arp
     capture spreadsheet-tui
     closeapp
     "$B/test-tvision-daw" --fixture "$TMP/session.arm"
-    terminal Arderius-DAW-TUI "$B/arderius-daw-tui" session.arm
+    terminal Arderius-DAW-TUI daw "$B/arderius-daw-tui" session.arm
     capture daw-tui
-    key F7;sleep .4
+    touch "$advance";wait_marker "$ready-mixer"
     capture mixer-tui
     closeapp
 else
