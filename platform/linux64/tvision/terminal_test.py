@@ -23,7 +23,8 @@ class Terminal:
             os.setsid()
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
-        self.proc = subprocess.Popen([str(binary), str(source)], stdin=slave, stdout=slave,
+        arguments=[str(x) for x in source] if isinstance(source,(list,tuple)) else [str(source)]
+        self.proc = subprocess.Popen([str(binary), *arguments], stdin=slave, stdout=slave,
                                      stderr=slave, cwd=tmp, env=env, preexec_fn=child_setup)
         os.close(slave)
         self.captured = bytearray()

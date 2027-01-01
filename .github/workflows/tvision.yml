@@ -15,9 +15,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install optional terminal SDK
-        run: sudo apt-get update && sudo apt-get install -y build-essential cmake curl git pkg-config libncurses-dev libdrm-dev libsqlite3-dev liblapack3 libpangocairo-1.0-0 fonts-dejavu-core poppler-utils python3-pyte libasound2t64
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake curl git pkg-config libncurses-dev libdrm-dev libsqlite3-dev liblapack3 libpangocairo-1.0-0 fonts-dejavu-core poppler-utils python3-pyte libasound2t64 openssh-server
       - name: Build and test the real terminal frontend without X11
         run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-build.sh --test
+      - name: Private account workspace launcher and real IDE PTY
+        run: |
+          bash platform/linux64/team-build.sh --test
+          python3 platform/linux64/team/test_terminal.py "$PWD/build/linux64/arderius-session"
+      - name: Real two-user SSH isolation (disposable runner)
+        run: ARDERIUS_TEST_DISPOSABLE_SSH=1 bash platform/linux64/team/test_ssh.sh "$PWD/build/linux64/arderius-session"
       - name: Shared Office and real terminal Word / Spreadsheet
         run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_REQUIRE_TYPOGRAPHY=1 ARDERIUS_REQUIRE_LAPACK=1 ARDERIUS_REQUIRE_DRM=1 ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-office-build.sh --test
       - name: Optional VST3 interface SDK and real native effect tests

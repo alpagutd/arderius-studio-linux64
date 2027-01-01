@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Real multi-user/SSH integration on a disposable CI runner only.
+# Creates two short-lived OS users and a separate loopback sshd. Never edits
+# the system SSH configuration, authorized keys or running SSH service.
+set -euo pipefail
+BIN=$(realpath "$1")
+[[ ${ARDERIUS_TEST_DISPOSABLE_SSH:-0} == 1 ]] || { echo 'Set ARDERIUS_TEST_DISPOSABLE_SSH=1 only on a disposable runner.' >&2;exit 2; }
+command -v sudo >/dev/null
+command -v ssh-keygen >/dev/null
+[[ -x /usr/sbin/sshd ]] || { echo "Install openssh-server first" >&2;exit 2; }
+W=$(mktemp -d /tmp/ard-ssh-ci.XXXXXX)
+A="ardci${RANDOM}a";B="ardci${RANDOM}b"
+made_a=0;made_b=0
+cleanup(){
+    if [[ -r "$W/sshd.pid" ]] ;then sudo kill "$(cat "$W/sshd.pid")" 2>/dev/null || true;fi
+    if [[ $made_a == 1 ]];then sudo userdel -r "$A" >/dev/null 2>&1 || true;fi
+    if [[ $made_b == 1 ]];then sudo userdel -r "$B" >/dev/null 2>&1 || true;fi
+    rm -rf "$W"
+}
+trap cleanup EXIT
+chmod 755 "$W"
+install -m755 "$BIN" "$W/arderius-session"
+ssh-keygen -q -t ed25519 -N '' -f "$W/client"
+ssh-keygen -q -t ed25519 -N '' -f "$W/host"
+sudo useradd -m -s /bin/bash "$A";made_a=1
+sudo useradd -m -s /bin/bash "$B";made_b=1
+for u in "$A" "$B";do
+    # Unlock for public-key authentication with a random, unused secret.
+    # Password and keyboard-interactive authentication are disabled below.
+    sudo usermod -p "$(openssl passwd -6 "$(openssl rand -hex 32)")" "$u"
+    home=$(getent passwd "$u" | cut -d: -f6)
+    sudo install -d -o "$u" -g "$(id -gn "$u")" -m700 "$home/.ssh"
+    sudo install -o "$u" -g "$(id -gn "$u")" -m600 "$W/client.pub" "$home/.ssh/authorized_keys"
+done
+port=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')
+cat > "$W/sshd.conf" <<CONF
+Port $port
+ListenAddress 127.0.0.1
+HostKey $W/host
+PidFile $W/sshd.pid
+UsePAM no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+PubkeyAuthentication yes
+AuthorizedKeysFile .ssh/authorized_keys
+AllowUsers $A $B
+AllowTcpForwarding no
+X11Forwarding no
+PermitTunnel no
+CONF
+sudo install -d -m755 /run/sshd
+sudo /usr/sbin/sshd -t -f "$W/sshd.conf"
+sudo /usr/sbin/sshd -f "$W/sshd.conf" -E "$W/sshd.log"
+printf '[127.0.0.1]:%s %s\n' "$port" "$(cat "$W/host.pub")" > "$W/known_hosts"
+connect(){
+    local user=$1;shift
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$W/known_hosts" -o IdentitiesOnly=yes -i "$W/client" -p "$port" "$user@127.0.0.1" "$@"
+}
+connect "$A" "$W/arderius-session init" > "$W/a.json"
+connect "$B" "$W/arderius-session init" > "$W/b.json"
+connect "$A" "$W/arderius-session create alpha"
+connect "$B" "$W/arderius-session create beta"
+connect "$A" "$W/arderius-session list" > "$W/alist.json"
+connect "$B" "$W/arderius-session list" > "$W/blist.json"
+python3 - "$W" <<'PY'
+import json,sys
+from pathlib import Path
+w=Path(sys.argv[1]);a=json.loads((w/"a.json").read_text());b=json.loads((w/"b.json").read_text())
+assert a["uid"]!=b["uid"] and a["ssh_env"] and b["ssh_env"] and a["private"] and b["private"]
+assert json.loads((w/"alist.json").read_text())["workspaces"]==["alpha"]
+assert json.loads((w/"blist.json").read_text())["workspaces"]==["beta"]
+PY
+a_home=$(getent passwd "$A" | cut -d: -f6)
+if connect "$B" "$W/arderius-session --root $a_home/.arderius list";then echo "Cross-account read was incorrectly allowed" >&2;exit 1;fi
+connect "$B" "test ! -r $a_home/.arderius/workspaces/alpha"
+echo "PASS: two real SSH accounts, distinct UID/workspaces, kernel-enforced cross-user access denial"

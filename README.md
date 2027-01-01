@@ -147,6 +147,9 @@ See [Studio Lua guide](platform/linux64/LUA.md) for APIs, examples and limits.
 debugger workbench as `build/linux64/arderius-ide-tui`. The existing X11
 suite remains the default. See [terminal build and controls](platform/linux64/TVISION.md).
 
+The optional [SSH multi-user IDE launcher](platform/linux64/TEAM.md) uses ordinary
+Linux accounts and private workspaces, without a custom authentication daemon.
+
 
 Terminal Office includes Word Processor, Spreadsheet and an initial DTP wireframe designer using the same ARP
 documents, calculation engine, SQLite/Pivot and PDF pipeline as X11: `bash platform/linux64/tvision-office-build.sh --test` builds
