@@ -60,7 +60,7 @@ sudo /usr/sbin/sshd -f "$W/sshd.conf" -E "$W/sshd.log"
 printf '[127.0.0.1]:%s %s\n' "$port" "$(cat "$W/host.pub")" > "$W/known_hosts"
 connect(){
     local user=$1;shift
-    ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$W/known_hosts" -o IdentitiesOnly=yes -i "$W/client" -p "$port" "$user@127.0.0.1" "$@"
+    timeout 20s ssh -o ConnectTimeout=5 -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$W/known_hosts" -o IdentitiesOnly=yes -i "$W/client" -p "$port" "$user@127.0.0.1" "$@"
 }
 connect "$A" "$W/arderius-session init" > "$W/a.json"
 connect "$B" "$W/arderius-session init" > "$W/b.json"
@@ -84,12 +84,13 @@ echo "PASS: two real SSH accounts, distinct UID/workspaces, kernel-enforced cros
 # The central repository is group-shared; workspaces stay strictly private.
 remote="$W/shared.git"
 sudo install -d -o "$A" -g "$G" -m2770 "$remote"
-sudo -u "$A" git init --bare --shared=group --initial-branch=main "$remote"
+sudo -H -u "$A" git init --bare --shared=group --initial-branch=main "$remote"
 for u in "$A" "$B";do
     connect "$u" "git config --global user.name $u && git config --global user.email $u@example.invalid"
     connect "$u" "git config --global --add safe.directory $remote"
 done
 connect "$A" "$W/arderius-session clone team $remote"
+connect "$A" "git --version && stat -c '%a %u %g %n' ~/.arderius/workspaces/team/.git"
 connect "$A" "printf 'return 42\\n' > ~/.arderius/workspaces/team/main.lua"
 connect "$A" "$W/arderius-session git team stage main.lua"
 connect "$A" "$W/arderius-session git team commit initial"

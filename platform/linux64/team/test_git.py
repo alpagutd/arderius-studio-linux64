@@ -1,6 +1,7 @@
 """Real Git integration: two clones, remote, branch, conflict and recovery."""
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -118,6 +119,18 @@ with tempfile.TemporaryDirectory(prefix="ard-git-team-") as tmp:
     call("clone","missing",w/"absent.git",ok=False)
     assert not (w/"pwn").exists()
     assert call("list")["workspaces"]==["alpha","beta"]
+    # Real Git invoked through a test shim emulates a Git/template which
+    # chooses 0755 for fresh metadata regardless of the caller's umask.
+    shim=w/"git-shim";shim.mkdir()
+    real_git=shutil.which("git");assert real_git
+    import shlex
+    wrapper=shim/"git"
+    wrapper.write_text("#!/bin/sh\n"+shlex.quote(real_git)+' "$@" || exit $?\n'+
+                       'for arg do if [ "$arg" = clone ]; then chmod 755 .git; break; fi; done\n')
+    wrapper.chmod(0o700)
+    call("clone","normalized",remote,extra_env={"PATH":str(shim)+os.pathsep+env["PATH"]})
+    assert (root/"workspaces"/"normalized"/".git").stat().st_mode&0o777==0o700
+    assert "# branch.head main" in op("normalized","status")
     # Do not use symlinked or shared .git directories.
     call("create","not-git");other=root/"workspaces"/"not-git"
     (other/".git").symlink_to(a/".git",target_is_directory=True)

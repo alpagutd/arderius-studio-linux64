@@ -132,7 +132,16 @@ int ar_git_clone(int dir,const char *remote,ArGitResult *r){
     /* No inline HTTPS credentials. Use SSH keys or the account's credential helper. */
     if(!strncmp(remote,"https://",8)&&memchr(remote+8,'@',strcspn(remote+8,"/")))
         return error_result(r,"Do not embed HTTPS credentials in the repository URL.");
-    return execute(dir,0,(const char*[]){"clone","--no-local","--origin","origin","--",remote,".",NULL},r);
+    if(!execute(dir,0,(const char*[]){"clone","--no-local","--origin","origin","--",remote,".",NULL},r))return 0;
+    /* Some Git versions/templates choose their own metadata directory mode.
+       Only normalize the newly created, owned directory before publication;
+       never repair an existing workspace or follow a symbolic link. */
+    int fd=openat(dir,".git",O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    struct stat st;
+    int ok=fd>=0&&!fstat(fd,&st)&&S_ISDIR(st.st_mode)&&st.st_uid==getuid()&&!fchmod(fd,0700);
+    if(fd>=0)close(fd);
+    if(!ok)return error_result(r,"Cloned Git metadata could not be made private; clone not published.");
+    return 1;
 }
 int ar_git_run(int dir,const char *op,const char *arg,ArGitResult *r){
     memset(r,0,sizeof *r);
