@@ -67,10 +67,22 @@ int ar_sheet_fill(PageDoc *d,ArHistory *h,ArCellRange a,int right){
 }
 
 #include "../core/fileio.h"
+/* A UTF-8 BOM is a transport prefix, not cell/document content. */
+static int skip_utf8_bom(ArFile *f){
+ int a=ar_fgetc(f);if(a==0xef){int b=ar_fgetc(f),c=ar_fgetc(f);if(b==0xbb&&c==0xbf)return 1;}
+ return !ar_ferror(f)&&!ar_fseek(f,0,SEEK_SET);
+}
+static int csv_store(Sheet *s,uint32_t row,uint32_t col,const char *value,size_t len,int was_quoted){
+ if(!len)return 1;
+ /* Keep legacy unquoted formulas. A quoted formula is literal CSV text. */
+ if(!sheet_import_text_marker(value)&&!(was_quoted&&*value=='='))return sheet_set(s,row,col,value);
+ if(len>SIZE_MAX-2)return 0;char *escaped=malloc(len+2);if(!escaped)return 0;
+ escaped[0]='\'';memcpy(escaped+1,value,len+1);int ok=sheet_set(s,row,col,escaped);free(escaped);return ok;
+}
 /* Load into a temporary sparse sheet: malformed input never replaces a document.
    RFC-style quoted commas, doubled quotes, CRLF, and multiline fields. */
 int ar_csv_load(Sheet *out,const char *path){
- ArFile *f=ar_fopen(path,"rb");if(!f)return 0;Sheet s;sheet_init(&s);char *field=NULL;size_t len=0,cap=0;uint32_t r=0,c=0;int quoted=0,closed=0,started=0,ok=1,ch,record=0;
+ ArFile *f=ar_fopen(path,"rb");if(!f)return 0;Sheet s;sheet_init(&s);char *field=NULL;size_t len=0,cap=0;uint32_t r=0,c=0;int quoted=0,closed=0,started=0,ok=skip_utf8_bom(f),ch,record=0;
  while(ok&&(ch=ar_fgetc(f))!=EOF){
   if(ch==0){ok=0;break;}
   if(quoted){if(ch=='"'){quoted=0;closed=1;}else{char b=(char)ch;ok=append(&field,&len,&cap,&b,1);}continue;}
@@ -78,7 +90,7 @@ int ar_csv_load(Sheet *out,const char *path){
   if(ch=='"'&&!started&&!closed){quoted=1;started=record=1;continue;}
   if(ch==','||ch=='\n'||ch=='\r'){
    if(r>=SHEET_ROWS||c>=SHEET_COLS){ok=0;break;}
-   if(len)ok=sheet_set(&s,r,c,field);
+   if(len)ok=csv_store(&s,r,c,field,len,closed);
    len=0;if(field)field[0]=0;started=closed=0;
    if(ch==','){c++;record=1;}else{r++;c=0;record=0;if(ch=='\r'){int next=ar_fgetc(f);if(next!=EOF&&next!='\n'){if(ar_fseek(f,-1,SEEK_CUR))ok=0;}}}continue;
   }
@@ -86,22 +98,27 @@ int ar_csv_load(Sheet *out,const char *path){
   started=record=1;char b=(char)ch;ok=append(&field,&len,&cap,&b,1);
  }
  if(quoted||ar_ferror(f))ok=0;
- if(ok&&(record||started||closed||len)){if(r>=SHEET_ROWS||c>=SHEET_COLS)ok=0;else if(len)ok=sheet_set(&s,r,c,field);}
+ if(ok&&(record||started||closed||len)){if(r>=SHEET_ROWS||c>=SHEET_COLS)ok=0;else if(len)ok=csv_store(&s,r,c,field,len,closed);}
  free(field);if(ar_fclose(f))ok=0;if(!ok){sheet_free(&s);ar_io_fail("Malformed CSV or insufficient memory");return 0;}sheet_free(out);*out=s;return 1;
 }
-static int csv_field(ArFile *f,const char *s){int quote=strpbrk(s,",\"\r\n")!=NULL;if(quote&&ar_fputc('"',f)==EOF)return 0;for(;*s;s++){if(*s=='"'&&ar_fputc('"',f)==EOF)return 0;if(ar_fputc((unsigned char)*s,f)==EOF)return 0;}return !quote||ar_fputc('"',f)!=EOF;}
+static int csv_field(ArFile *f,const char *s,int force_quote){int quote=force_quote||strpbrk(s,",\"\r\n")!=NULL;if(quote&&ar_fputc('"',f)==EOF)return 0;for(;*s;s++){if(*s=='"'&&ar_fputc('"',f)==EOF)return 0;if(ar_fputc((unsigned char)*s,f)==EOF)return 0;}return !quote||ar_fputc('"',f)!=EOF;}
 int ar_csv_export(Sheet *s,const char *path){
  ArFile *f=ar_stage_open(path,0);if(!f)return 0;int ok=1;uint32_t maxr=0,maxc=0;for(size_t i=0;i<s->count;i++){SheetCell *p=s->cells+i;if(p->row>maxr)maxr=p->row;if(p->col>maxc)maxc=p->col;}
  /* CSV is rectangular. Stream empty spans in chunks without allocating a dense grid. */
  char commas[4096];memset(commas,',',sizeof commas);size_t index=0;
  for(uint32_t r=0;r<=maxr&&ok;r++){uint32_t col=0;while(index<s->count&&s->cells[index].row==r&&ok){SheetCell *cell=s->cells+index++;uint32_t target=cell->col;
   while(col<target&&ok){size_t n=target-col;if(n>sizeof commas)n=sizeof commas;ok=ar_fwrite(commas,1,n,f)==n;col+=(uint32_t)n;}
-  Sv v=sheet_value(s,r,target);char b[64];const char *t=cell->input;if(v.type==SV_NUMBER){snprintf(b,sizeof b,"%.15g",v.number);t=b;}else if(v.type==SV_ERROR)t=sheet_error(v.error);
-  if(ok)ok=csv_field(f,t);
+  Sv v=sheet_value(s,r,target);char b[64];const char *t=cell->input;
+  /* Preserve the original spelling of numeric literals; compute formula values.
+     For formula results prefer concise decimals which round-trip as a double. */
+  if(v.type==SV_NUMBER&&*t=='='){for(int digits=15;digits<=17;digits++){snprintf(b,sizeof b,"%.*g",digits,v.number);if(strtod(b,NULL)==v.number)break;}if(sheet_import_text_marker(b))snprintf(b,sizeof b,"%.16e",v.number);t=b;}
+  else if(v.type==SV_ERROR)t=sheet_error(v.error);
+  else if(v.type==SV_TEXT)t=sheet_text_value(s,r,target);
+  if(ok)ok=csv_field(f,t,v.type==SV_TEXT&&*t=='=');
  }while(col<maxc&&ok){size_t n=maxc-col;if(n>sizeof commas)n=sizeof commas;ok=ar_fwrite(commas,1,n,f)==n;col+=(uint32_t)n;}if(ok)ok=ar_fputs("\r\n",f)>=0;}
  return ar_stage_finish(f,path,ok,0);
 }
-char *ar_text_load(const char *path){ArFile *f=ar_fopen(path,"rb");if(!f)return NULL;char *out=NULL;size_t n=0,cap=0;int ok=1,ch;
+char *ar_text_load(const char *path){ArFile *f=ar_fopen(path,"rb");if(!f)return NULL;char *out=NULL;size_t n=0,cap=0;int ok=skip_utf8_bom(f),ch;
  while(ok&&(ch=ar_fgetc(f))!=EOF){if(!ch){ok=0;break;}if(ch=='\r'){char b='\n';ok=append(&out,&n,&cap,&b,1);int next=ar_fgetc(f);if(next!=EOF&&next!='\n')if(ar_fseek(f,-1,SEEK_CUR))ok=0;}else{char b=(char)ch;ok=append(&out,&n,&cap,&b,1);}}
  if(ar_ferror(f))ok=0;if(ar_fclose(f))ok=0;if(ok&&!out)ok=append(&out,&n,&cap,"",0);if(!ok){free(out);ar_io_fail("Invalid text or insufficient memory");return NULL;}return out;
 }

@@ -36,6 +36,18 @@ int sheet_set(Sheet *s,uint32_t r,uint32_t c,const char *input){
  return 1;
 }
 const char *sheet_input(const Sheet *s,uint32_t r,uint32_t c){int f;size_t i=locate(s,r,c,&f);return f?s->cells[i].input:"";}
+const char *sheet_text_value(const Sheet *s,uint32_t r,uint32_t c){
+ const char *t=sheet_input(s,r,c);return *t=='\''?t+1:t;
+}
+int sheet_import_text_marker(const char *input){
+ if(!input||!*input)return 0;if(*input=='\'')return 1;
+ const unsigned char *p=(const unsigned char *)input;
+ if(*p=='+'||*p=='-')p++;
+ const unsigned char *start=p;
+ while(*p>='0'&&*p<='9')p++;
+ size_t digits=(size_t)(p-start);
+ return !*p&&digits&&((digits>1&&*start=='0')||digits>15);
+}
 static Sv evaluate(Sheet *,uint32_t,uint32_t,unsigned);
 typedef struct {Sheet *s;const char *p;unsigned depth;} Parser;
 static void ws(Parser *p){while(isspace((unsigned char)*p->p))p->p++;}
@@ -239,7 +251,7 @@ static Sv function(Parser *p,const char *name){
  if(two){Sv y=numeric(nested(p));
  if(y.type==SV_ERROR)return y;b=y.number;}if(!take(p,')'))return err(SE_PARSE);
  if(two){if(!strcmp(name,"POWER"))return num(pow(a,b));
- if(!strcmp(name,"MOD"))return b==0?err(SE_DIV0):num(fmod(a,b));
+ if(!strcmp(name,"MOD")){if(b==0)return err(SE_DIV0);double r=fmod(a,b);if(r!=0&&signbit(r)!=signbit(b))r+=b;return num(r==0?0:r);}
  if(!strcmp(name,"ROUND")){if(b!=trunc(b)||b<-308||b>308)return err(SE_NUM);double q=pow(10,b);
  if(!isfinite(a*q))return err(SE_NUM);return num(round(a*q)/q);}return err(SE_NAME);}
  if(!strcmp(name,"NOT"))return num(a==0);
@@ -316,7 +328,7 @@ static Sv evaluate(Sheet *s,uint32_t r,uint32_t c,unsigned depth){
 Sv sheet_value(Sheet *s,uint32_t r,uint32_t c){s->cached=1;return evaluate(s,r,c,0);}
 const char *sheet_error(SvError e){switch(e){case SE_PARSE:return "#PARSE!";case SE_REF:return "#REF!";case SE_DIV0:return "#DIV/0!";case SE_VALUE:return "#VALUE!";case SE_NUM:return "#NUM!";case SE_CYCLE:return "#CYCLE!";case SE_DEPTH:return "#DEPTH!";case SE_NAME:return "#NAME?";case SE_NA:return "#N/A";default:return "#ERR!";}}
 void sheet_format(Sheet *s,uint32_t r,uint32_t c,char *out,size_t n){if(!n)return;Sv v=sheet_value(s,r,c);
- if(v.type==SV_NUMBER)snprintf(out,n,"%.10g",v.number);else if(v.type==SV_ERROR)snprintf(out,n,"%s",sheet_error(v.error));else if(v.type==SV_TEXT)snprintf(out,n,"%s",sheet_input(s,r,c));else *out=0;}
+ if(v.type==SV_NUMBER)snprintf(out,n,"%.10g",v.number);else if(v.type==SV_ERROR)snprintf(out,n,"%s",sheet_error(v.error));else if(v.type==SV_TEXT)snprintf(out,n,"%s",sheet_text_value(s,r,c));else *out=0;}
 void sheet_column(uint32_t col,char *out,size_t n){char rev[16];size_t i=0;
  if(!n)return;
  if(col>=SHEET_COLS){*out=0;return;}uint32_t x=col+1;while(x){x--;rev[i++]=(char)('A'+x%26);x/=26;}size_t k=0;while(i&&k+1<n)out[k++]=rev[--i];out[k]=0;}

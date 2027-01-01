@@ -71,9 +71,8 @@ public:
                     b.moveChar(x,' ',attr,cellWidth);
                     Sv v=sheet_value(&s,r,c);char numeric[64];
                     std::string value;
-                    if(v.type==SV_TEXT)value=safe(sheet_input(&s,r,c));
+                    if(v.type==SV_TEXT)value=safe(sheet_text_value(&s,r,c));
                     else{sheet_format(&s,r,c,numeric,sizeof numeric);value=numeric;}
-                    if(v.type==SV_TEXT&&!value.empty()&&value[0]=='\'')value.erase(0,1);
                     int used=std::min(cellWidth-1,static_cast<int>(TText::width(tv(value))));
                     int align=v.type==SV_NUMBER?cellWidth-1-used:0;
                     b.moveStr(x+align,tv(value),attr,cellWidth-1-align);

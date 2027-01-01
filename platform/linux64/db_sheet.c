@@ -22,7 +22,7 @@ int ard_db_sheet_import(PageDoc *d,ArHistory *h,uint32_t row,uint32_t col,const 
         if(!memchr(v,0,ARTSQL_USER_CELL)){msg="Invalid result cell";goto done;}
         if(!*v)continue;
         char *end=NULL;strtod(v,&end);int numeric=end&&end!=v&&!*end;
-        snprintf(values[n],sizeof values[n],"%s%s",!numeric&&(*v=='='||*v=='+'||*v=='-'||*v=='@')?"'":"",v);
+        snprintf(values[n],sizeof values[n],"%s%s",(sheet_import_text_marker(v)||(!numeric&&(*v=='='||*v=='+'||*v=='-'||*v=='@')))?"'":"",v);
         edits[n]=(ArCellEdit){row+(uint32_t)r,col+(uint32_t)c,values[n]};n++;
     }
     ok=change_cells(d,h,edits,n);

@@ -85,6 +85,8 @@ from the current default branch. ARM64 remains a portability target, not a
 supported release platform. See the [roadmap](docs/ROADMAP.md) and
 [technical overview](docs/TECHNICAL-OVERVIEW.md) for limitations.
 
+**Office engine revision 1 (candidate):** reliable CSV/SQL identifiers, UTF-8 BOM handling, consistent literal text and MOD arithmetic. [Engine notes](docs/OFFICE-ENGINE-R1.md).
+
 ## Quick start
 
 ### Desktop (X11)

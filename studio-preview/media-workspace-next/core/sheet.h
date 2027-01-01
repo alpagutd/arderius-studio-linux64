@@ -14,6 +14,11 @@ void sheet_init(Sheet *s);
 void sheet_free(Sheet *s);
 int sheet_set(Sheet *s,uint32_t row,uint32_t col,const char *input);
 const char *sheet_input(const Sheet *s,uint32_t row,uint32_t col);
+/* For SV_TEXT: return the displayed text, without the explicit text marker. */
+const char *sheet_text_value(const Sheet *s,uint32_t row,uint32_t col);
+/* Preserve leading-zero integer identifiers and integers beyond 15 digits
+   on text-only imports. A literal leading apostrophe also needs escaping. */
+int sheet_import_text_marker(const char *input);
 Sv sheet_value(Sheet *s,uint32_t row,uint32_t col);
 const char *sheet_error(SvError e);
 void sheet_format(Sheet *s,uint32_t row,uint32_t col,char *out,size_t size);

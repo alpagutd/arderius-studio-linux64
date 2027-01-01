@@ -51,12 +51,23 @@ int main(int argc,char **argv){
     assert(!ar_cells_csv_open(&s,"invalid.csv",0));value(&s,2,1,42);
     assert(ar_cells_csv_open(&s,"sheet.csv",0));assert(s.dirty&&!s.path[0]);value(&s,2,1,42);
     assert(ar_office_new(&s,AR_MODE_SHEET,1));
+    FILE *ids=fopen("ids.csv","wb");assert(ids);fputs("Code,Value\n00123,10.50\n",ids);assert(!fclose(ids));
+    assert(ar_cells_csv_open(&s,"ids.csv",1));
+    assert(sheet_value(&s.doc.data.sheet,1,0).type==SV_TEXT&&!strcmp(sheet_text_value(&s.doc.data.sheet,1,0),"00123"));
+    value(&s,1,1,10.5);assert(ar_office_new(&s,AR_MODE_SHEET,1));unlink("ids.csv");
+
     ArdDbWorkspace w={0};assert(ard_workspace_open(&w,"data.db",1));
     query(&w,"CREATE TABLE records(name TEXT, category TEXT, quantity INTEGER)");
     query(&w,"INSERT INTO records VALUES('Alpha','X',7),('Alpha','Y',4),('Beta','X',3),('=1+1','Y',2)");
     query(&w,"SELECT name,quantity FROM records ORDER BY quantity DESC");
     char msg[160];assert(ar_cells_import_sql(&s,&w.grid,NULL,msg,sizeof msg));input(&s,0,0,"name");value(&s,1,1,7);input(&s,4,0,"'=1+1");
     assert(!ar_cells_import_sql(&s,&w.grid,NULL,msg,sizeof msg));assert(ar_office_undo(&s,0));assert(!s.doc.data.sheet.count);
+    query(&w,"SELECT '00123' AS code, '123456789012345678' AS identifier, '=1+1' AS literal");
+    assert(ar_cells_import_sql(&s,&w.grid,NULL,msg,sizeof msg));
+    assert(sheet_value(&s.doc.data.sheet,1,0).type==SV_TEXT&&!strcmp(sheet_text_value(&s.doc.data.sheet,1,0),"00123"));
+    assert(!strcmp(sheet_text_value(&s.doc.data.sheet,1,1),"123456789012345678")&&!strcmp(sheet_text_value(&s.doc.data.sheet,1,2),"=1+1"));
+    assert(ar_office_undo(&s,0)&&!s.doc.data.sheet.count);
+
     ArdPivotSpec spec={.table="records",.row="name",.column="category",.value="quantity",.aggregate=ARD_PIVOT_SUM};
     ArdPivotTable p;assert(ard_workspace_pivot(&w,&spec,&p));
     assert(ar_cells_import_sql(&s,NULL,&p,msg,sizeof msg));assert(p.rows==4&&p.cols==3);assert(ar_office_undo(&s,0));assert(!s.doc.data.sheet.count);
