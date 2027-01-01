@@ -5,6 +5,9 @@
 #include "../../studio-preview/0.01/ide/src/sql/engine.h"
 const char *ard_ide_assets(void);
 int ard_ide_host_init(const char *argv0);
+/* Dedicated Job Server process only: children share its supervisor group. */
+void ard_ide_debug_supervised(void);
+int ard_ide_debug_breakpoint_live(const char *path,size_t line,const char *condition);
 int ard_ide_tool_available(int lang);
 const char *ard_ide_build_message(void);
 size_t ard_ide_read_log(char *out,size_t cap);

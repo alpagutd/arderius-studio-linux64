@@ -49,6 +49,8 @@ file (normal includes/units may be used). Test jobs run the produced program
 and capture stderr, stdout and exit status. The tools are normal system
 `cc` and `fpc`, plus the adjacent `arderius-lua` and
 `arderius-office-job` binaries. Missing tools fail the job, not the queue.
+Debug types `c-debug`, `pascal-debug`, `lua-debug` take an optional initial
+source line, then provide actual interactive control through [Debug Server](DEBUG-SERVER.md).
 Office exports all three saved ARP workspaces to PDF without overwriting
 existing documents. Media rendering can later use this protocol as well.
 
@@ -98,10 +100,12 @@ change files as permitted by their account.
 - JSON schema 1 for submit/list/status/cancel/ping, including state
   (queued/running/done/failed/cancelled/lost), exit code, timestamps, metrics
   and the log truncation flag. No remote arbitrary shell command. The local
-  binary protocol is versioned and intended for matching builds.
+  binary protocol is versioned and intended for matching builds (v2, with
+  automatic SQLite schema migration from v1).
 - Job queue and Office adapter are headless CLI services in this increment.
   X11/Tvision buttons, shared report publication, aggregate cgroup policies,
-  integrated debugger server and external LLM API are later increments.
+  media render worker is a later increment. The optional [LLM Bridge](LLM-BRIDGE.md) exposes the queue and debugger as JSON Lines. The
+  [Debug Server](DEBUG-SERVER.md) now uses these same services.
 
 Run `bash platform/linux64/job-build.sh --test-core` for the SQLite
 dispatch and real subprocess core, or `--test` for actual Unix socket

@@ -23,14 +23,35 @@ with tempfile.TemporaryDirectory(prefix="ard-j-") as tmp:
     (w / "memory.c").write_text("#include <stdlib.h>\nint main(void){void *volatile p=malloc(2147483648ULL);if(!p)return 0;free(p);return 1;}\n")
     (w / "log.c").write_text('#include <stdio.h>\nint main(void){for(int i=0;i<150000;i++)puts("abcdefghijk");return 0;}\n')
     (w / "a.lua").write_text('print("native Lua job")\n')
+    (w / "loop.lua").write_text("local n=0\nwhile true do n=n+1 end\n")
     (w / "test.pas").write_text("program p; begin writeln('native Pascal job'); end.\n")
     (w / "alias.c").symlink_to("ok.c")
     subprocess.run([b/"test-job-office-fixture", w/"word.arp", w/"sheet.arp", w/"dtp.arp"], check=True)
     if "--core" in sys.argv:
-        subprocess.run([b/"test-job-core",t/"direct.db",root],check=True)
-        # Validate outputs independently of the worker's return codes.
+        # Populate a genuine version-1 queue to verify in-place migration.
         import sqlite3
+        with sqlite3.connect(t/"direct.db") as old:
+            old.executescript("""CREATE TABLE job(id INTEGER PRIMARY KEY AUTOINCREMENT,uid INTEGER NOT NULL,root TEXT NOT NULL,workspace TEXT NOT NULL,input TEXT NOT NULL,kind INTEGER NOT NULL,state INTEGER NOT NULL DEFAULT 1,cancel INTEGER NOT NULL DEFAULT 0,code INTEGER NOT NULL DEFAULT 0,wall_ms INTEGER NOT NULL DEFAULT 0,cpu_ms INTEGER NOT NULL DEFAULT 0,rss_kib INTEGER NOT NULL DEFAULT 0,truncated INTEGER NOT NULL DEFAULT 0,token TEXT NOT NULL DEFAULT '',result TEXT NOT NULL DEFAULT '',detail TEXT NOT NULL DEFAULT '',submitted TEXT NOT NULL DEFAULT (datetime('now')),started TEXT NOT NULL DEFAULT '',finished TEXT NOT NULL DEFAULT '',lease INTEGER NOT NULL DEFAULT 0); PRAGMA user_version=1;""")
+            old.execute("INSERT INTO job(uid,root,workspace,input,kind,state,detail) VALUES(?,?,?,?,?,?,?)",(os.getuid(),str(root),"test","old.c",1,3,"legacy job"))
+        p=subprocess.Popen([b/"test-job-core",t/"direct.db",root])
+        try:
+            until=time.monotonic()+40
+            controlled=False
+            while p.poll() is None and time.monotonic()<until:
+                for dest in (root/"jobs").glob("job-*"):
+                    try:s=json.loads((dest/"status.json").read_text())
+                    except FileNotFoundError:continue
+                    if s["state"]=="paused" and not controlled:
+                        subprocess.run([b/"arderius-debug","--root",root,dest.name,"continue"],check=True,timeout=7)
+                        controlled=True
+                time.sleep(.03)
+            assert controlled and p.wait(timeout=5)==0
+        finally:
+            if p.poll() is None:p.terminate();p.wait(timeout=6)
+        # Validate outputs independently of the worker's return codes.
         with sqlite3.connect(t/"direct.db") as db:
+            assert db.execute("PRAGMA user_version").fetchone()[0]==2
+            assert db.execute("SELECT detail,start_line FROM job WHERE id=1").fetchone()==("legacy job",0)
             for name,location in db.execute("SELECT input,result FROM job WHERE kind=7 AND state=3"):
                 pdf=root/"jobs"/location/"document.pdf"
                 assert pdf.read_bytes().startswith(b"%PDF-")
@@ -100,6 +121,31 @@ with tempfile.TemporaryDirectory(prefix="ard-j-") as tmp:
         a=submit("c-test","memory.c");run(a)
         a=submit("c-test","log.c");j=run(a);assert j["log_truncated"] and (result(a)/"output.log").stat().st_size==1048576
         a=submit("c-test","ok.c");cli("cancel",a);assert status(a)["state"]=="cancelled"
+        # Actual socket broker schedules an interactive debug job and cancels a second one.
+        def debugger(kind,source,cancel=False):
+            j=cli("submit","test",kind,source,1)["jobs"][0]
+            a=j["id"];assert j["start_line"]==1
+            p=subprocess.Popen(base+["work","--once"])
+            try:
+                running(a);dest=result(a)
+                until=time.monotonic()+3
+                while time.monotonic()<until:
+                    try:d=json.loads((dest/"status.json").read_text())
+                    except FileNotFoundError:d={}
+                    if d.get("state")=="paused":break
+                    time.sleep(.03)
+                assert d.get("state")=="paused",d
+                if cancel:cli("cancel",a)
+                else:subprocess.run([b/"arderius-debug","--root",root,dest.name,"continue"],check=True,timeout=7)
+                assert p.wait(timeout=10)==0
+                assert status(a)["state"]==("cancelled" if cancel else "done"),status(a)
+                assert (dest/"report.txt").exists()
+                assert json.loads((dest/"status.json").read_text())["state"]==("stopped" if cancel else "exited")
+            finally:
+                if p.poll() is None:p.terminate();p.wait(timeout=6)
+        debugger("lua-debug","a.lua")
+        debugger("lua-debug","loop.lua",cancel=True)
+        print("PASS: live Job Server debug scheduling, client control, cancellation and final report")
         a=submit("c-test","ok.c")
         server.terminate();server.wait(timeout=5)
         server=start()

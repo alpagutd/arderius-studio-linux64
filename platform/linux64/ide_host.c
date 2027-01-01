@@ -15,6 +15,7 @@
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <sys/resource.h>
+#include <sys/prctl.h>
 #include <time.h>
 #include <unistd.h>
 #include <limits.h>
@@ -26,7 +27,11 @@
 static char assets[PATH_MAX], root[PATH_MAX], tmp[PATH_MAX], binary[PATH_MAX];
 static char logpath[PATH_MAX], message[256], lua_exe[PATH_MAX], lua_temp[PATH_MAX];
 static pid_t child=-1;
-static int child_compiling;
+static int child_compiling,supervised;
+static int inferior_fd=-1;
+static char inferior_log[PATH_MAX];
+static size_t inferior_bytes;
+void ard_ide_debug_supervised(void){supervised=1;}
 static ArDebugModel debugger;
 static int verify_active,verify_phase,verify_lang,append_log,verify_cancelled;
 static char verify_exe[PATH_MAX],verify_suite[PATH_MAX],gmon_prefix[PATH_MAX],gmon_file[PATH_MAX];
@@ -115,14 +120,14 @@ static int start_with_input(char *const argv[],int compile,int interactive){
  if(fd<0){setmsg("Cannot create process log");return 0;}
  int pair[2]={-1,-1};
  if(interactive&&socketpair(AF_UNIX,SOCK_STREAM,0,pair)){close(fd);setmsg("Cannot open debugger channel");return 0;}
- pid_t p=fork();
- if(p==0){setpgid(0,0);struct rlimit maxfile={32UL*1024*1024,32UL*1024*1024};setrlimit(RLIMIT_FSIZE,&maxfile);struct rlimit nocore={0,0};setrlimit(RLIMIT_CORE,&nocore);dup2(fd,STDOUT_FILENO);dup2(fd,STDERR_FILENO);close(fd);
+ pid_t parent=getpid(),p=fork();
+ if(p==0){if((!supervised&&setpgid(0,0))||prctl(PR_SET_PDEATHSIG,SIGKILL)||getppid()!=parent)_exit(126);struct rlimit maxfile={32UL*1024*1024,32UL*1024*1024};setrlimit(RLIMIT_FSIZE,&maxfile);struct rlimit nocore={0,0};setrlimit(RLIMIT_CORE,&nocore);dup2(fd,STDOUT_FILENO);dup2(fd,STDERR_FILENO);close(fd);
   if(interactive){close(pair[0]);dup2(pair[1],STDIN_FILENO);close(pair[1]);}
   else{int in=open("/dev/null",O_RDONLY);if(in>=0){dup2(in,STDIN_FILENO);close(in);}}
   if(verify_active==ARD_VERIFY_PROFILE&&verify_phase==2&&verify_lang==1)setenv("GMON_OUT_PREFIX",gmon_prefix,1);
   execvp(argv[0],argv);_exit(127);}
  close(fd);if(interactive)close(pair[1]);if(p<0){if(interactive)close(pair[0]);setmsg("Process launch failed");return 0;}
- setpgid(p,p);child=p;child_compiling=compile;debug_fd=pair[0];visible_log_size=0;run_started=monotonic();return 1;
+ if(!supervised)setpgid(p,p);child=p;child_compiling=compile;debug_fd=pair[0];visible_log_size=0;run_started=monotonic();return 1;
 }
 static int start(char *const argv[],int compile){return start_with_input(argv,compile,0);}
 static int debug_send(const char *line){
@@ -179,13 +184,44 @@ static int send_breakpoint(const char *path,size_t line,int temp,const char *con
  snprintf(cmd,n,"-break-insert %s%s%s%s%s%s\n",debug_lua?"":"-f ",temp?"-t ":"",c?"-c ":"",c?c:"",c?" ":"",q);
  int ok=debug_send(cmd);free(cmd);free(q);free(c);return ok;
 }
+int ard_ide_debug_breakpoint_live(const char *path,size_t line,const char *condition){
+ if(!ard_ide_debugging()||debugger.state!=ARD_DBG_PAUSED||!path||!line||
+    (debug_lua&&condition&&*condition)||bp_index(path,line)!=SIZE_MAX)return 0;
+ char abs[PATH_MAX];if(!realpath(path,abs))return 0;
+ if(!ar_debug_row_add(&debugger.breakpoints,"Breakpoint",condition?condition:"",abs,line))return 0;
+ if(!send_breakpoint(abs,line,0,condition)){ar_debug_row_remove(&debugger.breakpoints,debugger.breakpoints.count-1);return 0;}
+ debugger.revision++;return 1;
+}
+static int setup_inferior(void){
+ inferior_fd=posix_openpt(O_RDWR|O_NOCTTY|O_NONBLOCK|O_CLOEXEC);
+ if(inferior_fd<0)return 0;
+ if(grantpt(inferior_fd)||unlockpt(inferior_fd)||!join(inferior_log,sizeof inferior_log,tmp,"inferior.log")){close(inferior_fd);inferior_fd=-1;return 0;}
+ int fd=open(inferior_log,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600);if(fd<0){close(inferior_fd);inferior_fd=-1;return 0;}close(fd);
+ inferior_bytes=0;return 1;
+}
+static void pump_inferior(void){
+ if(inferior_fd<0)return;
+ char buf[4096];for(int i=0;i<64;i++){ssize_t n=read(inferior_fd,buf,sizeof buf);if(n<=0)break;
+  size_t remaining=32UL*1024*1024-inferior_bytes,take=(size_t)n<remaining?(size_t)n:remaining;
+  if(take){int fd=open(inferior_log,O_WRONLY|O_APPEND|O_CLOEXEC);if(fd>=0){ssize_t k=write(fd,buf,take);if(k>0)inferior_bytes+=(size_t)k;close(fd);}}
+ }
+}
 static int launch_debugger(void){
  char *gdb[]={"gdb","--nx","--quiet","--interpreter=mi2",binary,NULL};
  char *lua[]={lua_exe,"--debug",child_source,NULL};
  ar_debug_model_reset(&debugger);debug_offset=0;debug_length=0;
- if(!start_with_input(debug_lua?lua:gdb,0,1))return 0;
+ if(supervised&&!debug_lua){
+  if(!setup_inferior()){setmsg("Cannot isolate native inferior output");return 0;}
+  append_summary("\n===== Native debugger =====\n");struct stat st;if(!stat(logpath,&st))debug_offset=st.st_size;append_log=1;
+ }
+ int started=start_with_input(debug_lua?lua:gdb,0,1);append_log=0;if(!started)return 0;
  debugger.state=ARD_DBG_RUNNING;
- int ok=debug_lua||debug_send("-gdb-set mi-async on\n-gdb-set may-call-functions off\n");
+ int ok=debug_lua||debug_send("-gdb-set mi-async on\n-gdb-set may-call-functions off\n-gdb-set confirm off\n");
+ if(ok&&supervised&&!debug_lua){
+  char *tty=ptsname(inferior_fd),*q=tty?ar_debug_quote(tty):NULL;char cmd[128];
+  int n=q?snprintf(cmd,sizeof cmd,"-inferior-tty-set %s\n",q):-1;
+  ok=n>0&&n<(int)sizeof cmd&&debug_send(cmd);free(q);
+ }
  for(size_t i=0;ok&&i<debugger.breakpoints.count;i++){ArDebugRow *b=debugger.breakpoints.rows+i;
   /* Lua conditional breakpoints are not silently treated as unconditional. */
   if(debug_lua&&*b->value)continue;ok=send_breakpoint(b->path,b->line,0,b->value);
@@ -349,7 +385,7 @@ int ard_ide_stop(void){
  if(child<1)return 0;
  run_after_compile=0;verify_cancelled=1;
  /* User requested stop; kill only this IDE's private process group. */
- if(kill(-child,SIGKILL)&&errno!=ESRCH)return 0;
+ if(kill(supervised?child:-child,SIGKILL)&&errno!=ESRCH)return 0;
  setmsg("Stop requested");return 1;
 }
 static void last_log(char *out,size_t n){
@@ -399,7 +435,7 @@ int ard_ide_log_source(size_t index,char *path,size_t cap,size_t *line){
  }free(buf);fclose(f);return ok;
 }
 int ard_ide_poll(void){
- if(child<1)return 0;int changed=debug_pump();int status=0;struct rusage usage={0};pid_t p=wait4(child,&status,WNOHANG,&usage);if(p==0){
+ if(child<1)return 0;pump_inferior();int changed=debug_pump();int status=0;struct rusage usage={0};pid_t p=wait4(child,&status,WNOHANG,&usage);if(p==0){
   struct stat st;if(stat(logpath,&st)==0&&st.st_size!=visible_log_size){visible_log_size=st.st_size;return 1;}return changed;
  }
  if(p<0&&errno==EINTR)return 0;
@@ -410,7 +446,7 @@ int ard_ide_poll(void){
  }
  if(p>0&&WIFSIGNALED(status))snprintf(last_result,sizeof last_result,"Signal %d (%s)",WTERMSIG(status),strsignal(WTERMSIG(status)));
  else if(p>0&&WIFEXITED(status))snprintf(last_result,sizeof last_result,"Exit %d",WEXITSTATUS(status));
- else snprintf(last_result,sizeof last_result,"Process status unavailable");if(debug_fd>=0){debug_pump();close(debug_fd);debug_fd=-1;debugger.state=ARD_DBG_EXITED;debugger.revision++;}
+ else snprintf(last_result,sizeof last_result,"Process status unavailable");if(debug_fd>=0){debug_pump();pump_inferior();close(debug_fd);debug_fd=-1;debugger.state=ARD_DBG_EXITED;debugger.revision++;}
  char tail[160];last_log(tail,sizeof tail);
  if(compile){
   int again=run_after_compile;run_after_compile=0;
@@ -473,17 +509,20 @@ int ard_ide_debug_report(const char *path){
  int fd=open(path,O_CREAT|O_EXCL|O_WRONLY,0600);if(fd<0){setmsg("Cannot create report (existing files protected)");return 0;}
  FILE *f=fdopen(fd,"w");if(!f){close(fd);unlink(path);return 0;}
  fprintf(f,"Arderius IDE diagnostic evidence (review before sharing)\nMode: %s\nSource: %s\nResult: %s\nElapsed %.3f s | CPU %.3f s | Peak RSS %ld KiB\nDebugger state: %d\nStop reason: %s\nLocation: %s:%zu\n",last_mode,last_source,last_result,last_wall,last_cpu,last_rss,debugger.state,debugger.reason?debugger.reason:"",debugger.path?debugger.path:"",debugger.line);
+ if(debugger.exit_known)fprintf(f,"Debuggee exit: %d\n",debugger.exit_code);
  report_rows(f,"Locals",&debugger.locals);report_rows(f,"Watches",&debugger.watches);report_rows(f,"Stack",&debugger.stack);report_rows(f,"Breakpoints",&debugger.breakpoints);report_rows(f,"Stop trace",&debugger.trace);report_rows(f,"Memory",&debugger.memory);report_rows(f,"Registers",&debugger.registers);report_rows(f,"Threads",&debugger.threads);
  fputs("\n[Process output: compiler, runtime and analysis evidence]\n",f);
  FILE *in=fopen(logpath,"rb");int ok=1;if(in){char b[8192];size_t n;while((n=fread(b,1,sizeof b,in))>0)if(fwrite(b,1,n,f)!=n){ok=0;break;}if(ferror(in))ok=0;fclose(in);}
+ if(inferior_log[0]){fputs("\n[Native inferior output (not MI records)]\n",f);FILE *in2=fopen(inferior_log,"rb");if(in2){char b[8192];size_t n;while((n=fread(b,1,sizeof b,in2))>0)if(fwrite(b,1,n,f)!=n){ok=0;break;}if(ferror(in2))ok=0;fclose(in2);}if(inferior_bytes>=32UL*1024*1024)fputs("\n[Inferior log limit reached]\n",f);}
  fputs("\n[Review]\nExplain the observed failure using this evidence; suggest a minimal fix and a regression test. Verify rather than assume. Source contents are not automatically included.\n",f);
  if(ferror(f))ok=0;if(fclose(f))ok=0;if(!ok)unlink(path);setmsg(ok?"Diagnostic report saved; review before sharing":"Cannot write report");return ok;
 }
 void ard_ide_shutdown(void){
- if(child>0){kill(-child,SIGKILL);while(waitpid(child,NULL,0)<0&&errno==EINTR){}child=-1;}
+ if(child>0){kill(supervised?child:-child,SIGKILL);while(waitpid(child,NULL,0)<0&&errno==EINTR){}child=-1;}
  if(debug_fd>=0){close(debug_fd);debug_fd=-1;}
+ if(inferior_fd>=0){close(inferior_fd);inferior_fd=-1;}
  ar_debug_model_clear(&debugger);free(debug_input);debug_input=NULL;debug_length=debug_capacity=0;
- if(tmp[0]){coverage_clean();unlink(binary);unlink(logpath);if(lua_temp[0])unlink(lua_temp);/* FPC object/unit files are inside the private temp directory. */
+ if(tmp[0]){coverage_clean();unlink(binary);unlink(logpath);if(inferior_log[0])unlink(inferior_log);if(lua_temp[0])unlink(lua_temp);/* FPC object/unit files are inside the private temp directory. */
   /* Keep only if compiler produced additional artifacts; never recursively delete user paths. */
   rmdir(tmp);}
 }

@@ -27,6 +27,8 @@ jobs:
           bash platform/linux64/team-build.sh --test
           xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/team/test_x11.sh "$PWD/build/linux64/arderius-session"
       - name: Shared SQLite Job Server and Office PDF jobs
-        run: bash platform/linux64/job-build.sh --test
+        run: ARDERIUS_REQUIRE_NATIVE_DEBUG=1 bash platform/linux64/job-build.sh --test
+      - name: Model-neutral LLM Bridge integration
+        run: bash platform/linux64/llm-bridge-build.sh --test
       - name: Real-file acceptance (IDE, Office, media)
         run: xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/acceptance/run.sh

@@ -18,13 +18,13 @@ static int direct_call(const char *socket,const JobRequest *req,JobReply *reply)
 #include "worker.c"
 #undef job_call
 static JobRequest submit(const char *root,const char *input,int kind){
-    JobRequest q={.version=1,.op=J_SUBMIT,.kind=kind};JobReply r;
+    JobRequest q={.version=JVERSION,.op=J_SUBMIT,.kind=kind,.start_line=kind>=J_C_DEBUG?1:0};JobReply r;
     strcpy(q.root,root);strcpy(q.workspace,"test");strcpy(q.input,input);
     assert(direct_call(NULL,&q,&r)&&r.ok&&r.count==1);q.id=r.jobs[0].id;q.op=J_STATUS;return q;
 }
 static Job inspect(JobRequest q){JobReply r;assert(direct_call(NULL,&q,&r)&&r.ok&&r.count==1);return r.jobs[0];}
 int main(int argc,char **argv){
-    assert(argc==3);test_uid=getuid();assert(art_sql_open(argv[1],1,&testdb));assert(art_sql_exec(testdb,schema));
+    assert(argc==3);test_uid=getuid();assert(art_sql_open(argv[1],1,&testdb));assert(init_schema(testdb));
     JobRequest c=submit(argv[2],"ok.c",J_C_TEST),bad=submit(argv[2],"bad.c",J_C_BUILD),lua=submit(argv[2],"a.lua",J_LUA_TEST),pdf=submit(argv[2],"word.arp",J_OFFICE_PDF);
     JobRequest q=c;JobReply r;test_uid++;
     assert(direct_call(NULL,&q,&r)&&!r.ok);q.op=J_CANCEL;assert(direct_call(NULL,&q,&r)&&!r.ok);test_uid--;
@@ -47,6 +47,10 @@ int main(int argc,char **argv){
     q=submit(argv[2],"memory.c",J_C_TEST);assert(job_work("direct",argv[2],1)==0&&inspect(q).state==J_DONE);
     q=submit(argv[2],"log.c",J_C_TEST);assert(job_work("direct",argv[2],1)==0&&inspect(q).state==J_DONE&&inspect(q).truncated);
     puts("PASS: real wall / CPU / address-space limits and bounded logs");
+    q=submit(argv[2],"a.lua",J_LUA_DEBUG);
+    assert(inspect(q).start_line==1);
+    assert(job_work("direct",argv[2],1)==0&&inspect(q).state==J_DONE);
+    puts("PASS: debugger worker scheduled through persistent SQLite dispatch");
     art_sql_close(testdb);puts("PASS: SQLite dispatch, UID enforcement, lease ownership, real C and Lua execution, Office export and persisted queue");
     return 0;
 }

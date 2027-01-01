@@ -24,8 +24,10 @@ jobs:
           python3 platform/linux64/team/test_terminal.py "$PWD/build/linux64/arderius-session"
       - name: Shared SQLite Job Server and Office PDF jobs
         run: bash platform/linux64/job-build.sh --test
+      - name: Model-neutral LLM Bridge integration
+        run: bash platform/linux64/llm-bridge-build.sh --test
       - name: Real two-user SSH isolation and shared Git (disposable runner)
-        run: ARDERIUS_TEST_DISPOSABLE_SSH=1 bash platform/linux64/team/test_ssh.sh "$PWD/build/linux64/arderius-session" "$PWD/build/linux64/arderius-job"
+        run: ARDERIUS_TEST_DISPOSABLE_SSH=1 bash platform/linux64/team/test_ssh.sh "$PWD/build/linux64/arderius-session" "$PWD/build/linux64/arderius-job" "$PWD/build/linux64/arderius-debug" "$PWD/build/linux64/arderius-llm"
       - name: Shared Office and real terminal Word / Spreadsheet
         run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_REQUIRE_TYPOGRAPHY=1 ARDERIUS_REQUIRE_LAPACK=1 ARDERIUS_REQUIRE_DRM=1 ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-office-build.sh --test
       - name: Optional VST3 interface SDK and real native effect tests

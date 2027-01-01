@@ -13,7 +13,9 @@ A="ardci${RANDOM}a";B="ardci${RANDOM}b"
 G="ardci${RANDOM}g"
 made_a=0;made_b=0;made_g=0
 cleanup(){
-    if [[ -f "$W/job-socket/pid" ]] ;then sudo kill "$(sudo cat "$W/job-socket/pid")" 2>/dev/null || true;fi
+    if [[ $made_a == 1 ]] && sudo -u "$A" test -f "$W/job-socket/pid";then
+        sudo kill "$(sudo -u "$A" cat "$W/job-socket/pid")" 2>/dev/null || true
+    fi
     if [[ -r "$W/sshd.pid" ]] ;then sudo kill "$(cat "$W/sshd.pid")" 2>/dev/null || true;fi
     if [[ $made_a == 1 ]];then sudo userdel -r "$A" >/dev/null 2>&1 || true;fi
     if [[ $made_b == 1 ]];then sudo userdel -r "$B" >/dev/null 2>&1 || true;fi
@@ -117,8 +119,10 @@ if [[ $# -ge 2 ]];then
     sudo install -d -o "$A" -g "$G" -m700 "$W/job-state"
     socket="$W/job-socket/queue.sock"
     sudo -u "$A" sh -c 'echo $$ > "$1/job-socket/pid"; exec "$1/arderius-job" --socket "$2" serve "$1/job-state" --slots 1 --wall 15' sh "$W" "$socket" > "$W/queue.log" 2>&1 &
-    for i in {1..100};do [[ -S "$socket" ]] && break;sleep .1;done
-    [[ -S "$socket" ]] || { cat "$W/queue.log";exit 1; }
+    # The CI runner is intentionally outside the socket group (directory 2750).
+    # Probe as the broker account; do not relax group permissions.
+    for i in {1..100};do sudo -u "$A" test -S "$socket" && break;sleep .1;done
+    sudo -u "$A" test -S "$socket" || { cat "$W/queue.log";exit 1; }
     J="$W/arderius-job --socket $socket"
     connect "$A" "printf 'int main(void){return 0;}\n' > ~/.arderius/workspaces/alpha/main.c"
     connect "$B" "printf 'int main(void){return 0;}\n' > ~/.arderius/workspaces/beta/main.c"
@@ -136,4 +140,49 @@ if [[ $# -ge 2 ]];then
     done
     connect "$B" "test ! -r $a_home/.arderius/jobs"
     echo "PASS: single broker, genuine separate SSH users, private job permissions and actual native builds"
+    # Copy the actual installed debug helper and adjacent Lua runner/runtime
+    # into the disposable test directory; users cannot traverse runner HOME.
+    if [[ $# -ge 3 ]];then
+        dbg=$(realpath "$3");tools_dir=$(dirname "$dbg")
+        install -m755 "$dbg" "$W/arderius-debug"
+        install -m755 "$tools_dir/arderius-lua" "$W/arderius-lua"
+        if [[ -d "$tools_dir/lua-runtime" ]];then
+            install -d -m755 "$W/lua-runtime"
+            for lib in "$tools_dir"/lua-runtime/*.so;do install -m755 "$lib" "$W/lua-runtime/";done
+        fi
+        connect "$A" "printf 'local value=42\nprint(value)\n' > ~/.arderius/workspaces/alpha/debug.lua"
+        id_d=$(connect "$A" "$J submit alpha lua-debug debug.lua 1" | python3 -c 'import json,sys;print(json.load(sys.stdin)["jobs"][0]["id"])')
+        connect "$A" "$J work --once" &
+        debug_worker=$!
+        result=""
+        for i in {1..40};do
+            result=$(connect "$A" "$J status $id_d" | python3 -c 'import json,sys;print(json.load(sys.stdin)["jobs"][0]["result_dir"])')
+            if [[ -n "$result" ]] && connect "$A" "$W/arderius-debug $result status" 2>/dev/null | python3 -c 'import json,sys;assert json.load(sys.stdin)["state"]=="paused"' 2>/dev/null;then break;fi
+            sleep .1
+        done
+        [[ -n "$result" ]]
+        connect "$A" "$W/arderius-debug $result status" | python3 -c 'import json,sys;assert json.load(sys.stdin)["state"]=="paused"'
+        if connect "$B" "$W/arderius-debug --root $a_home/.arderius $result status";then echo "Cross-user debugger access" >&2;exit 1;fi
+        if connect "$B" "$W/arderius-debug --root $a_home/.arderius $result continue";then echo "Cross-user debugger control" >&2;exit 1;fi
+        connect "$A" "$W/arderius-debug $result continue"
+        wait "$debug_worker"
+        connect "$A" "$J status $id_d" | python3 -c 'import json,sys;assert json.load(sys.stdin)["jobs"][0]["state"]=="done"'
+        connect "$A" "test -s ~/.arderius/jobs/$result/report.txt"
+        echo "PASS: actual Lua debugger across SSH, private state, denial of cross-user status/control, and completed diagnostic report"
+    fi
+    # The JSONL bridge uses the same authenticated account and queue.
+    if [[ $# -ge 4 ]];then
+        install -m755 "$(realpath "$4")" "$W/arderius-llm"
+        request=$(printf '{"schema":1,"id":"ssh","method":"job.status","params":{"job_id":%s}}' "$id_a")
+        connect "$A" "printf '%s\n' '$request' | $W/arderius-llm --socket $socket" |
+            python3 -c 'import json,sys;r=json.load(sys.stdin);assert r["ok"] and r["result"]["state"]=="done"'
+        connect "$B" "printf '%s\n' '$request' | $W/arderius-llm --socket $socket" |
+            python3 -c 'import json,sys;r=json.load(sys.stdin);assert not r["ok"]'
+        request=$(printf '{"schema":1,"id":"ssh-log","method":"evidence.read","params":{"job_id":%s,"artifact":"log"}}' "$id_a")
+        connect "$A" "printf '%s\n' '$request' | $W/arderius-llm --socket $socket" |
+            python3 -c 'import json,sys;r=json.load(sys.stdin);assert r["ok"] and r["result"]["job_state"]=="done"'
+        connect "$B" "printf '%s\n' '$request' | $W/arderius-llm --socket $socket" |
+            python3 -c 'import json,sys;r=json.load(sys.stdin);assert not r["ok"]'
+        echo "PASS: real JSONL LLM Bridge via SSH, owner status/evidence and cross-account denial"
+    fi
 fi
