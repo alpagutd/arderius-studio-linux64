@@ -9,31 +9,11 @@
 #include <unistd.h>
 static Frame *current(ArWordSession *s){return page_word(&s->doc);}
 const char *ar_word_text(ArWordSession *s){Frame *f=current(s);return f?page_text(&s->doc,f):"";}
-static void reset(ArWordSession *s){ar_history_clear(&s->history);s->cursor=s->anchor=0;s->selecting=s->dirty=0;}
-int ar_word_init(ArWordSession *s){memset(s,0,sizeof *s);page_init(&s->doc);ar_history_init(&s->history,4u*1024u*1024u);return page_new(&s->doc,AR_MODE_WORD);}
-void ar_word_free(ArWordSession *s){ar_history_clear(&s->history);page_free(&s->doc);}
-int ar_word_new(ArWordSession *s,int discard){if((s->dirty&&!discard)||!page_new(&s->doc,AR_MODE_WORD))return 0;reset(s);s->path[0]=0;return 1;}
-int ar_word_open(ArWordSession *s,const char *path,int discard){
-    struct stat st;
-    if((s->dirty&&!discard)||!path||stat(path,&st)||!S_ISREG(st.st_mode))return 0;
-    char *abs=realpath(path,NULL);
-    if(!abs||strlen(abs)>=sizeof s->path){free(abs);return 0;}
-    PageDoc next;page_init(&next);
-    if(!page_load(&next,abs)||!page_word(&next)){page_free(&next);free(abs);return 0;}
-    page_free(&s->doc);s->doc=next;reset(s);strcpy(s->path,abs);free(abs);return 1;
-}
-int ar_word_save(ArWordSession *s,const char *path,int replace){
-    if(!path||!*path||!current(s)||strlen(path)>=sizeof s->path)return 0;
-    char copy[sizeof s->path];strcpy(copy,path);
-    char *slash=strrchr(copy,'/');const char *name=slash?slash+1:copy;
-    if(!*name||!strcmp(name,".")||!strcmp(name,".."))return 0;
-    if(slash)*slash=0;
-    char *dir=realpath(slash?(*copy?copy:"/"):".",NULL);if(!dir)return 0;
-    char full[sizeof s->path];int n=snprintf(full,sizeof full,"%s%s%s",dir,!strcmp(dir,"/")?"":"/",name);free(dir);
-    if(n<0||(size_t)n>=sizeof full)return 0;
-    struct stat st;if(!lstat(full,&st)&&(!S_ISREG(st.st_mode)||!replace))return 0;
-    if(!page_save(&s->doc,full))return 0;strcpy(s->path,full);s->dirty=0;return 1;
-}
+int ar_word_init(ArWordSession *s){return ar_office_init(s,AR_MODE_WORD);}
+void ar_word_free(ArWordSession *s){ar_office_free(s);}
+int ar_word_new(ArWordSession *s,int discard){return ar_office_new(s,AR_MODE_WORD,discard);}
+int ar_word_open(ArWordSession *s,const char *path,int discard){return ar_office_open(s,path,AR_MODE_WORD,discard);}
+int ar_word_save(ArWordSession *s,const char *path,int replace){return current(s)&&ar_office_save(s,path,replace);}
 void ar_word_select(ArWordSession *s,size_t pos,int extend){
     const char *text=ar_word_text(s);size_t n=strlen(text);if(pos>n)pos=n;
     while(pos&&((unsigned char)text[pos]&0xc0)==0x80)--pos;
@@ -84,8 +64,8 @@ int ar_word_font(ArWordSession *s,const char *name){
     s->dirty=1;return 1;
 }
 int ar_word_undo(ArWordSession *s,int redo){
-    if(!(redo?ar_history_redo(&s->history,&s->doc):ar_history_undo(&s->history,&s->doc)))return 0;
+    if(!ar_office_undo(s,redo))return 0;
     ar_word_select(s,s->cursor,0);s->dirty=1;return 1;
 }
 int ar_word_layout(ArWordSession *s,ArOfficeLayout layout){if(!change_layout(&s->doc,&s->history,layout))return 0;s->dirty=1;return 1;}
-int ar_word_pdf(ArWordSession *s,const char *path){return path&&*path&&!ar_fs_exists(path)&&page_pdf(&s->doc,path);}
+int ar_word_pdf(ArWordSession *s,const char *path){return current(s)&&ar_office_pdf(s,path);}

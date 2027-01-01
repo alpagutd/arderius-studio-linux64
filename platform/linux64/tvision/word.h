@@ -3,15 +3,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#include "../../../studio-preview/media-workspace-next/app/changes.h"
-#include "../../../studio-preview/media-workspace-next/app/export.h"
-typedef struct {
-    PageDoc doc;
-    ArHistory history;
-    char path[4096];
-    size_t cursor,anchor;
-    int selecting,dirty;
-} ArWordSession;
+#include "office_session.h"
+typedef ArOfficeSession ArWordSession;
 int ar_word_init(ArWordSession *);
 void ar_word_free(ArWordSession *);
 int ar_word_new(ArWordSession *,int discard);

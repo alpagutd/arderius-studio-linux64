@@ -20,18 +20,22 @@
 #define Uses_MsgBox
 #include <tvision/tv.h>
 #include "word.h"
+#include "sheet_session.h"
 #include "ui.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <memory>
+#include <new>
 #include <vector>
 #include <unistd.h>
 namespace {
 using namespace ard_tv;
-enum : ushort { cNew=2000,cOpen,cSave,cSaveAs,cUndo,cRedo,cAll,cBold,cItalic,cUnder,cFont,cSize,
-    cLeft,cCenter,cRight,cJustify,cClear,cPortrait,cLandscape,cMargins,cPDF,cHelp,cQuit };
+enum : ushort { cNew=150,cOpen,cSave,cSaveAs,cUndo,cRedo,cAll,cBold,cItalic,cUnder,cFont,cSize,
+    cLeft,cCenter,cRight,cJustify,cClear,cPortrait,cLandscape,cMargins,cPDF,cHelp,cNewWord,cNewSheet,cEditCell,cGoto,cCopy,cCut,cPaste,cCellClear,
+    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cQuit };
 const TColorAttr paper=0x70,bar=0x1F,selection=0x3F;
 struct Line {size_t a,b,next;};
 class WordView : public TView {
@@ -159,38 +163,152 @@ public:
         if(used){drawView();clearEvent(e);}else TView::handleEvent(e);
     }
 };
+#include "sheet_view.h"
 class OfficeApp : public TApplication {
-    ArWordSession &doc;WordView *view;
+    ArOfficeSession &doc;WordView *view=nullptr;SheetView *grid=nullptr;TView *active=nullptr;
+    std::unique_ptr<ArdDbWorkspace> database;
+    std::unique_ptr<ArdPivotTable> pivot;
+    void clearDb(){if(database)ard_workspace_close(database.get());database.reset();pivot.reset();}
+    void note(const std::string &text){if(grid)grid->status=text;else if(view)view->status=text;}
+    void rebuild(){
+        clearDb();if(active){deskTop->remove(active);TObject::destroy(active);}
+        view=nullptr;grid=nullptr;
+        if(doc.doc.mode==AR_MODE_SHEET){grid=new SheetView(deskTop->getExtent(),doc);active=grid;}
+        else{view=new WordView(deskTop->getExtent(),doc);active=view;}
+        deskTop->insert(active);active->select();
+        for(ushort c=cBold;c<=cMargins;c++){if(grid)disableCommand(c);else enableCommand(c);}
+        for(ushort c=cEditCell;c<=cMath;c++){if(grid)enableCommand(c);else disableCommand(c);}
+        // CSV import may create a spreadsheet from either workspace.
+        enableCommand(cCSVOpen);
+    }
+    bool commit(){return !grid||grid->commit();}
     bool save(bool as){
+        if(!commit())return false;
         char path[sizeof doc.path]={};if(doc.path[0])std::strcpy(path,doc.path);
-        if(as||!path[0]){if(!path[0])std::strcpy(path,"document.arp");if(!ask("Save document","Arderius Office document",path,sizeof path))return false;}
+        if(as||!path[0]){if(!path[0])std::strcpy(path,grid?"sheet.arp":"document.arp");if(!ask("Save document","Arderius Office document",path,sizeof path))return false;}
         bool replace=doc.path[0]&&!strcmp(path,doc.path);
         if(!replace&&access(path,F_OK)==0){
             if(messageBox("Replace document? A backup will be kept.",mfConfirmation|mfYesNoCancel)!=cmYes)return false;
             replace=true;
         }
-        if(!ar_word_save(&doc,path,replace)){messageBox("Document save failed.",mfError|mfOKButton);return false;}
-        view->status="Document saved";return true;
+        if(!ar_office_save(&doc,path,replace)){messageBox("Document save failed.",mfError|mfOKButton);return false;}
+        note("Document saved");return true;
     }
     bool switchOk(){
+        if(!commit())return false;
         if(!doc.dirty)return true;
         auto r=messageBox("Save modified document?",mfConfirmation|mfYesNoCancel);return r==cmNo||(r==cmYes&&save(false));
+    }
+    bool newMode(ArOfficeMode mode){
+        if(!switchOk()||!ar_office_new(&doc,mode,1))return false;
+        rebuild();note("New document");return true;
+    }
+    void dbOpen(bool create){
+        char path[1024]="data.db";
+        if(!ask(create?"Create SQLite database":"Open SQLite database","Separate database path",path,sizeof path))return;
+        if(!database)database.reset(new(std::nothrow) ArdDbWorkspace{});
+        if(!database){note("Not enough memory");return;}
+        if(ard_workspace_open(database.get(),path,create))pivot.reset();
+        note(database->status);
+    }
+    void dbImport(bool usePivot){
+        if(!database||!database->db||(usePivot&&!pivot)){note("Open a database and run the query or pivot first");return;}
+        char msg[160];ar_cells_import_sql(&doc,&database->grid,usePivot?pivot.get():nullptr,msg,sizeof msg);note(msg);
+    }
+    void dbQuery(){
+        if(!database||!database->db){note("Open a database first");return;}
+        char statement[ARD_SQL_QUERY];std::snprintf(statement,sizeof statement,"%s",database->query);
+        if(!ask("Execute SQL","One SQL statement (may modify this database)",statement,sizeof statement))return;
+        pivot.reset();if(ard_workspace_statement(database.get(),statement))ard_workspace_run(database.get());
+        note(database->status);
+    }
+    void dbPivot(){
+        if(!database||!database->db){note("Open a database first");return;}
+        ArdPivotSpec p{};std::strcpy(p.table,"records");std::strcpy(p.row,"name");std::strcpy(p.value,"quantity");
+        char aggregate[16]="SUM",filter[128]="";
+        if(!ask("Pivot Table","Table name",p.table,sizeof p.table)||
+           !ask("Pivot Table","Row field",p.row,sizeof p.row)||
+           !ask("Pivot Table","Column field (optional)",p.column,sizeof p.column)||
+           !ask("Pivot Table","Aggregate: SUM, COUNT, AVG, MIN, MAX",aggregate,sizeof aggregate))return;
+        const char *names[]={"SUM","COUNT","AVG","MIN","MAX"};
+        int a=0;while(a<5&&strcmp(aggregate,names[a]))a++;
+        if(a==5){note("Unknown aggregate");return;}p.aggregate=a;
+        if(a!=ARD_PIVOT_COUNT&&!ask("Pivot Table","Numeric value field",p.value,sizeof p.value))return;
+        if(!ask("Pivot Table","Filter field (optional)",p.filter_field,sizeof p.filter_field))return;
+        if(p.filter_field[0]){if(!ask("Pivot Table","Filter value",filter,sizeof filter))return;std::strcpy(p.filter_value,filter);}
+        pivot.reset(new(std::nothrow) ArdPivotTable{});
+        if(!pivot){note("Not enough memory");return;}
+        if(!ard_workspace_pivot(database.get(),&p,pivot.get()))pivot.reset();
+        note(database->status);
+    }
+    bool sheetCommand(ushort c){
+        if(!grid)return false;
+        if(c<cEditCell||c>cMath)return false;
+        if(c!=cEditCell&&!commit())return true;
+        char path[4096]={};
+        switch(c){
+        case cEditCell:grid->edit();break;
+        case cGoto:{char cell[24]="A1";uint32_t row,col;
+            if(ask("Go to cell","Cell address",cell,sizeof cell)){
+                if(ar_cell_address(cell,&row,&col))ar_cells_select(&doc,row,col,0);else note("Invalid cell address");
+            }break;}
+        case cCopy:note(ar_cells_copy(&doc)?"Range copied":"Copy failed");break;
+        case cCut:note(ar_cells_cut(&doc)?"Range cut":"Cut failed");break;
+        case cPaste:note(ar_cells_paste(&doc)?"Range pasted":"Paste failed");break;
+        case cCellClear:note(ar_cells_clear(&doc)?"Cells cleared":"Clear failed");break;
+        case cFillDown:case cFillRight:{
+            auto r=ar_cells_range(&doc);
+            uint64_t count=static_cast<uint64_t>(r.r1-r.r0+1)*(r.c1-r.c0+1);
+            if(count>100000&&messageBox("Fill a large range? This may allocate many cells.",mfConfirmation|mfYesNoCancel)!=cmYes)break;
+            note(ar_cells_fill(&doc,c==cFillRight)?"Range filled":"Fill failed");break;}
+        case cCSVSave:std::strcpy(path,"sheet.csv");if(ask("Export CSV","New CSV file",path,sizeof path))note(ar_cells_csv_save(&doc,path)?"CSV exported":"CSV export failed (existing file protected)");break;
+        case cDbOpen:dbOpen(false);break;case cDbCreate:dbOpen(true);break;
+        case cDbClose:clearDb();note("Database closed");break;
+        case cDbQuery:dbQuery();break;case cDbImport:dbImport(false);break;
+        case cPivot:dbPivot();break;case cPivotImport:dbImport(true);break;
+        case cMath:messageBox("SUM, AVERAGE, COUNT, IF, scientific functions, statistics and matrix functions use the shared engine. MDETERM and INDEX(MINVERSE(...),row,col) use optional LAPACK for advanced matrices.",mfInformation|mfOKButton);break;
+        }
+        return true;
     }
     void apply(ArFormat p,unsigned clear=0,bool para=false){
         view->status=ar_word_format(&doc,p,clear,para)?"Format applied":"Select text or a nonempty paragraph first";
     }
     void command(ushort c){
-        char path[4096]={};Frame *f=page_word(&doc.doc);ArFormat old=ar_rich_at(&f->rich,ar_word_start(&doc)),p{};ArOfficeLayout layout=doc.doc.layout;
+        char path[4096]={};
         switch(c){
-        case cNew:if(switchOk()&&ar_word_new(&doc,1)){view->status="New document";view->reset();}break;
-        case cOpen:if(switchOk()&&ask("Open document","Word document (.arp)",path,sizeof path)){
-            if(ar_word_open(&doc,path,1)){view->status="Document opened";view->reset();}
-            else messageBox("Cannot open as a word document. Use X11 Office for DTP or spreadsheets.",mfError|mfOKButton);
+        case cNew:newMode(doc.doc.mode);break;
+        case cNewWord:newMode(AR_MODE_WORD);break;
+        case cNewSheet:newMode(AR_MODE_SHEET);break;
+        case cOpen:if(switchOk()&&ask("Open document","Word or Spreadsheet (.arp)",path,sizeof path)){
+            if(ar_office_open(&doc,path,static_cast<ArOfficeMode>(0),1)){rebuild();note("Document opened");}
+            else messageBox("Cannot open document. DTP is available in X11 Office.",mfError|mfOKButton);
+        }break;
+        case cCSVOpen:if(switchOk()&&ask("Import CSV","CSV file (opens as new spreadsheet)",path,sizeof path)){
+            if(ar_cells_csv_open(&doc,path,1)){rebuild();note("CSV imported");}else note("CSV import failed; document retained");
         }break;
         case cSave:save(false);break;case cSaveAs:save(true);break;
-        case cUndo:if(ar_word_undo(&doc,0))view->status="Undo";break;
-        case cRedo:if(ar_word_undo(&doc,1))view->status="Redo";break;
-        case cAll:ar_word_select(&doc,0,0);ar_word_select(&doc,std::strlen(ar_word_text(&doc)),1);break;
+        case cUndo:case cRedo:if(commit()){
+            bool ok=view?ar_word_undo(&doc,c==cRedo):ar_office_undo(&doc,c==cRedo);note(ok?(c==cRedo?"Redo":"Undo"):"Nothing to undo/redo");
+        }break;
+        case cAll:if(grid){if(commit()){
+            ar_cells_select(&doc,0,0,0);ar_cells_select(&doc,SHEET_ROWS-1,SHEET_COLS-1,1);
+            // Keep the active cell at A1 while selecting the whole sparse grid.
+            doc.anchor_row=doc.row;doc.anchor_col=doc.col;doc.row=doc.col=0;
+        }}else{ar_word_select(&doc,0,0);ar_word_select(&doc,std::strlen(ar_word_text(&doc)),1);}break;
+        case cPDF:if(commit()){std::strcpy(path,grid?"sheet.pdf":"document.pdf");
+            if(ask("Export PDF","New PDF path",path,sizeof path)){
+                if(ar_office_pdf(&doc,path))note("PDF exported");else messageBox("PDF export failed. Choose a new path; rich text needs Pango/Cairo.",mfError|mfOKButton);
+            }}break;
+        case cHelp:messageBox(grid?"Type to replace a cell; F4 edits it. Enter/Tab applies; Esc cancels. Arrows and Shift+arrows navigate/select; Ctrl+G jumps to an address. Sheet/Data menus contain range, CSV, SQL and Pivot operations. F2 Save, F9 PDF.":"F2 Save, F3 Open, F9 Export PDF. Shift+arrows or Ctrl+A select. Ctrl+B/U and Alt+I format text. Font size and family are saved in the shared ARP document and used by PDF. Terminal display uses fixed-width cells.",mfInformation|mfOKButton);break;
+        default:
+            if(sheetCommand(c))break;
+            if(view)wordCommand(c);
+        }
+        active->drawView();
+    }
+    void wordCommand(ushort c){
+        char path[4096]={};Frame *f=page_word(&doc.doc);ArFormat old=ar_rich_at(&f->rich,ar_word_start(&doc)),p{};ArOfficeLayout layout=doc.doc.layout;
+        switch(c){
         case cBold:p.mask=AR_R_BOLD;p.bold=!(old.mask&AR_R_BOLD?old.bold:f->style.bold);apply(p);break;
         case cItalic:p.mask=AR_R_ITALIC;p.italic=!old.italic;apply(p);break;
         case cUnder:p.mask=AR_R_UNDER;p.under=!old.under;apply(p);break;
@@ -205,26 +323,27 @@ class OfficeApp : public TApplication {
         case cPortrait:case cLandscape:layout.word_landscape=c==cLandscape;if(ar_word_layout(&doc,layout))view->status="Page layout changed";break;
         case cMargins:std::snprintf(path,sizeof path,"%u",layout.word_margin);
             if(ask("Page margin","15 to 75 logical units",path,sizeof path)){char *end=nullptr;long v=std::strtol(path,&end,10);if(*end||v<15||v>75)view->status="Invalid margin";else{layout.word_margin=static_cast<uint32_t>(v);if(ar_word_layout(&doc,layout))view->status="Margin changed";}}break;
-        case cPDF:std::strcpy(path,"document.pdf");
-            if(ask("Export PDF","New PDF path",path,sizeof path)){
-                if(ar_word_pdf(&doc,path))view->status="PDF exported";else messageBox("PDF export failed. Choose a new path and install Pango/Cairo for rich text.",mfError|mfOKButton);
-            }break;
-        case cHelp:messageBox("F2 Save, F3 Open, F9 Export PDF. Shift+arrows or Ctrl+A select.\nCtrl+B/U and Alt+I format text. Font size and family are saved in the shared ARP document and used by PDF.\nTerminal display uses fixed-width cells.",mfInformation|mfOKButton);break;
         }
-        view->drawView();
     }
 public:
-    OfficeApp(ArWordSession &d):TProgInit(&initStatusLine,&initMenuBar,&initDeskTop),doc(d){view=new WordView(deskTop->getExtent(),doc);deskTop->insert(view);view->select();}
+    OfficeApp(ArOfficeSession &d):TProgInit(&initStatusLine,&initMenuBar,&initDeskTop),doc(d){rebuild();}
+    ~OfficeApp(){clearDb();}
     static TMenuBar *initMenuBar(TRect r){
         r.b.y=r.a.y+1;
         return new TMenuBar(r,*new TSubMenu("~F~ile",kbAltF)+
-            *new TMenuItem("New Word Document",cNew,kbCtrlN)+*new TMenuItem("Open...",cOpen,kbF3)+*new TMenuItem("Save",cSave,kbF2)+*new TMenuItem("Save As...",cSaveAs,kbShiftF2)+
+            *new TMenuItem("New",cNew,kbCtrlN)+*new TMenuItem("New Word Document",cNewWord,kbNoKey)+*new TMenuItem("New Spreadsheet",cNewSheet,kbNoKey)+newLine()+*new TMenuItem("Open...",cOpen,kbF3)+*new TMenuItem("Save",cSave,kbF2)+*new TMenuItem("Save As...",cSaveAs,kbShiftF2)+
             *new TMenuItem("Export PDF...",cPDF,kbF9)+newLine()+*new TMenuItem("Exit",cQuit,kbAltX)+
             *new TSubMenu("~E~dit",kbAltE)+*new TMenuItem("Undo",cUndo,kbCtrlZ)+*new TMenuItem("Redo",cRedo,kbCtrlY)+*new TMenuItem("Select All",cAll,kbCtrlA)+
             *new TSubMenu("F~o~rmat",kbAltO)+*new TMenuItem("Bold",cBold,kbCtrlB)+*new TMenuItem("Italic",cItalic,kbAltI)+*new TMenuItem("Underline",cUnder,kbCtrlU)+
             *new TMenuItem("Font Family...",cFont,kbNoKey)+*new TMenuItem("Point Size...",cSize,kbNoKey)+newLine()+
             *new TMenuItem("Align Left",cLeft,kbNoKey)+*new TMenuItem("Center",cCenter,kbNoKey)+*new TMenuItem("Align Right",cRight,kbNoKey)+*new TMenuItem("Justify",cJustify,kbNoKey)+*new TMenuItem("Clear Formatting",cClear,kbNoKey)+
             *new TSubMenu("~P~age",kbAltP)+*new TMenuItem("Portrait",cPortrait,kbNoKey)+*new TMenuItem("Landscape",cLandscape,kbNoKey)+*new TMenuItem("Margins...",cMargins,kbNoKey)+
+            *new TSubMenu("~S~heet",kbAltS)+*new TMenuItem("Edit Cell",cEditCell,kbF4)+*new TMenuItem("Go to Cell...",cGoto,kbCtrlG)+newLine()+
+            *new TMenuItem("Cut Range",cCut,kbCtrlX)+*new TMenuItem("Copy Range",cCopy,kbCtrlC)+*new TMenuItem("Paste Range",cPaste,kbCtrlV)+
+            *new TMenuItem("Clear Range",cCellClear,kbNoKey)+*new TMenuItem("Fill Down",cFillDown,kbCtrlD)+*new TMenuItem("Fill Right",cFillRight,kbCtrlR)+newLine()+
+            *new TMenuItem("Import CSV...",cCSVOpen,kbNoKey)+*new TMenuItem("Export CSV...",cCSVSave,kbNoKey)+*new TMenuItem("Formula Functions...",cMath,kbNoKey)+
+            *new TSubMenu("~D~ata",kbAltD)+*new TMenuItem("~O~pen SQLite...",cDbOpen,kbF5)+*new TMenuItem("Create SQLite...",cDbCreate,kbNoKey)+*new TMenuItem("Close Database",cDbClose,kbNoKey)+newLine()+
+            *new TMenuItem("~E~xecute SQL...",cDbQuery,kbF6)+*new TMenuItem("~I~mport Result",cDbImport,kbF7)+*new TMenuItem("Build ~P~ivot...",cPivot,kbF8)+*new TMenuItem("Import Pi~v~ot",cPivotImport,kbNoKey)+
             *new TSubMenu("~H~elp",kbAltH)+*new TMenuItem("Keys...",cHelp,kbF1));
     }
     static TStatusLine *initStatusLine(TRect r){r.a.y=r.b.y-1;return new TStatusLine(r,*new TStatusDef(0,0xFFFF)+*new TStatusItem("~F2~ Save",kbF2,cSave)+*new TStatusItem("~F3~ Open",kbF3,cOpen)+*new TStatusItem("~F9~ PDF",kbF9,cPDF)+*new TStatusItem("~Alt-X~ Exit",kbAltX,cQuit)+*new TStatusItem(nullptr,kbF10,cmMenu));}
@@ -238,10 +357,11 @@ public:
 };
 }
 int main(int argc,char **argv){
-    if(argc>2||(argc==2&&!std::strcmp(argv[1],"--help"))){std::printf("Usage: %s [word-document.arp]\n",argv[0]);return argc>2?2:0;}
+    if(argc>2||(argc==2&&!std::strcmp(argv[1],"--help"))){std::printf("Usage: %s [document.arp | --sheet]\n",argv[0]);return argc>2?2:0;}
     if(!isatty(STDIN_FILENO)||!isatty(STDOUT_FILENO)){std::fprintf(stderr,"A terminal is required.\n");return 2;}
-    ArWordSession d;if(!ar_word_init(&d))return 1;
-    if(argc==2&&!ar_word_open(&d,argv[1],0)){std::fprintf(stderr,"Cannot open as a word document: %s\n",argv[1]);ar_word_free(&d);return 1;}
+    ArOfficeSession d;bool sheet=argc==2&&!std::strcmp(argv[1],"--sheet");
+    if(!ar_office_init(&d,sheet?AR_MODE_SHEET:AR_MODE_WORD))return 1;
+    if(argc==2&&!sheet&&!ar_office_open(&d,argv[1],static_cast<ArOfficeMode>(0),0)){std::fprintf(stderr,"Cannot open Word or Spreadsheet document: %s\n",argv[1]);ar_office_free(&d);return 1;}
     {OfficeApp app(d);app.run();}
-    ar_word_free(&d);return 0;
+    ar_office_free(&d);return 0;
 }

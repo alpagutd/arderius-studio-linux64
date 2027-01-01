@@ -55,7 +55,7 @@ Use `--test-core` for editor/host integration tests without Tvision SDK.
 ## Boundaries
 This is a terminal debugger and source-project workbench, not full X11 feature
 parity. Visual RAD editing, syntax palette, clipboard, advanced editor assistance,
-Spreadsheet, DTP, DAW and Video terminal workspaces remain separate future phases. The terminal displays UTF-8 with Tvision and
+DTP, DAW and Video terminal workspaces remain separate future phases. The terminal displays UTF-8 with Tvision and
 keeps cursor movement/deletion on code-point boundaries; full grapheme-aware
 editing, tab alignment and clipboard support are not yet implemented.
 The existing language-specific debugger limits still apply.
@@ -84,5 +84,41 @@ them, but the terminal editor itself has no graphical link dependency.
 The terminal uses fixed-width screen cells, so stored typeface/size and precise
 print layout are displayed in PDF, not simulated in the terminal. This first
 workspace does not yet support clipboard, on-screen proportional glyph layout,
-spelling dialog, DOCX/ODT import, or the spreadsheet and DTP workspaces.
-Other ARP modes are refused without changing the open word document.
+spelling dialog or DOCX/ODT import. DTP files are refused without changing the current document.
+
+## Phase 4: Spreadsheet (same Office executable)
+
+```sh
+bash platform/linux64/tvision-office-build.sh --test
+build/linux64/arderius-office-tui --sheet
+build/linux64/arderius-office-tui budget.arp
+```
+
+File > New Spreadsheet / New Word Document selects a workspace; opening
+an ARP detects its document mode and switches views. Saving, history, dirty
+guards and PDF remain shared. Only one document model is active at a time.
+
+- Type to replace a cell, F4 to edit existing text/formula. Enter or Tab
+  commits, Escape cancels. Arrows, Shift+arrows, mouse and Ctrl+G navigate and
+  select; scrolling uses the existing sparse million-row worksheet, not a
+  full allocated grid. The formula bar shows input, cells show calculated values.
+- Sheet menu: copy/cut/paste, clear, fill down/right, CSV import/export.
+  Range commands share the X11 formula translation and atomic cell history.
+  CSV opens a new, unsaved worksheet rather than overwriting the source CSV.
+- Data menu: open/create/close SQLite, F6 execute one statement, F7 import a
+  complete query result, F8 build a grouped/cross-tab Pivot. Choose an empty
+  target range; both X11 and terminal use one protected import implementation.
+  SQL/Pivot preview size follows the existing shared bounded query workbench;
+  incomplete or truncated results are rejected rather than silently imported.
+- Mathematical, statistical and matrix functions use the existing sheet engine.
+  Small calculations run internally; advanced matrices lazily load system
+  LAPACK. Without it, advanced matrix functions return #N/A; basic formulas work.
+  SQLite is likewise loaded only when requested.
+- F2 saves ARP with numbered backups; F9 exports PDF. No graphical library is
+  linked directly into the terminal executable. Rich print libraries are optional.
+- Internal spreadsheet clipboard is per active document. Multiple worksheets,
+  rich cell styles, GUI charts and DTP are not yet exposed by this terminal view.
+
+Acceptance tests verify the same ARP model, sparse cells and translations,
+real SQLite SELECT/Pivot, non-overwrite and undo, optional LAPACK, and real PTY
+formula entry, range copy/paste, database import, PDF and workspace switch.

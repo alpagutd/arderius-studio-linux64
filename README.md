@@ -148,6 +148,8 @@ debugger workbench as `build/linux64/arderius-ide-tui`. The existing X11
 suite remains the default. See [terminal build and controls](platform/linux64/TVISION.md).
 
 
-The first terminal Office workspace uses the same ARP word documents and PDF
-engine as X11: `bash platform/linux64/tvision-office-build.sh --test` builds
+Terminal Office includes Word Processor and Spreadsheet using the same ARP
+documents, calculation engine, SQLite/Pivot and PDF pipeline as X11: `bash platform/linux64/tvision-office-build.sh --test` builds
 `build/linux64/arderius-office-tui`. Pango/Cairo runtime packages enable rich PDF.
+
+Launch the Spreadsheet directly with `build/linux64/arderius-office-tui --sheet`.

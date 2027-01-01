@@ -15,11 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install optional terminal SDK
-        run: sudo apt-get update && sudo apt-get install -y build-essential cmake curl git pkg-config libncurses-dev libsqlite3-dev libpangocairo-1.0-0 fonts-dejavu-core poppler-utils
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake curl git pkg-config libncurses-dev libsqlite3-dev liblapack3 libpangocairo-1.0-0 fonts-dejavu-core poppler-utils
       - name: Build and test the real terminal frontend without X11
         run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-build.sh --test
-      - name: Shared Office and real terminal word processor
-        run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_REQUIRE_TYPOGRAPHY=1 ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-office-build.sh --test
+      - name: Shared Office and real terminal Word / Spreadsheet
+        run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_REQUIRE_TYPOGRAPHY=1 ARDERIUS_REQUIRE_LAPACK=1 ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-office-build.sh --test
       - name: Verify no graphical runtime dependency
         run: |
           ldd build/linux64/arderius-ide-tui build/linux64/arderius-office-tui

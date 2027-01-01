@@ -35,6 +35,7 @@
 #endif
 #ifdef ARD_LINUX_DATABASE
 #include "db_workspace.h"
+#include "db_sheet.h"
 #include <sys/stat.h>
 #endif
 #define BG 0xEDF1F3

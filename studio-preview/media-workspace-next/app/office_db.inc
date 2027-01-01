@@ -34,22 +34,9 @@ static void office_db_toggle(void){if(!commit())return;office_db_panel=!office_d
 static int office_db_import(int pivot){
  if(!commit())return 0;
  if(pivot&&!office_db_pivot_ready){message("Build a pivot first");return 0;}
- ArtSqlGrid *g=&office_db.grid;int nr=pivot?office_pivot_table.rows:g->rows+1,nc=pivot?office_pivot_table.cols:g->columns;
- if((!pivot&&g->more)||!nc||!nr){message("No complete result; narrow SQL query or filter");return 0;}
- if(nr>(int)(SHEET_ROWS-row)||nc>(int)(SHEET_COLS-col)){message("Result does not fit the worksheet");return 0;}
- ArCellEdit edits[ARD_PIVOT_SIZE*ARD_PIVOT_SIZE];char values[ARD_PIVOT_SIZE*ARD_PIVOT_SIZE][ARTSQL_USER_CELL+2];size_t n=0;
- for(int r=0;r<nr;r++)for(int c=0;c<nc;c++){
-  if(*sheet_input(&doc.sheet,row+r,col+c)){message("Target contains data; select an empty range");return 0;}
-  const char *v=pivot?office_pivot_table.cell[r][c]:r?g->cells[r-1][c]:g->headers[c];
-  if(!*v)continue;
-  /* Treat external formula-like content as literal. Preserve data and prevent
-     CSV/worksheet formula injection; genuine numeric negatives remain numeric. */
-  char *end=NULL;strtod(v,&end);int numeric=end&&end!=v&&!*end;
-  snprintf(values[n],sizeof values[n],"%s%s",!numeric&&(*v=='='||*v=='+'||*v=='-'||*v=='@')?"'":"",v);
-  edits[n]=(ArCellEdit){row+(uint32_t)r,col+(uint32_t)c,values[n]};++n;
- }
- if(!change_cells(&model,&history,edits,n)){message("Cell import failed without partial changes");return 0;}
- dirty=1;message(pivot?"Pivot imported (one Undo)":"SQL result imported (one Undo)");return 1;
+ char msg[sizeof status];
+ int ok=ard_db_sheet_import(&model,&history,row,col,&office_db.grid,pivot?&office_pivot_table:NULL,msg,sizeof msg);
+ message(msg);if(ok)dirty=1;return ok;
 }
 static const char *const office_db_buttons[]={"New Database","Open Database","Close Database","Tables / Views","Fields","SQL Editor","Execute SQL","SQL Templates","Import Result","Pivot Table","Import Pivot"};
 static void office_db_draw(void){
