@@ -1,7 +1,7 @@
 # Office engine roadmap
 
 Arderius is a lightweight C office suite, not a port or a visual clone of
-AbiWord or Gnumeric. Keep one document/worksheet model for Turbo Vision,
+AbiWord, Gnumeric or Xara LX. Keep one document/worksheet model for Turbo Vision,
 X11, Lua, and exports. Improve user-visible correctness before broadening
 the interface or adding dependencies.
 
@@ -21,9 +21,19 @@ the interface or adding dependencies.
   preserve text/structure separately from visual layout and rendering;
   edit small portions without copying a whole document, then reflow only
   affected paragraphs/pages. Use the same text core for Word and DTP.
+- [Xara LX document nodes](https://fossies.org/linux/XaraLX/Kernel/node.h),
+  [graphics attributes](https://fossies.org/linux/XaraLX/Kernel/nodeattr.h),
+  [paths](https://fossies.org/linux/XaraLX/Kernel/nodepath.h),
+  [clipping](https://fossies.org/linux/XaraLX/Kernel/nodeclip.h) and
+  [undoable operations](https://fossies.org/linux/XaraLX/Kernel/ops.h):
+  separate vector geometry, object/attribute hierarchy, render traversal
+  and reversible editing. Adapt those architectural ideas to DTP's
+  existing C document model and shared painter, rather than porting Xara.
 - Study behavior and architecture; write original implementations and
-  regression cases. AbiWord and Gnumeric are GPL projects. Do not import
-  their GPL code into the Apache-2.0 core, or change the repository license.
+  regression cases. AbiWord and Gnumeric are GPL projects; the studied
+  Xara LX source release is GPL-2.0 with additional permissions in its
+  notices. Do not import their GPL code into the Apache-2.0 core, or
+  change the repository license.
   Existing optional libraries keep their own licenses.
 
 ## Implementation order (small useful releases)
@@ -45,6 +55,64 @@ waiting for advanced spreadsheet interchange. Favor practical user feedback
 time-consuming repetitive benchmarking. Establish a baseline and remeasure
 at significant release milestones. Keep existing optional Pango/Cairo
 typography and LAPACK math backends; no GTK/Qt dependency in the core.
+
+## DTP track — document graphics inspired by Xara LX
+
+Pair the AbiWord-inspired story/layout engine with an original Xara LX-inspired
+vector and object engine. DTP remains page-oriented: linked text frames,
+live worksheet tables/charts, graphics, and print output share one document.
+Do not reproduce Xara's UI or depend on its drawing binaries.
+
+### Existing foundation
+
+- `app/page.h` / `app/page.c`: stable frame IDs, ordered flat frame list,
+  page geometry, linked text stories, editable tables/charts, images,
+  rectangles and ellipses; current layer commands reorder frames.
+- `core/geometry.c`: rectangle-based transforms, rotation/flip and hit tests.
+- `app/render_page.c` / `core/render.h`: shared painter for page output
+  (basic fills, text, images, rectangle/ellipse shapes); PDF and X11 use
+  the same page model. Native text metrics are optional.
+- `app/changes.c` / `core/history.c`: existing undo operations.
+  `app/pagefile.c`: versioned ARP reader/writer.
+
+### Small development increments
+
+| DTP revision | Proposed engine work | Acceptance |
+| --- | --- | --- |
+| D1 | Shape-aware hit testing, accurate transformed bounds, alignment/distribution, snapping and reversible multi-object transforms | Select the visible object rather than its empty bounding box; align a selection precisely; undo restores all objects. |
+| D2 | Explicit named layers (order, visible, locked, printable), stable parent/group IDs and nested groups without a heavy C++ hierarchy | Group/ungroup, move a layer, hide or lock objects, save/reopen, undo/redo; hidden/nonprintable items do not leak into PDF. Existing ARP frames migrate to a default layer. |
+| D3 | A compact path model (move, line, cubic Bézier, close), editable control points, fill rules, stroke width/color/join/cap, affine transforms | Create and edit arbitrary paths and reproduce them as vectors in PDF/X11, with matching hit tests and undo. |
+| D4 | Reusable fill/stroke attributes, linear/radial gradients, opacity, clipping and bounded dirty-region rendering | Reuse styles across objects; clipped or transparent graphics print correctly; edits invalidate affected regions only. Add each painter capability with backend tests rather than silently approximating it. |
+| D5 | Shared Word/DTP story styles and paragraph cache (R6/R7), linked and multi-column frames, text wrapping around graphics, overflow reporting | Edit text across pages with live reflow around objects; no hidden overflow; preserve fonts, styles and physical page dimensions. |
+| D6 | Master pages and guides, reusable objects, page numbering, bleed/crop marks; SVG/PDF interchange and preflight (font/image integrity). Study CMYK/ICC and PDF/X as a separate later increment. | Build a brochure/catalog with consistent pages and vector graphics; explicitly report unsupported interchange and print features. |
+
+### Architecture and constraints
+
+- Keep existing `PageDoc` and stable IDs as the authority; extend it
+  incrementally. A group references child IDs instead of duplicating frame
+  contents. Validate parent links, ownership, cycle/depth limits, and layer
+  ordering. Store geometry, drawing attributes and the text story separately.
+- Keep physical page geometry independent of display zoom and use the same
+  affine math and clipping rules for hit testing, preview and export.
+  Prefer simple C arrays and optional payloads to per-object framework
+  overhead. Reuse existing optional Pango/Cairo where suitable; retain a
+  portable backend with explicit capability reporting.
+- The existing painter and edit history are the extension points; no
+  independent TUI and X11 document engines. The terminal provides precise
+  keyboard/property editing and access to F9/PDF preview, not a promise of
+  pixel-exact vector drawing in a character grid. X11 supplies graphical
+  path and selection controls.
+- Extend the file format only for new persisted features; preserve legacy
+  ARP loading and refuse unsupported versions instead of corrupting data.
+  Test old and new round trips, nested group transforms, selection,
+  undo/redo, clipping, page scaling/zoom, and exported PDF geometry.
+- Start with D1 alongside the next Spreadsheet/Word revision. D5 shares
+  R6/R7; do not wait for R8 to improve DTP. No Xara-derived code is copied,
+  and no new runtime dependency is implied by this roadmap.
+
+All D1–D6 items are proposed, not implemented. The source inspection is
+architectural (public headers and operation interfaces), not a complete
+port or a claim of Xara feature parity.
 
 ## Revision 2 details and boundaries
 
