@@ -45,7 +45,7 @@ int ar_office_macro(PageDoc *doc,ArHistory *history,uint32_t selected,const char
  if(!ar_lua_run_file(path,setup,&c,5000,out,cap)){dispose(edit);return 0;}
  if(!edit->has_sheet&&!edit->root){dispose(edit);return 1;}
  size_t bytes=sizeof *edit+edit->sheet.capacity*sizeof(SheetCell)+doc->data.sheet.capacity*sizeof(SheetCell);
- if(edit->has_sheet){for(size_t i=0;i<edit->sheet.count;i++)bytes+=strlen(edit->sheet.cells[i].input)+1;for(size_t i=0;i<doc->data.sheet.count;i++)bytes+=strlen(doc->data.sheet.cells[i].input)+1;}
+ if(edit->has_sheet){for(size_t i=0;i<edit->sheet.count;i++)bytes+=strlen(edit->sheet.cells[i].input)+1+(edit->sheet.cells[i].text_cache?strlen(edit->sheet.cells[i].text_cache)+1:0);for(size_t i=0;i<doc->data.sheet.count;i++)bytes+=strlen(doc->data.sheet.cells[i].input)+1+(doc->data.sheet.cells[i].text_cache?strlen(doc->data.sheet.cells[i].text_cache)+1:0);}
  if(edit->root){Frame *f=page_find(doc,edit->root);bytes+=strlen(edit->text)+1+(f->text?strlen(f->text)+1:0)+ar_rich_bytes(&edit->rich)+ar_rich_bytes(&f->rich);}
  ArChange change={edit,swap,dispose,bytes};if(!swap(doc,edit,1)){dispose(edit);snprintf(out,cap,"Macro target changed");return 0;}
  if(!ar_history_record(history,change)){swap(doc,edit,0);dispose(edit);snprintf(out,cap,"Cannot record macro undo");return 0;}*changed=1;return 1;

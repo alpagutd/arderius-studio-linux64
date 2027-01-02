@@ -54,6 +54,9 @@ int main(int argc,char **argv){
     FILE *ids=fopen("ids.csv","wb");assert(ids);fputs("Code,Value\n00123,10.50\n",ids);assert(!fclose(ids));
     assert(ar_cells_csv_open(&s,"ids.csv",1));
     assert(sheet_value(&s.doc.data.sheet,1,0).type==SV_TEXT&&!strcmp(sheet_text_value(&s.doc.data.sheet,1,0),"00123"));
+    put(&s,1,2,"=A2&\"-X\"");assert(!strcmp(sheet_text_value(&s.doc.data.sheet,1,2),"00123-X"));
+    assert(ar_office_undo(&s,0)&&sheet_value(&s.doc.data.sheet,1,2).type==SV_BLANK);
+    assert(ar_office_undo(&s,1)&&!strcmp(sheet_text_value(&s.doc.data.sheet,1,2),"00123-X"));
     value(&s,1,1,10.5);assert(ar_office_new(&s,AR_MODE_SHEET,1));unlink("ids.csv");
 
     ArdDbWorkspace w={0};assert(ard_workspace_open(&w,"data.db",1));

@@ -33,6 +33,8 @@ static int append(char **out,size_t *n,size_t *cap,const char *s,size_t len){if(
 char *ar_formula_shift(const char *s,int64_t dr,int64_t dc){
  char *out=NULL;size_t n=0,cap=0;if(*s!='='){if(!append(&out,&n,&cap,s,strlen(s)))return NULL;return out;}
  const char *p=s;while(*p){const char *e;uint32_t r,c;int ar,ac;char b[40];size_t k;
+ /* References inside quoted formula strings are literal characters. */
+ if(*p=='"'){const char *start=p++;while(*p){if(*p++=='"'){if(*p=='"'){p++;continue;}break;}}if(!append(&out,&n,&cap,start,(size_t)(p-start)))goto bad;continue;}
  if((p==s||(!wordch((unsigned char)p[-1])&&p[-1]!='.'&&p[-1]!='$'))&&reference(p,&e,&r,&c,&ar,&ac)){
  int64_t rr=(int64_t)r+(ar?0:dr),cc=(int64_t)c+(ac?0:dc);if(rr<0||rr>=SHEET_ROWS||cc<0||cc>=SHEET_COLS){strcpy(b,"#REF!");}else{char col[16];sheet_column((uint32_t)cc,col,sizeof col);snprintf(b,sizeof b,"%s%s%s%lu",ac?"$":"",col,ar?"$":"",(unsigned long)rr+1);}k=strlen(b);if(!append(&out,&n,&cap,b,k))goto bad;p=e;
  }else{if(!append(&out,&n,&cap,p,1))goto bad;p++;}}

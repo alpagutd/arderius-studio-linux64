@@ -85,7 +85,7 @@ from the current default branch. ARM64 remains a portability target, not a
 supported release platform. See the [roadmap](docs/ROADMAP.md) and
 [technical overview](docs/TECHNICAL-OVERVIEW.md) for limitations.
 
-**Office engine revision 1 (candidate):** reliable CSV/SQL identifiers, UTF-8 BOM handling, consistent literal text and MOD arithmetic. [Engine notes](docs/OFFICE-ENGINE-R1.md).
+**Office engine revision 2 (candidate):** preserves R1 CSV/SQL identifiers, UTF-8 BOM handling and MOD arithmetic; adds string-valued formulas, concatenation and conditional text. [Engine notes](docs/OFFICE-ENGINE-R1.md) · [Engine development roadmap](docs/OFFICE-ENGINE-ROADMAP.md).
 
 ## Quick start
 

@@ -13,8 +13,8 @@ int main(void){
  script("while true do end");assert(!ar_lua_run_file(file,NULL,NULL,20,out,sizeof out));assert(strstr(out,"time budget"));
  script("not valid lua");assert(!ar_lua_run_file(file,NULL,NULL,100,out,sizeof out));puts("PASS: real Lua, restricted macro libraries, diagnostics and runaway guard");
  PageDoc d;page_init(&d);ArHistory h;ar_history_init(&h,1024*1024);assert(page_new(&d,AR_MODE_SHEET));
- assert(sheet_set(&d.data.sheet,0,0,"5"));assert(sheet_set(&d.data.sheet,3,0,"'00123"));script("assert(office.mode()=='sheet'); assert(office.cell(4,1)=='00123'); office.set_cell(1,2,7); office.set_cell(1,3,'=A1+B1'); assert(office.cell(1,3)==12)");
- assert(ar_office_macro(&d,&h,0,file,out,sizeof out,&changed)&&changed);assert(sheet_value(&d.data.sheet,0,2).number==12);assert(ar_history_undo(&h,&d));assert(!*sheet_input(&d.data.sheet,0,2));assert(ar_history_redo(&h,&d));assert(sheet_value(&d.data.sheet,0,2).number==12);
+ assert(sheet_set(&d.data.sheet,0,0,"5"));assert(sheet_set(&d.data.sheet,3,0,"'00123"));script("assert(office.mode()=='sheet'); assert(office.cell(4,1)=='00123'); office.set_cell(4,2,'=A4&\"-X\"'); assert(office.cell(4,2)=='00123-X'); office.set_cell(1,2,7); office.set_cell(1,3,'=A1+B1'); assert(office.cell(1,3)==12)");
+ assert(ar_office_macro(&d,&h,0,file,out,sizeof out,&changed)&&changed);assert(sheet_value(&d.data.sheet,0,2).number==12);assert(!strcmp(sheet_text_value(&d.data.sheet,3,1),"00123-X"));assert(ar_history_undo(&h,&d));assert(!*sheet_input(&d.data.sheet,0,2)&&!*sheet_input(&d.data.sheet,3,1));assert(ar_history_redo(&h,&d));assert(sheet_value(&d.data.sheet,0,2).number==12);assert(!strcmp(sheet_text_value(&d.data.sheet,3,1),"00123-X"));
  script("office.set_cell(1,1,99); error('rollback')");assert(!ar_office_macro(&d,&h,0,file,out,sizeof out,&changed));assert(sheet_value(&d.data.sheet,0,0).number==5);
  ar_history_clear(&h);assert(page_new(&d,AR_MODE_WORD));Frame *f=page_word(&d);assert(f);assert(page_set_text(&d,f->id,"Original"));
  assert(ar_rich_apply(&f->rich,0,8,(ArFormat){.mask=AR_R_BOLD,.bold=1},0));

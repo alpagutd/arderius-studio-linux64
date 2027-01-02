@@ -9,13 +9,16 @@
 #include <stdlib.h>
 #include <string.h>
 #define DEPTH_MAX 128u
-static Sv val(SvType t,double n,SvError e){Sv v={t,e,n};return v;}
+#define TEXT_MAX (1024u*1024u)
+#define TEXT_TEMP_MAX (4u*1024u*1024u)
+static Sv val(SvType t,double n,SvError e){Sv v={.type=t,.error=e,.number=n};return v;}
+static Sv textval(const char *text){Sv v=val(SV_TEXT,0,SE_NONE);v.text=text;return v;}
 static Sv err(SvError e){return val(SV_ERROR,0,e);}
 static Sv num(double n){return isfinite(n)?val(SV_NUMBER,n,SE_NONE):err(SE_NUM);}
 static Sv blank(void){return val(SV_BLANK,0,SE_NONE);}
 static Sv numeric(Sv v){return v.type==SV_BLANK?num(0):v.type==SV_TEXT?err(SE_VALUE):v;}
 void sheet_init(Sheet *s){memset(s,0,sizeof *s);}
-void sheet_free(Sheet *s){for(size_t i=0;i<s->count;i++)free(s->cells[i].input);free(s->cells);sheet_init(s);}
+void sheet_free(Sheet *s){for(size_t i=0;i<s->count;i++){free(s->cells[i].input);free(s->cells[i].text_cache);}free(s->cells);sheet_init(s);}
 static size_t locate(const Sheet *s,uint32_t r,uint32_t c,int *found){size_t lo=0,hi=s->count;while(lo<hi){size_t m=lo+(hi-lo)/2;const SheetCell *p=&s->cells[m];
  if(p->row<r||(p->row==r&&p->col<c))lo=m+1;else hi=m;}*found=lo<s->count&&s->cells[lo].row==r&&s->cells[lo].col==c;return lo;}
 int sheet_set(Sheet *s,uint32_t r,uint32_t c,const char *input){
@@ -23,7 +26,7 @@ int sheet_set(Sheet *s,uint32_t r,uint32_t c,const char *input){
  int found;size_t i=locate(s,r,c,&found);
  if(found&&!strcmp(input,s->cells[i].input))return 1;
  if(!found&&!*input)return 1;
- if(!*input){free(s->cells[i].input);memmove(s->cells+i,s->cells+i+1,(s->count-i-1)*sizeof *s->cells);s->count--;}
+ if(!*input){free(s->cells[i].input);free(s->cells[i].text_cache);memmove(s->cells+i,s->cells+i+1,(s->count-i-1)*sizeof *s->cells);s->count--;}
  else{size_t n=strlen(input)+1;char *copy=malloc(n);
  if(!copy)return 0;memcpy(copy,input,n);
  if(found){free(s->cells[i].input);s->cells[i].input=copy;}
@@ -32,12 +35,12 @@ int sheet_set(Sheet *s,uint32_t r,uint32_t c,const char *input){
  if(!p){free(copy);return 0;}s->cells=p;s->capacity=cap;}
  memmove(s->cells+i+1,s->cells+i,(s->count-i)*sizeof *s->cells);s->cells[i]=(SheetCell){.row=r,.col=c,.input=copy};s->count++;}}
  /* First version: invalidate caches globally, evaluate only requested cells. */
- if(s->cached){for(size_t j=0;j<s->count;j++)s->cells[j].state=0;s->cached=0;}
+ if(s->cached){for(size_t j=0;j<s->count;j++){SheetCell *cell=&s->cells[j];free(cell->text_cache);cell->text_cache=NULL;cell->cache=blank();cell->state=0;}s->cached=0;}
  return 1;
 }
 const char *sheet_input(const Sheet *s,uint32_t r,uint32_t c){int f;size_t i=locate(s,r,c,&f);return f?s->cells[i].input:"";}
-const char *sheet_text_value(const Sheet *s,uint32_t r,uint32_t c){
- const char *t=sheet_input(s,r,c);return *t=='\''?t+1:t;
+const char *sheet_text_value(Sheet *s,uint32_t r,uint32_t c){
+ Sv v=sheet_value(s,r,c);return v.type==SV_TEXT?v.text:"";
 }
 int sheet_import_text_marker(const char *input){
  if(!input||!*input)return 0;if(*input=='\'')return 1;
@@ -49,7 +52,29 @@ int sheet_import_text_marker(const char *input){
  return !*p&&digits&&((digits>1&&*start=='0')||digits>15);
 }
 static Sv evaluate(Sheet *,uint32_t,uint32_t,unsigned);
-typedef struct {Sheet *s;const char *p;unsigned depth;} Parser;
+/* Expression-local strings are owned by the parser. Only the final text
+   result is copied to the cell cache, so recursive reads never alias a
+   temporary expression buffer. */
+typedef struct FormulaText {struct FormulaText *next;char data[];} FormulaText;
+typedef struct {Sheet *s;const char *p;unsigned depth;FormulaText *strings;size_t text_bytes;} Parser;
+static char *text_alloc(Parser *p,size_t n){
+ if(n>TEXT_MAX||n+1+sizeof(FormulaText)>TEXT_TEMP_MAX-p->text_bytes)return NULL;
+ size_t bytes=sizeof(FormulaText)+n+1;FormulaText *t=malloc(bytes);
+ if(!t)return NULL;t->next=p->strings;p->strings=t;p->text_bytes+=bytes;return t->data;
+}
+static void text_release(Parser *p){while(p->strings){FormulaText *t=p->strings;p->strings=t->next;free(t);}}
+/* Spreadsheet strings use a doubled quote to encode a literal quote. */
+static Sv string_literal(Parser *p){
+ const char *start=++p->p,*end=start;size_t n=0;
+ while(*end){
+  if(*end=='"'){if(end[1]!='"')break;end++;}
+  if(++n>TEXT_MAX)return err(SE_NUM);end++;
+ }
+ if(*end!='"')return err(SE_PARSE);
+ char *out=text_alloc(p,n);if(!out)return err(SE_NUM);
+ char *w=out;for(const char *r=start;r<end;r++){*w++=*r;if(*r=='"')r++;}
+ *w=0;p->p=end+1;return textval(out);
+}
 static void ws(Parser *p){while(isspace((unsigned char)*p->p))p->p++;}
 static int take(Parser *p,char ch){ws(p);
  if(*p->p!=ch)return 0;p->p++;return 1;}
@@ -209,7 +234,10 @@ static Sv index_math(Parser *p){
 }
 /* Skip a non-selected IF branch without evaluating cells or arithmetic.
    Delimiters must be balanced; the chosen branch is parsed normally. */
-static int skip_branch(Parser *p){unsigned depth=0;int content=0;ws(p);while(*p->p){char c=*p->p;if(!depth&&(c==','||c==')'))return content;if(c=='('){if(depth>=DEPTH_MAX)return 0;depth++;}else if(c==')'){if(!depth)return 0;depth--;}if(!isspace((unsigned char)c))content=1;p->p++;}return 0;}
+static int skip_branch(Parser *p){unsigned depth=0;int content=0;ws(p);while(*p->p){char c=*p->p;
+ if(!depth&&(c==','||c==')'))return content;
+ if(c=='"'){p->p++;for(;;){if(!*p->p)return 0;if(*p->p++=='"'){if(*p->p=='"'){p->p++;continue;}break;}}content=1;continue;}
+ if(c=='('){if(depth>=DEPTH_MAX)return 0;depth++;}else if(c==')'){if(!depth)return 0;depth--;}if(!isspace((unsigned char)c))content=1;p->p++;}return 0;}
 static Sv function(Parser *p,const char *name){
  if(!strcmp(name,"IF")){Sv cond=numeric(nested(p));if(cond.type==SV_ERROR)return cond;if(!take(p,','))return err(SE_PARSE);Sv v;
   if(cond.number!=0){v=nested(p);if(v.type==SV_ERROR)return v;if(!take(p,',')||!skip_branch(p)||!take(p,')'))return err(SE_PARSE);}
@@ -279,6 +307,7 @@ static Sv function(Parser *p,const char *name){
 }
 static Sv primary(Parser *p){
  ws(p);
+ if(*p->p=='"')return string_literal(p);
  if(!strncmp(p->p,"#REF!",5)){p->p+=5;return err(SE_REF);}
  if(take(p,'(')){Sv v=nested(p);
  if(v.type==SV_ERROR)return v;return take(p,')')?v:err(SE_PARSE);}
@@ -310,7 +339,38 @@ static Sv sum_expr(Parser *p){Sv a=term(p);while(a.type!=SV_ERROR){ws(p);char op
  if(op!='+'&&op!='-')break;p->p++;Sv b=numeric(term(p));a=numeric(a);
  if(a.type==SV_ERROR)return a;
  if(b.type==SV_ERROR)return b;a=num(op=='+'?a.number+b.number:a.number-b.number);}return a;}
-static Sv expr(Parser *p){Sv a=sum_expr(p);if(a.type==SV_ERROR)return a;ws(p);char op=*p->p;if(op!='='&&op!='<'&&op!='>')return a;p->p++;char next=0;if((*p->p=='='&&op!='=')||(op=='<'&&*p->p=='>'))next=*p->p++;Sv b=sum_expr(p);a=numeric(a);b=numeric(b);if(a.type==SV_ERROR)return a;if(b.type==SV_ERROR)return b;double x=a.number,y=b.number;return num(op=='='?x==y:op=='<'?(next=='='?x<=y:next=='>'?x!=y:x<y):(next=='='?x>=y:x>y));}
+static const char *concat_text(Sv v,char *buf,size_t n){
+ if(v.type==SV_TEXT)return v.text;if(v.type==SV_BLANK)return "";
+ snprintf(buf,n,"%.15g",v.number);return buf;
+}
+static Sv concat_expr(Parser *p){
+ Sv a=sum_expr(p);
+ while(a.type!=SV_ERROR&&take(p,'&')){
+  Sv b=sum_expr(p);if(b.type==SV_ERROR)return b;
+  char ab[64],bb[64];const char *x=concat_text(a,ab,sizeof ab),*y=concat_text(b,bb,sizeof bb);
+  size_t nx=strlen(x),ny=strlen(y);if(nx>TEXT_MAX||ny>TEXT_MAX-nx)return err(SE_NUM);
+  char *out=text_alloc(p,nx+ny);if(!out)return err(SE_NUM);
+  memcpy(out,x,nx);memcpy(out+nx,y,ny+1);a=textval(out);
+ }
+ return a;
+}
+/* Compare ASCII letters case-insensitively, preserving all UTF-8 bytes;
+   locale-aware Unicode collation is a future compatibility layer. */
+static unsigned char fold_ascii(unsigned char c){return c>='A'&&c<='Z'?(unsigned char)(c+('a'-'A')):c;}
+static int text_compare(const char *a,const char *b){
+ while(*a&&fold_ascii((unsigned char)*a)==fold_ascii((unsigned char)*b)){a++;b++;}
+ return (int)fold_ascii((unsigned char)*a)-(int)fold_ascii((unsigned char)*b);
+}
+static int compare(Sv a,Sv b){
+ if(a.type==SV_BLANK)a=b.type==SV_TEXT?textval(""):num(0);
+ if(b.type==SV_BLANK)b=a.type==SV_TEXT?textval(""):num(0);
+ if(a.type==SV_TEXT&&b.type==SV_TEXT)return text_compare(a.text,b.text);
+ if(a.type==SV_TEXT)return 1;if(b.type==SV_TEXT)return -1;
+ return (a.number>b.number)-(a.number<b.number);
+}
+static Sv expr(Parser *p){Sv a=concat_expr(p);if(a.type==SV_ERROR)return a;ws(p);char op=*p->p;if(op!='='&&op!='<'&&op!='>')return a;p->p++;char next=0;if((*p->p=='='&&op!='=')||(op=='<'&&*p->p=='>'))next=*p->p++;
+ Sv b=concat_expr(p);if(b.type==SV_ERROR)return b;int x=compare(a,b);
+ return num(op=='='?x==0:op=='<'?(next=='='?x<=0:next=='>'?x!=0:x<0):(next=='='?x>=0:x>0));}
 static Sv evaluate(Sheet *s,uint32_t r,uint32_t c,unsigned depth){
  if(r>=SHEET_ROWS||c>=SHEET_COLS)return err(SE_REF);
  if(depth>=DEPTH_MAX)return err(SE_DEPTH);
@@ -319,16 +379,24 @@ static Sv evaluate(Sheet *s,uint32_t r,uint32_t c,unsigned depth){
  if(p->state==2)return p->cache;
  if(p->state==1)return err(SE_CYCLE);p->state=1;
  Sv v;const char *t=p->input;
- if(*t=='='){Parser q={s,t+1,depth};v=expr(&q);ws(&q);
- if(v.type!=SV_ERROR&&*q.p)v=err(SE_PARSE);v=numeric(v);}else{char *end;double d=strtod(t,&end);
- if(end!=t){while(isspace((unsigned char)*end))end++;}v= end!=t&&!*end?num(d):val(SV_TEXT,0,SE_NONE);}
+ if(*t=='='){
+  Parser q={.s=s,.p=t+1,.depth=depth};v=expr(&q);ws(&q);
+  if(v.type!=SV_ERROR&&*q.p)v=err(SE_PARSE);
+  if(v.type==SV_BLANK)v=num(0);
+  if(v.type==SV_TEXT){
+   size_t n=strlen(v.text);char *copy=n<=TEXT_MAX?malloc(n+1):NULL;
+   if(!copy)v=err(SE_NUM);else{memcpy(copy,v.text,n+1);p->text_cache=copy;v=textval(copy);}
+  }
+  text_release(&q);
+ }else{char *end;double d=strtod(t,&end);
+ if(end!=t){while(isspace((unsigned char)*end))end++;}v=end!=t&&!*end?num(d):textval(*t=='\''?t+1:t);}
  /* Depth errors depend on traversal root: do not cache them. */
  p->cache=v;p->state=(v.type==SV_ERROR&&v.error==SE_DEPTH)?0:2;return v;
 }
 Sv sheet_value(Sheet *s,uint32_t r,uint32_t c){s->cached=1;return evaluate(s,r,c,0);}
 const char *sheet_error(SvError e){switch(e){case SE_PARSE:return "#PARSE!";case SE_REF:return "#REF!";case SE_DIV0:return "#DIV/0!";case SE_VALUE:return "#VALUE!";case SE_NUM:return "#NUM!";case SE_CYCLE:return "#CYCLE!";case SE_DEPTH:return "#DEPTH!";case SE_NAME:return "#NAME?";case SE_NA:return "#N/A";default:return "#ERR!";}}
 void sheet_format(Sheet *s,uint32_t r,uint32_t c,char *out,size_t n){if(!n)return;Sv v=sheet_value(s,r,c);
- if(v.type==SV_NUMBER)snprintf(out,n,"%.10g",v.number);else if(v.type==SV_ERROR)snprintf(out,n,"%s",sheet_error(v.error));else if(v.type==SV_TEXT)snprintf(out,n,"%s",sheet_text_value(s,r,c));else *out=0;}
+ if(v.type==SV_NUMBER)snprintf(out,n,"%.10g",v.number);else if(v.type==SV_ERROR)snprintf(out,n,"%s",sheet_error(v.error));else if(v.type==SV_TEXT)snprintf(out,n,"%s",v.text);else *out=0;}
 void sheet_column(uint32_t col,char *out,size_t n){char rev[16];size_t i=0;
  if(!n)return;
  if(col>=SHEET_COLS){*out=0;return;}uint32_t x=col+1;while(x){x--;rev[i++]=(char)('A'+x%26);x/=26;}size_t k=0;while(i&&k+1<n)out[k++]=rev[--i];out[k]=0;}

@@ -50,3 +50,5 @@ Full native TUI acceptance remains the responsibility of the corresponding CI.
 Architecture study: [AbiWord piece-table and layout documentation](https://github.com/AbiWord/abiword/tree/master/src/text)
 and [Gnumeric formula/dependency source](https://github.com/GNOME/gnumeric/tree/master/src).
 The implementation is original Arderius C/C++ changes; no GPL source was copied.
+
+See the [Office engine roadmap](OFFICE-ENGINE-ROADMAP.md) for the subsequent revision and design priorities.
