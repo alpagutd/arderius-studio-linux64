@@ -2,6 +2,7 @@
 #define ARD_RENDER_H
 #include "geometry.h"
 #include "raster.h"
+#include "vector_path.h"
 #include <stddef.h>
 #include <stdint.h>
 /* Platform-neutral logical page coordinates, top-left origin. All operations are clipped to page. */
@@ -23,6 +24,7 @@ typedef struct {
  void (*shaped)(void *,int,int,const struct ArTypeLayout *,size_t);
  int (*fit)(void *,int,int,int,const char *,size_t,ArTextStyle);
 #endif
+ int (*path)(void *,const ArPath *,ArTransform,unsigned);
 } ArPainter;
 void ar_border(ArPainter *p,ArRect r,unsigned color);
 void ar_text_fit(ArPainter *p,int x,int y,int width,const char *s,size_t n,ArTextStyle style);

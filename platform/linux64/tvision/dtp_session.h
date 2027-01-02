@@ -9,6 +9,8 @@ int ar_dtp_page(ArOfficeSession *,uint32_t);
 int ar_dtp_append_page(ArOfficeSession *);
 int ar_dtp_select(ArOfficeSession *,uint32_t);
 int ar_dtp_cycle(ArOfficeSession *,int forward);
+int ar_dtp_convert_path(ArOfficeSession *);
+int ar_dtp_path(ArOfficeSession *,const char *);
 int ar_dtp_add(ArOfficeSession *,FrameKind);
 int ar_dtp_image(ArOfficeSession *,const char *);
 int ar_dtp_transform(ArOfficeSession *,ArTransform);

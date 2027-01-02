@@ -12,14 +12,14 @@
 #define TEXT_CHAR_W AR_GLYPH_W
 #define TEXT_LINE_H AR_GLYPH_H
 #define DTP_FIRST_ID 1u
-typedef enum { F_TEXT=1,F_TABLE,F_CHART,F_IMAGE,F_RECT,F_ELLIPSE } FrameKind;
+typedef enum { F_TEXT=1,F_TABLE,F_CHART,F_IMAGE,F_RECT,F_ELLIPSE,F_PATH } FrameKind;
 typedef struct {
  uint32_t id,page,next,text_root,layer; FrameKind kind; ArTransform transform;
- unsigned color; ArTextStyle style; uint32_t row,col; ArPieceText *story; ArImage image; ArRich rich;
+ unsigned color; ArTextStyle style; uint32_t row,col; ArPieceText *story; ArImage image; ArRich rich; ArPath path;
 } Frame;
 typedef enum { AR_MODE_DTP=1, AR_MODE_WORD=2, AR_MODE_SHEET=3, AR_MODE_VECTOR=4 } ArOfficeMode;
 static inline int ar_graphics_mode(ArOfficeMode mode){return mode==AR_MODE_DTP||mode==AR_MODE_VECTOR;}
-static inline int ar_vector_kind(FrameKind kind){return kind==F_RECT||kind==F_ELLIPSE;}
+static inline int ar_vector_kind(FrameKind kind){return kind==F_RECT||kind==F_ELLIPSE||kind==F_PATH;}
 typedef enum { AR_PAPER_A4=0,AR_PAPER_A3,AR_PAPER_A5,AR_PAPER_A6,AR_PAPER_LETTER,AR_PAPER_LEGAL,AR_PAPER_CUSTOM,AR_PAPER_COUNT } ArPaper;
 typedef struct {uint32_t word_margin,word_landscape,sheet_width,sheet_height,sheet_grid,paper,custom_w10,custom_h10,dtp_portrait;} ArOfficeLayout;
 typedef struct {int w,h;uint32_t mm_w10,mm_h10;double pt_w,pt_h,point_scale;} ArPaperGeometry;
@@ -50,6 +50,9 @@ Frame *page_word(PageDoc *d);
 int page_splice_text(PageDoc *d,uint32_t id,size_t at,size_t remove,const char *insert,size_t n);
 Frame *page_find(PageDoc *d,uint32_t id);
 Frame *page_add(PageDoc *d,uint32_t page,FrameKind kind,ArRect rect);
+Frame *page_add_path(PageDoc *,uint32_t,ArRect,const ArPath *);
+int page_convert_path(PageDoc *,uint32_t);
+Frame *page_add_path_gesture(PageDoc *,uint32_t,int,int,int,int,int);
 void page_normalize(const PageDoc *,Frame *f);
 int page_set_text(PageDoc *d,uint32_t id,const char *text);
 const char *frame_text(const Frame *f);

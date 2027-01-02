@@ -12,7 +12,7 @@ B=$(cd "$B" && pwd)
 flags=(-std=c11 -O2 -Wall -Wextra -Werror -Wno-misleading-indentation)
 "$CC" "${flags[@]}" -DARTSQL_HOST -DARTSQL_DYNAMIC -I"$IDE/sql" "$HERE"/jobs/{main,common,broker,worker}.c "$IDE/sql/engine.c" -ldl -o "$B/arderius-job"
 office_flags=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation -DAR_HOST_TEST -DARD_LINUX_TYPOGRAPHY -DARD_LINUX_MATH -I"$HERE" -I"$S/core" -I"$S/app")
-sources=("$S"/core/{fileio,story,sheet,chart,geometry,raster,flow,render,pdf}.c "$S"/app/{document,page,pagefile,render_page,export}.c "$HERE"/{typography,sheet_lapack}.c)
+sources=("$S"/core/{fileio,story,sheet,chart,geometry,vector_path,raster,flow,render,pdf}.c "$S"/app/{document,page,pagefile,render_page,export}.c "$HERE"/{typography,sheet_lapack}.c)
 "$CC" "${office_flags[@]}" "$HERE/jobs/office_job.c" "${sources[@]}" -ldl -lm -o "$B/arderius-office-job"
 echo "Job Server: $B/arderius-job"
 echo "Office PDF worker: $B/arderius-office-job"

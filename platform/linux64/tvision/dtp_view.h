@@ -42,12 +42,18 @@ class DtpView : public TView {
     std::string label(const Frame &f) const {return "#"+std::to_string(f.id)+" L"+std::to_string(f.layer)+" "+ar_dtp_kind(f.kind)+(page_frame_editable(&doc.doc,&f)?"":" *");}
     std::string addr(uint32_t r,uint32_t c) const {char b[16];sheet_column(c,b,sizeof b);return std::string(b)+std::to_string(r+1);}
     struct Item {Frame *f;Box box;std::vector<std::string> rows;};
+    struct PathCells {std::vector<std::string> *rows;int w,h,pw,ph;};
+    static void pathCell(void *ctx,ArRect r,unsigned){auto &c=*static_cast<PathCells *>(ctx);int y=r.y*c.h/c.ph,a=r.x*c.w/c.pw,z=(r.x+r.w-1)*c.w/c.pw;for(int x=a;x<=z;x++)if(y>=0&&y<c.h&&x>=0&&x<c.w)(*c.rows)[y][x]='#';}
     std::vector<Item> items(){
         std::vector<Item> out;
         for(size_t l=0;l<page_layers_count(&doc.doc);l++)for(size_t i=0;i<doc.doc.count;i++){
             Frame *f=&doc.doc.frames[i];if(f->page!=doc.dtp_page||f->layer!=page_layer_at(&doc.doc,l)->id||!page_frame_visible(&doc.doc,f,0))continue;
             Item item{f,projection(f->transform),{}};
-            if(f->kind==F_TEXT){
+            if(f->kind==F_PATH){
+                item.box=canvas;item.rows.assign(canvas.h,std::string(canvas.w,' '));
+                PathCells c{&item.rows,canvas.w,canvas.h,page_canvas_width(&doc.doc),page_canvas_height(&doc.doc)};
+                ar_path_raster(&f->path,f->transform,ArRect{0,0,c.pw,c.ph},f->color,pathCell,&c);
+            }else if(f->kind==F_TEXT){
                 int over=0;page_flow(&doc.doc,f,flow,&item.rows,&over);
                 if(over)item.rows.push_back("[Overflow]");
                 if(f->next)item.rows.push_back("-> #"+std::to_string(f->next));
@@ -108,6 +114,7 @@ public:
                     if(!r.w||!r.h||y<r.y||y>=r.y+r.h)continue;
                     bool selected=(arrangeActive()?ar_dtp_selection_contains(&arrangement,f.id):f.id==doc.dtp_selected)&&page_frame_editable(&doc.doc,&f);
                     TColorAttr a=selected?selection:paper;const int n=y-r.y;
+                    if(f.kind==F_PATH){for(int x=0;x<r.w;x++)if(item.rows[n][x]!=' ')b.moveChar(r.x+x,'#',a,1);continue;}
                     b.moveChar(r.x,(n==0||n==r.h-1)?'-':' ',a,r.w);
                     b.moveChar(r.x,(n==0||n==r.h-1)?'+':'|',a,1);
                     if(r.w>1)b.moveChar(r.x+r.w-1,(n==0||n==r.h-1)?'+':'|',a,1);

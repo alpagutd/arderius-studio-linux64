@@ -16,7 +16,7 @@ typedef enum {
  AR_TI_VIDEO,AR_TI_MIDI,AR_TI_MIXER,AR_TI_PLUS,AR_TI_MINUS,AR_TI_EXPORT,
  AR_TI_BACK,AR_TI_NEXT,AR_TI_LOOP,AR_TI_SPLIT,AR_TI_COLOR,AR_TI_CHECK,
  AR_TI_FONT,AR_TI_SIZE,AR_TI_SELECT,AR_TI_SETTINGS,AR_TI_FLAG,AR_TI_HOME,
- AR_TI_EFFECT,AR_TI_SUM,AR_TI_AVG,AR_TI_FORMULA
+ AR_TI_EFFECT,AR_TI_SUM,AR_TI_AVG,AR_TI_FORMULA,AR_TI_LINE,AR_TI_CURVE
 } ArToolIcon;
 static inline void ar_t_line(ArToolRect r,int x,int y,int a,int b,int c,int d,unsigned color){
  int dx=c>a?c-a:a-c,sx=a<c?1:-1,dy=d>b?b-d:d-b,sy=b<d?1:-1,e=dx+dy;
@@ -49,6 +49,8 @@ static inline void ar_tool_icon(ArToolRect r,int x,int y,ArToolIcon id,unsigned 
  case AR_TI_TEXT:case AR_TI_FONT: L(2,13,7,2);L(7,2,13,13);R(4,9,7,1);break;
  case AR_TI_SIZE: L(1,13,6,3);L(6,3,10,13);R(3,9,6,1);L(11,6,14,2);L(14,2,15,6);break;
  case AR_TI_IMAGE: BOX(1,2,14,12);R(10,4,3,3);L(2,12,6,7);L(6,7,10,12);L(10,12,12,9);L(12,9,14,12);break;
+ case AR_TI_LINE: L(2,13,13,2);R(1,12,3,3);R(12,1,3,3);break;
+ case AR_TI_CURVE: L(1,13,4,12);L(4,12,7,8);L(7,8,10,3);L(10,3,14,2);R(0,12,3,3);R(13,1,3,3);break;
  case AR_TI_RECT: BOX(2,3,12,10);break;
  case AR_TI_ELLIPSE: R(5,2,6,1);R(5,13,6,1);R(2,5,1,6);R(13,5,1,6);L(2,5,5,2);L(10,2,13,5);L(2,10,5,13);L(10,13,13,10);break;
  case AR_TI_DELETE: R(2,3,12,2);R(6,1,4,1);BOX(4,5,8,10);R(7,7,1,6);R(9,7,1,6);break;

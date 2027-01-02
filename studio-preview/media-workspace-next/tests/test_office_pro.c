@@ -105,7 +105,7 @@ static void incremental_arrange(void){
  int w=page_canvas_width(&d),height=page_canvas_height(&d);size_t bytes=(size_t)w*height*sizeof(uint32_t);
  DamageSurface a={malloc(bytes),w,height,{0,0,w,height}},b={malloc(bytes),w,height,{0,0,w,height}};
  assert(a.pixels&&b.pixels);
- ArPainter p={&a,damage_fill,damage_text,damage_image,damage_shape};
+ ArPainter p={.ctx=&a,.fill=damage_fill,.text=damage_text,.image=damage_image,.shape=damage_shape};
  assert(page_render(&d,0,&p,1));
  ArDtpSelection sel={0};assert(ar_dtp_selection_toggle(&d,&sel,1)&&ar_dtp_selection_toggle(&d,&sel,2));
  ArDtpArrangePlan *plan=NULL;ArRect damage;
@@ -222,7 +222,33 @@ static void vector_workspace(void){
  page_free(&z);page_free(&d);ar_history_clear(&h);
  puts("PASS: fourth vector document, layer/arrange reuse, undoable fill, ARP, real SVG/PDF and forbidden data guards");
 }
-int main(void){
+static void path_span(void *ctx,ArRect r,unsigned color){unsigned char *pixels=ctx;assert(color==0x112233&&r.x>=0&&r.y>=0&&r.x+r.w<=140&&r.y+r.h<=140);for(int y=r.y;y<r.y+r.h;y++)for(int x=r.x;x<r.x+r.w;x++)pixels[y*140+x]=1;}
+static void vector_paths(void){
+ ArPath p={0};ArTransform t={{20,20,100,100},0,0};ArRect r;
+ assert(ar_path_parse(&p,"fill M 0 0 C 0 10000 10000 10000 10000 0 Z"));
+ assert(ar_path_bounds(&p,t,&r)&&r.x==20&&r.y==20&&r.w==100&&r.h==75);
+ assert(ar_path_hit(&p,t,70,55)&&!ar_path_hit(&p,t,70,105));
+ char fmt[8192];assert(ar_path_format(&p,fmt,sizeof fmt));
+ assert(!ar_path_parse(&p,"fill M 0 0 L 10001 1")&&p.count==3);
+ ArPathLines edges={0};assert(ar_path_flatten(&p,t,.25,&edges)&&edges.count>5);ar_path_lines_free(&edges);
+ unsigned char pixels[140*140]={0};assert(ar_path_raster(&p,t,(ArRect){0,0,140,140},0x112233,path_span,pixels));assert(pixels[55*140+70]&&!pixels[105*140+70]);
+ assert(ar_path_parse(&p,"fill M 0 0 L 10000 0 L 10000 10000 L 0 10000 Z M 2500 2500 L 7500 2500 L 7500 7500 L 2500 7500 Z"));
+ assert(ar_path_hit(&p,t,25,25)&&!ar_path_hit(&p,t,70,70));
+ assert(ar_path_parse(&p,fmt));
+ PageDoc d;page_init(&d);assert(page_new(&d,AR_MODE_VECTOR));
+ Frame *f=page_add_path(&d,0,t.rect,&p);assert(f);uint32_t id=f->id;f->color=0x112233;
+ assert(page_hit(&d,0,70,55)==id&&page_hit(&d,0,70,105)==0);
+ assert(page_add_path_gesture(&d,0,160,150,260,150,0));Frame *curve=page_add_path_gesture(&d,0,330,160,430,220,1);assert(curve&&curve->path.items[1].op==AR_PATH_CUBIC);curve->transform.angle=30;curve->transform.flip=1;
+ assert(page_save(&d,"paths.arp")&&page_svg(&d,"paths.svg")&&page_pdf(&d,"paths.pdf"));
+ PageDoc e;page_init(&e);assert(page_load(&e,"paths.arp")&&e.count==3&&e.frames[0].kind==F_PATH&&e.frames[0].path.style==AR_PATH_FILL&&e.frames[2].transform.angle==30&&e.frames[2].transform.flip==1);assert(ar_path_format(&e.frames[0].path,fmt,sizeof fmt)&&!strcmp(fmt,"fill M 0 0 C 0 10000 10000 10000 10000 0 Z"));
+ FILE *file=fopen("paths.svg","rb");assert(file);char buf[16384];size_t n=fread(buf,1,sizeof buf-1,file);buf[n]=0;fclose(file);assert(strstr(buf,"<path d=\"M")&&strstr(buf," C ")&&strstr(buf,"fill-rule=\"evenodd\"")&&strstr(buf,"stroke-width=\"2\""));
+ file=fopen("paths.pdf","rb");assert(file);n=fread(buf,1,sizeof buf-1,file);buf[n]=0;fclose(file);assert(strstr(buf," c\n")&&strstr(buf,"f* Q")&&strstr(buf,"S Q"));
+ assert(page_new(&e,AR_MODE_DTP)&&page_add_path(&e,0,t.rect,&p)&&page_save(&e,"dtp-path.arp")&&page_pdf(&e,"dtp-path.pdf"));
+ assert(page_load(&d,"dtp-path.arp")&&d.mode==AR_MODE_DTP&&d.count==1&&d.frames[0].kind==F_PATH);
+ Frame *oval=page_add(&d,0,F_ELLIPSE,(ArRect){40,40,100,80});assert(oval);uint32_t oval_id=oval->id;oval->color=0x876543;assert(page_convert_path(&d,oval_id)&&oval->kind==F_PATH&&oval->color==0x876543&&oval->path.count==6&&!page_convert_path(&d,oval_id));
+ ar_path_free(&p);page_free(&e);page_free(&d);puts("PASS: normalized vector paths, cubic extrema, true hit/raster, even-odd fill, ARDPG11, real PDF/SVG and DTP");
+}
+int main(void){vector_paths();
  ArWorkspace ws=AR_WORKSPACE_INIT(AR_WS_LEFT|AR_WS_RIGHT,52,222,8);
  assert(ar_ws_extent(&ws,AR_WS_LEFT,300,100,52)==52);
  assert(ar_ws_extent(&ws,AR_WS_RIGHT,300,100,120)==200);

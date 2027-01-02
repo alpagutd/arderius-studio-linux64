@@ -5,6 +5,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+static int svg_path(ArFile *f,const Frame *p){
+ if(ar_fprintf(f,"  <path d=\"")<0)return 0;
+ for(size_t j=0;j<p->path.count;j++){ArPathSegment s=p->path.items[j];ArPathPoint a=ar_path_point(p->transform,s.x,s.y);int ok;
+  if(s.op==AR_PATH_MOVE||s.op==AR_PATH_LINE)ok=ar_fprintf(f,"%c %.6f %.6f ",s.op==AR_PATH_MOVE?'M':'L',a.x,a.y);
+  else if(s.op==AR_PATH_CUBIC){ArPathPoint b=ar_path_point(p->transform,s.x1,s.y1),c=ar_path_point(p->transform,s.x2,s.y2);ok=ar_fprintf(f,"C %.6f %.6f %.6f %.6f %.6f %.6f ",b.x,b.y,c.x,c.y,a.x,a.y);}
+  else ok=ar_fprintf(f,"Z ");
+  if(ok<0)return 0;
+ }
+ return p->path.style==AR_PATH_FILL?ar_fprintf(f,"\" fill=\"#%06X\" fill-rule=\"evenodd\"/>\n",p->color)>0:ar_fprintf(f,"\" fill=\"none\" stroke=\"#%06X\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n",p->color)>0;
+}
 static int print_page(void *ctx,uint32_t page,ArPainter *p){return page_render(ctx,page,p,0);}
 typedef struct {PageDoc *doc;ArStory lines;unsigned rows,columns,width,height,margin;ArTextStyle style;const char *text;} WordPrint;
 static int print_word(void *ctx,uint32_t page,ArPainter *p){
@@ -89,6 +99,7 @@ int page_svg(PageDoc *d,const char *path){
  for(size_t l=0;ok&&l<page_layers_count(d);l++)for(size_t i=0;ok&&i<d->count;i++){
   const Frame *p=d->frames+i;if(p->layer!=page_layer_at(d,l)->id||!page_frame_visible(d,p,1))continue;
   ArRect r=p->transform.rect;int cx=2*r.x+r.w,cy=2*r.y+r.h;
+  if(p->kind==F_PATH){ok=svg_path(f,p);continue;}
   if(p->kind==F_RECT)ok=ar_fprintf(f,"  <rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\"",r.x,r.y,r.w,r.h)>0;
   else ok=ar_fprintf(f,"  <ellipse cx=\"%d.%d\" cy=\"%d.%d\" rx=\"%d.%d\" ry=\"%d.%d\"",cx/2,cx%2*5,cy/2,cy%2*5,r.w/2,r.w%2*5,r.h/2,r.h%2*5)>0;
   if(ok)ok=ar_fprintf(f," fill=\"#%06X\" transform=\"rotate(%d %d.%d %d.%d)\"/>\n",p->color,p->transform.angle,cx/2,cx%2*5,cy/2,cy%2*5)>0;

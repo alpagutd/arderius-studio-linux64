@@ -8,7 +8,7 @@ trap 'rm -rf "$TMP"' EXIT
 export ARDERIUS_TEXT_FONT=Sans
 unset ARDERIUS_DISABLE_TYPOGRAPHY
 FLAGS=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation -DAR_HOST_TEST -DARD_LINUX_TYPOGRAPHY -I"$S/core" -I"$S/app" -I"$HERE")
-COMMON=("$S"/core/{fileio,story,filebrowse,dropmenu,viewport,sheet,chart,geometry,raster,flow,render,pdf,history,recipe}.c "$S"/app/{document,page,pagefile,render_page,export,changes,office_tools,wizard}.c "$HERE/typography.c")
+COMMON=("$S"/core/{fileio,story,filebrowse,dropmenu,viewport,sheet,chart,geometry,vector_path,raster,flow,render,pdf,history,recipe}.c "$S"/app/{document,page,pagefile,render_page,export,changes,office_tools,wizard}.c "$HERE/typography.c")
 "${CC:-gcc}" "${FLAGS[@]}" "$HERE/tests/test_typography.c" "${COMMON[@]}" -ldl -lm -o "$TMP/test"
 "$TMP/test" "$TMP"
 mkdir "$TMP/fallback" "$TMP/missing"

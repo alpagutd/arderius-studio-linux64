@@ -62,9 +62,10 @@ The development branch adds a fourth workspace, **Vector Drawing**, alongside
 Word Processor, Spreadsheet and DTP. All four use one native Office executable
 and one optional terminal executable, rather than four separate engines.
 Vector Drawing starts with an independent single-artboard document, real
-rectangle/ellipse tools, shared layers and Arrange operations, color and
-transform editing, native ARP save/reopen, PDF and editable SVG export.
-Curves, node tools, strokes, paths and Boolean operations are staged in the
+rectangle/ellipse tools, straight and cubic Bézier paths, shared layers and
+Arrange operations, color and transform editing, native ARP save/reopen, PDF
+and editable SVG export. The V1 path core is shared with DTP; node tools,
+variable stroke styles and Boolean operations remain staged in the
 [Arderius Vector Engine plan](docs/VECTOR-ENGINE.md). The earlier binary
 measurements above predate this workspace; no new footprint is claimed.
 

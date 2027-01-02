@@ -44,7 +44,7 @@ namespace {
 using namespace ard_tv;
 enum : ushort { cNew=150,cOpen,cSave,cSaveAs,cUndo,cRedo,cAll,cBold,cItalic,cUnder,cFont,cSize,
     cLeft,cCenter,cRight,cJustify,cStyleBody,cStyleTitle,cStyleH1,cStyleH2,cStyleQuote,cStyleCaption,cClear,cPortrait,cLandscape,cMargins,cPDF,cHelp,cNewWord,cNewSheet,cEditCell,cGoto,cCopy,cCut,cPaste,cCellClear,
-    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cArrange,cNamedLayers,cGuides,cPaper,cWindowPanel,cWindowFocus,cWindowGrow,cWindowShrink,cWindowReset,cWindowArrange,cNewVector,cSVG,cQuit };
+    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cArrange,cNamedLayers,cAddLine,cAddCurve,cAddPath,cConvertPath,cGuides,cPaper,cWindowPanel,cWindowFocus,cWindowGrow,cWindowShrink,cWindowReset,cWindowArrange,cNewVector,cSVG,cQuit };
 const TColorAttr paper=0x70,bar=0x1F,selection=0x3F,toolColor=0x17;
 class NamedFontList : public TListViewer {
     const ArFontList &fonts;
@@ -517,6 +517,13 @@ class OfficeApp : public TApplication {
         case cAddChart:ok=ar_dtp_add(&doc,F_CHART);break;
         case cAddRect:ok=ar_dtp_add(&doc,F_RECT);break;
         case cAddEllipse:ok=ar_dtp_add(&doc,F_ELLIPSE);break;
+        case cAddLine:ok=ar_dtp_path(&doc,"stroke M 0 0 L 10000 10000");break;
+        case cAddCurve:ok=ar_dtp_path(&doc,"stroke M 0 0 C 3000 0 7000 10000 10000 10000");break;
+        case cConvertPath:ok=ar_dtp_convert_path(&doc);break;
+        case cAddPath:
+            std::snprintf(path,sizeof path,"fill M 0 0 C 0 10000 10000 10000 10000 0 Z");
+            if(!ask("New path","stroke/fill M L C Z (0..10000)",path,sizeof path))return true;
+            ok=ar_dtp_path(&doc,path);break;
         case cAddImage:if(!ask("Insert image","BMP, PNG or JPEG (optional loader)",path,sizeof path))return true;ok=ar_dtp_image(&doc,path);break;
         case cPageAdd:ok=ar_dtp_append_page(&doc);break;
         case cPageGoto:
@@ -637,7 +644,7 @@ public:
             *new TMenuItem("~E~xecute SQL...",cDbQuery,kbF6)+*new TMenuItem("~I~mport Result",cDbImport,kbF7)+*new TMenuItem("Build ~P~ivot...",cPivot,kbF8)+*new TMenuItem("Import Pi~v~ot",cPivotImport,kbNoKey)+
             *new TSubMenu("~L~ayout",kbAltL)+*new TMenuItem("Edit Story / Layout",cStory,kbNoKey)+*new TMenuItem("Add Text Frame",cAddText,kbNoKey)+*new TMenuItem("Add Table",cAddTable,kbNoKey)+*new TMenuItem("Add Chart",cAddChart,kbNoKey)+*new TMenuItem("Add Rectangle",cAddRect,kbNoKey)+*new TMenuItem("Add Ellipse",cAddEllipse,kbNoKey)+*new TMenuItem("Import Image...",cAddImage,kbNoKey)+newLine()+
             *new TMenuItem("Add Page",cPageAdd,kbNoKey)+*new TMenuItem("Go to Page...",cPageGoto,kbNoKey)+*new TMenuItem("Select Object...",cSelectObject,kbNoKey)+*new TMenuItem("Geometry...",cGeometry,kbNoKey)+*new TMenuItem(AR_DTP_ARRANGE_LABEL,cArrange,kbNoKey)+*new TMenuItem(AR_DTP_LAYERS_LABEL,cNamedLayers,kbNoKey)+*new TMenuItem("Move Forward",cLayerUp,kbNoKey)+*new TMenuItem("Move Backward",cLayerDown,kbNoKey)+*new TMenuItem("Delete Object...",cDeleteObject,kbNoKey)+
-            *new TMenuItem("Link Text Frames...",cLink,kbNoKey)+*new TMenuItem("Bind Data...",cBind,kbNoKey)+*new TMenuItem("Edit Data Cell...",cEditData,kbNoKey)+*new TMenuItem("Shape Color...",cColor,kbNoKey)+*new TMenuItem("Toggle Guides",cGuides,kbNoKey)+
+            *new TMenuItem("Link Text Frames...",cLink,kbNoKey)+*new TMenuItem("Bind Data...",cBind,kbNoKey)+*new TMenuItem("Edit Data Cell...",cEditData,kbNoKey)+*new TMenuItem("Shape Color...",cColor,kbNoKey)+*new TMenuItem("Toggle Guides",cGuides,kbNoKey)+*new TMenuItem("Add Line",cAddLine,kbNoKey)+*new TMenuItem("Add Bezier",cAddCurve,kbNoKey)+*new TMenuItem("Path Commands...",cAddPath,kbNoKey)+*new TMenuItem("Convert to Path",cConvertPath,kbNoKey)+
             *new TSubMenu("~W~indow",kbAltW)+*new TMenuItem("~T~oggle Object Palette",cWindowPanel,kbNoKey)+*new TMenuItem("Wider Palette",cWindowGrow,kbNoKey)+*new TMenuItem("Narrower Palette",cWindowShrink,kbNoKey)+*new TMenuItem("Focus Mode",cWindowFocus,kbNoKey)+*new TMenuItem("Reset Workspace",cWindowReset,kbNoKey)+*new TMenuItem("~A~rrange Palette",cWindowArrange,kbNoKey)+
             *new TSubMenu("~H~elp",kbAltH)+*new TMenuItem("Keys...",cHelp,kbF1));
     }

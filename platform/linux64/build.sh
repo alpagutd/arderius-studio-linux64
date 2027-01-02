@@ -41,7 +41,7 @@ FLAGS+=(-DAR_HOST_TEST -I"$HERE/include" "${CFLAGS[@]}")
 B="$OUT"
 source "$HERE/lua-sdk.sh"
 cd "$SRC"
-OFFICE=(core/{fileio,story,filebrowse,dropmenu,viewport,sheet,chart,geometry,raster,flow,render,pdf,history,recipe}.c app/{document,page,pagefile,render_page,export,changes,office_tools,wizard}.c app/main.c)
+OFFICE=(core/{fileio,story,filebrowse,dropmenu,viewport,sheet,chart,geometry,vector_path,raster,flow,render,pdf,history,recipe}.c app/{document,page,pagefile,render_page,export,changes,office_tools,wizard}.c app/main.c)
 MEDIA=(-DAR_LINUX_FFMPEG -DAR_LINUX_SOUNDFONTS -I"$HERE" -I"$SRC/media/core" "$HERE/media_ffmpeg.c" "$HERE/soundfonts.c" media/core/{timeline,media,framefx,analysis,kit,midi,synth,song,session}.c core/{history,geometry,raster,fileio,filebrowse,timeview}.c)
 PLATFORM=("$HERE/x11.c" "$HERE/input.c")
 IDE="$ROOT/studio-preview/0.01/ide/src"

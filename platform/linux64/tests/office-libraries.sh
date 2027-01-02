@@ -23,7 +23,7 @@ ffmpeg -nostdin -hide_banner -loglevel error -i "$TMP/red.bmp" -frames:v 1 -pix_
     "$HERE/tests/test_office_libraries.c" "$HERE/office_libraries.c" "$CORE/raster.c" "$CORE/geometry.c" "$CORE/fileio.c" -lm -ldl -o "$TMP/test"
 "$TMP/test" "$TMP"
 S="$ROOT/studio-preview/media-workspace-next"
-COMMON=("$S"/core/{fileio,story,filebrowse,dropmenu,viewport,sheet,chart,geometry,raster,flow,render,pdf,history,recipe}.c "$S"/app/{document,page,pagefile,render_page,export,changes,office_tools,wizard}.c)
+COMMON=("$S"/core/{fileio,story,filebrowse,dropmenu,viewport,sheet,chart,geometry,vector_path,raster,flow,render,pdf,history,recipe}.c "$S"/app/{document,page,pagefile,render_page,export,changes,office_tools,wizard}.c)
 "${CC:-gcc}" -std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation -DAR_HOST_TEST -DARD_LINUX_OFFICE_LIBS -I"$CORE" -I"$HERE" -I"$S/tests/mock" \
     "$HERE/tests/test_office_library_ui.c" "$HERE/office_libraries.c" "${COMMON[@]}" -lm -ldl -o "$TMP/test-ui"
 ARDERIUS_SPELL_LANGUAGE=en_US "$TMP/test-ui" "$TMP"

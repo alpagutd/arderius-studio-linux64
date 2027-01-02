@@ -11,7 +11,7 @@ CXX=${CXX:-g++}
 mkdir -p "$B/tvision-office-obj"
 B=$(cd "$B" && pwd)
 flags=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation -DAR_HOST_TEST -DARD_LINUX_TYPOGRAPHY -DARD_LINUX_MATH -I"$HERE" -I"$S/core" -I"$S/app" -I"$IDE" -DARTSQL_HOST -DARTSQL_DYNAMIC)
-sources=("$HERE"/tvision/{office_session,word,sheet_session,dtp_session}.c "$HERE/preview/preview.c" "$S"/core/{fileio,story,sheet,chart,geometry,raster,flow,render,pdf,history}.c "$S"/app/{document,page,pagefile,render_page,export,changes,office_tools}.c "$HERE"/{typography,sheet_lapack,db_model,db_workspace,db_sheet,office_libraries}.c "$IDE/sql/engine.c")
+sources=("$HERE"/tvision/{office_session,word,sheet_session,dtp_session}.c "$HERE/preview/preview.c" "$S"/core/{fileio,story,sheet,chart,geometry,vector_path,raster,flow,render,pdf,history}.c "$S"/app/{document,page,pagefile,render_page,export,changes,office_tools}.c "$HERE"/{typography,sheet_lapack,db_model,db_workspace,db_sheet,office_libraries}.c "$IDE/sql/engine.c")
 objs=()
 for f in "${sources[@]}";do
     obj="$B/tvision-office-obj/$(basename "$f" .c).o"

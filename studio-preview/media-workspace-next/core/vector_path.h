@@ -1,0 +1,31 @@
+#ifndef ARD_VECTOR_PATH_H
+#define ARD_VECTOR_PATH_H
+#include "geometry.h"
+#include <stddef.h>
+#include <stdint.h>
+/* Device independent normalized coordinates (0..10000). A path is immutable
+ * after construction; frame transforms do not modify its source segments. */
+enum { AR_PATH_SCALE=10000, AR_PATH_MAX=128, AR_PATH_EDGE_MAX=8192 };
+typedef enum { AR_PATH_MOVE=1,AR_PATH_LINE,AR_PATH_CUBIC,AR_PATH_CLOSE } ArPathOp;
+typedef enum { AR_PATH_STROKE=1,AR_PATH_FILL=2 } ArPathStyle;
+typedef struct {uint16_t op,x1,y1,x2,y2,x,y;} ArPathSegment;
+typedef struct {ArPathSegment *items;size_t count;unsigned style;} ArPath;
+typedef struct {double x,y;} ArPathPoint;
+typedef struct {ArPathPoint a,b;} ArPathEdge;
+typedef struct {ArPathEdge *items;size_t count,capacity;} ArPathLines;
+void ar_path_free(ArPath *);
+int ar_path_valid(const ArPath *);
+int ar_path_clone(ArPath *,const ArPath *);
+/* "stroke M 0 0 L 10000 10000" or "fill M ... C ... Z".
+ * A failed parse/clone leaves the previous output unchanged. */
+int ar_path_parse(ArPath *,const char *);
+int ar_path_format(const ArPath *,char *,size_t);
+ArPathPoint ar_path_point(ArTransform,unsigned x,unsigned y);
+int ar_path_bounds(const ArPath *,ArTransform,ArRect *);
+void ar_path_lines_free(ArPathLines *);
+int ar_path_flatten(const ArPath *,ArTransform,double tolerance,ArPathLines *);
+int ar_path_hit(const ArPath *,ArTransform,int x,int y);
+/* Clip-aware portable fill (even-odd) / 2-unit round stroke preview. */
+typedef void (*ArPathSpan)(void *,ArRect,unsigned);
+int ar_path_raster(const ArPath *,ArTransform,ArRect,unsigned,ArPathSpan,void *);
+#endif

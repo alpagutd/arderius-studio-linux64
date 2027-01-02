@@ -16,7 +16,7 @@ export ARDERIUS_STUDIO_SRC="$S" ARDERIUS_LINUX_BUILD="$B"
 bash "$ROOT/platform/linux64/build.sh"
 CFLAGS=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation)
 gcc "${CFLAGS[@]}" -DARTSQL_HOST -DARTSQL_DYNAMIC -DAR_HOST_TEST -DARDERIUS_SHARED_FILEIO -I"$I/src" -I"$S/core" "$HERE/ide.c" "$I"/src/{editor,sourcefile}.c "$I"/src/rad/{form,events,document}.c "$I"/src/sql/{engine,project}.c "$I/src/wizard/catalog.c" "$S/core/fileio.c" -ldl -lm -o "$W/ide-fixture"
-gcc "${CFLAGS[@]}" -DAR_HOST_TEST -I"$S" "$HERE/office.c" "$S"/app/{document,page,pagefile,render_page,export}.c "$S"/core/{fileio,story,sheet,chart,geometry,raster,flow,render,pdf}.c -lm -o "$W/office-fixture"
+gcc "${CFLAGS[@]}" -DAR_HOST_TEST -I"$S" "$HERE/office.c" "$S"/app/{document,page,pagefile,render_page,export}.c "$S"/core/{fileio,story,sheet,chart,geometry,vector_path,raster,flow,render,pdf}.c -lm -o "$W/office-fixture"
 gcc "${CFLAGS[@]}" -DAR_HOST_TEST -I"$S" "$HERE/media.c" "$S"/media/core/{timeline,media,framefx,analysis,kit,midi,synth,song,session}.c "$S"/core/{history,geometry,raster,fileio,filebrowse,timeview}.c -lm -o "$W/media-verify"
 cd "$W"
 python3 "$I/tools/build_wizard_catalog.py" "$W/catalog"

@@ -37,12 +37,19 @@ found:
     return 0;
 }
 int ar_dtp_add(ArOfficeSession *s,FrameKind kind){
-    if(!mode(s)||kind==F_IMAGE||kind<F_TEXT||kind>F_ELLIPSE)return 0;
+    if(!mode(s)||kind==F_IMAGE||kind<F_TEXT||kind>F_PATH)return 0;
     int offset=10+(int)(s->doc.count%10)*12;
     ArRect r={offset,offset,kind==F_TABLE?300:kind==F_CHART?240:200,kind==F_TEXT?100:140};
     Frame *f=page_add(&s->doc,s->dtp_page,kind,r);
     if(!f)return 0;
     barrier(s);return ar_dtp_select(s,f->id);
+}
+int ar_dtp_convert_path(ArOfficeSession *s){if(!mode(s)||!ar_dtp_selected(s)||!page_convert_path(&s->doc,s->dtp_selected))return 0;barrier(s);return 1;}
+int ar_dtp_path(ArOfficeSession *s,const char *spec){
+ if(!mode(s))return 0;ArPath p={0};if(!ar_path_parse(&p,spec))return 0;
+ int offset=10+(int)(s->doc.count%10)*12;
+ Frame *f=page_add_path(&s->doc,s->dtp_page,(ArRect){offset,offset,200,140},&p);ar_path_free(&p);
+ if(!f)return 0;barrier(s);return ar_dtp_select(s,f->id);
 }
 int ar_dtp_image(ArOfficeSession *s,const char *path){
     if(!mode(s)||!path||!*path)return 0;
@@ -94,9 +101,9 @@ int ar_dtp_cell(ArOfficeSession *s,uint32_t row,uint32_t col,const char *value){
     if(!change_cell(&s->doc,&s->history,row,col,value))return 0;s->dirty=1;return 1;
 }
 int ar_dtp_color(ArOfficeSession *s,unsigned color){
-    Frame *f=ar_dtp_selected(s);if(!f||(f->kind!=F_RECT&&f->kind!=F_ELLIPSE)||color>0xffffff)return 0;
+    Frame *f=ar_dtp_selected(s);if(!f||!ar_vector_kind(f->kind)||color>0xffffff)return 0;
     if(f->color==color)return 1;if(!change_shape_color(&s->doc,&s->history,f->id,color))return 0;s->dirty=1;return 1;
 }
 const char *ar_dtp_kind(FrameKind k){
-    switch(k){case F_TEXT:return "Text";case F_TABLE:return "Table";case F_CHART:return "Chart";case F_IMAGE:return "Image";case F_RECT:return "Rectangle";case F_ELLIPSE:return "Ellipse";default:return "Unknown";}
+    switch(k){case F_TEXT:return "Text";case F_TABLE:return "Table";case F_CHART:return "Chart";case F_IMAGE:return "Image";case F_RECT:return "Rectangle";case F_ELLIPSE:return "Ellipse";case F_PATH:return "Path";default:return "Unknown";}
 }

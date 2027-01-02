@@ -36,7 +36,7 @@ int page_render(PageDoc *d,uint32_t page,ArPainter *p,int guides){if(!d||page>=d
 #else
  page_flow_basic(d,f,story_line,&l,&over);
 #endif
- if(guides){if(!*page_text(d,f)){fill(p,r.x+1,r.y+1,r.w-2,r.h-2,0xEDF6F6);ArTextStyle hint={0x668184,1,0,AR_TEXT_LEFT};const char *note="Type text / F2";ar_text_fit(p,r.x+TEXT_PAD,r.y+TEXT_PAD,r.w-2*TEXT_PAD,note,strlen(note),hint);}ar_border(p,r,0x708A92);fill(p,r.x+r.w-17,r.y+r.h-10,8,8,over?WARN:f->next?ACCENT:0xA8BCC2);}break;}case F_TABLE:table(d,p,f,guides);break;case F_CHART:chart(d,p,f,guides);break;case F_IMAGE:p->image(p->ctx,&f->image,f->transform);break;case F_RECT:case F_ELLIPSE:p->shape(p->ctx,f->kind==F_ELLIPSE,f->transform,f->color);break;}}return 1;}
+ if(guides){if(!*page_text(d,f)){fill(p,r.x+1,r.y+1,r.w-2,r.h-2,0xEDF6F6);ArTextStyle hint={0x668184,1,0,AR_TEXT_LEFT};const char *note="Type text / F2";ar_text_fit(p,r.x+TEXT_PAD,r.y+TEXT_PAD,r.w-2*TEXT_PAD,note,strlen(note),hint);}ar_border(p,r,0x708A92);fill(p,r.x+r.w-17,r.y+r.h-10,8,8,over?WARN:f->next?ACCENT:0xA8BCC2);}break;}case F_TABLE:table(d,p,f,guides);break;case F_CHART:chart(d,p,f,guides);break;case F_IMAGE:p->image(p->ctx,&f->image,f->transform);break;case F_PATH:if(!p->path||!p->path(p->ctx,&f->path,f->transform,f->color))return 0;break;case F_RECT:case F_ELLIPSE:p->shape(p->ctx,f->kind==F_ELLIPSE,f->transform,f->color);break;}}return 1;}
 
 int page_render_rect_damage(PageDoc *d,uint32_t page,ArPainter *p,ArRect damage){
  if(!d||page>=d->page_count||!p||!p->fill||!p->shape)return 0;

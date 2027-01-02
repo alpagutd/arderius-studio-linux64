@@ -29,6 +29,14 @@ int main(int argc,char **argv){
         assert(page_save(&v.doc,argv[2]));ar_office_free(&v);return 0;
     }
     char tmp[]="/tmp/ard-dtp-test.XXXXXX";assert(mkdtemp(tmp));assert(!chdir(tmp));
+    ArOfficeSession pathdoc;assert(ar_office_init(&pathdoc,AR_MODE_VECTOR));
+    assert(!ar_dtp_path(&pathdoc,"fill M 0 0 L 10000 10000"));
+    assert(ar_dtp_path(&pathdoc,"stroke M 0 0 C 1000 0 9000 10000 10000 10000")&&ar_dtp_color(&pathdoc,0x0044AA));
+    assert(ar_dtp_selected(&pathdoc)->kind==F_PATH&&ar_dtp_selected(&pathdoc)->path.items[1].op==AR_PATH_CUBIC);
+    assert(ar_dtp_step(&pathdoc,8,8,0)&&ar_office_undo(&pathdoc,0)&&ar_office_undo(&pathdoc,1));
+    assert(page_save(&pathdoc.doc,"tui-path.arp")&&page_pdf(&pathdoc.doc,"tui-path.pdf"));
+    assert(ar_dtp_add(&pathdoc,F_ELLIPSE)&&ar_dtp_convert_path(&pathdoc)&&ar_dtp_selected(&pathdoc)->path.count==6);
+    ar_office_free(&pathdoc);
     ArOfficeSession o;assert(ar_office_init(&o,AR_MODE_DTP));
     uint32_t text=add(&o,F_TEXT);
     assert(ar_word_replace(&o,"A linked document\nHello",strlen("A linked document\nHello")));
@@ -82,6 +90,6 @@ int main(int argc,char **argv){
     assert(ar_dtp_select(&o,text)&&ar_dtp_delete(&o));assert(page_find(&o.doc,tail)->text_root==tail&&strstr(page_text(&o.doc,page_find(&o.doc,tail)),"Hello!"));
     assert(!ar_office_open(&o,"layout.arp",0,0));
     ar_office_free(&o);
-    unlink("image.bmp");unlink("layout.arp");unlink("layout.pdf");assert(!chdir("/")&&!rmdir(tmp));
+    unlink("tui-path.arp");unlink("tui-path.pdf");unlink("image.bmp");unlink("layout.arp");unlink("layout.pdf");assert(!chdir("/")&&!rmdir(tmp));
     puts("PASS: DTP page/frame editing, rich linked story, movement/resize history, live table/chart data, raster transform, layers, dirty guards, ARP/PDF roundtrip");
 }

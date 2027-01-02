@@ -7,7 +7,7 @@ T=$(mktemp -d "$PWD/build/regression.XXXXXX")
 cp -a app core media tests "$T/"
 cd "$T"
 echo "Running regression in $T"
-COMMON=(core/fileio.c core/story.c core/filebrowse.c core/dropmenu.c core/viewport.c core/sheet.c core/chart.c core/geometry.c core/raster.c core/flow.c core/render.c core/pdf.c core/history.c core/recipe.c app/document.c app/page.c app/pagefile.c app/render_page.c app/export.c app/changes.c app/office_tools.c app/wizard.c)
+COMMON=(core/fileio.c core/story.c core/filebrowse.c core/dropmenu.c core/viewport.c core/sheet.c core/chart.c core/geometry.c core/vector_path.c core/raster.c core/flow.c core/render.c core/pdf.c core/history.c core/recipe.c app/document.c app/page.c app/pagefile.c app/render_page.c app/export.c app/changes.c app/office_tools.c app/wizard.c)
 FLAGS=(-std=c11 -O2 -Wall -Wextra -Wno-misleading-indentation)
 echo "===== HOST SPREADSHEET AND PAGE TESTS ====="
 mkdir -p test1 test2 test3 test4

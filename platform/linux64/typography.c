@@ -72,6 +72,9 @@ static struct {
  void (*rgb)(void *,double,double,double);
  void (*move)(void *,double,double);
  void (*arc)(void *,double,double,double,double,double);
+ void (*line)(void *,double,double);void (*curve)(void *,double,double,double,double,double,double);
+ void (*close_path)(void *);void (*stroke)(void *);void (*line_width)(void *,double);
+ void (*line_cap)(void *,int);void (*line_join)(void *,int);void (*fill_rule)(void *,int);
  void (*show_page)(void *);
  void (*source_surface)(void *,void *,double,double);
  void *(*image)(int,int,int);
@@ -100,7 +103,7 @@ int ar_type_available(void){
  P(attrs_new,"pango_attr_list_new");P(attrs_unref,"pango_attr_list_unref");P(attrs_insert,"pango_attr_list_insert");P(set_attrs,"pango_layout_set_attributes");
  P(set_indent,"pango_layout_set_indent");P(set_justify,"pango_layout_set_justify");
  P(attr_family,"pango_attr_family_new");P(attr_size,"pango_attr_size_new_absolute");P(attr_weight,"pango_attr_weight_new");P(attr_style,"pango_attr_style_new");P(attr_under,"pango_attr_underline_new");P(attr_color,"pango_attr_foreground_new");
- C(create,"create");C(destroy,"destroy");C(status,"status");C(save,"save");C(restore,"restore");C(translate,"translate");C(scale,"scale");C(rotate,"rotate");C(rectangle,"rectangle");C(clip,"clip");C(fill,"fill");C(rgb,"set_source_rgb");C(move,"move_to");C(arc,"arc");C(show_page,"show_page");C(source_surface,"set_source_surface");C(image,"image_surface_create");C(image_data,"image_surface_create_for_data");C(data,"image_surface_get_data");C(stride,"image_surface_get_stride");C(dirty,"surface_mark_dirty");C(flush,"surface_flush");C(surface_status,"surface_status");C(surface_destroy,"surface_destroy");C(finish,"surface_finish");C(pdf,"pdf_surface_create_for_stream");
+ C(create,"create");C(destroy,"destroy");C(status,"status");C(save,"save");C(restore,"restore");C(translate,"translate");C(scale,"scale");C(rotate,"rotate");C(rectangle,"rectangle");C(clip,"clip");C(fill,"fill");C(rgb,"set_source_rgb");C(move,"move_to");C(arc,"arc");C(line,"line_to");C(curve,"curve_to");C(close_path,"close_path");C(stroke,"stroke");C(line_width,"set_line_width");C(line_cap,"set_line_cap");C(line_join,"set_line_join");C(fill_rule,"set_fill_rule");C(show_page,"show_page");C(source_surface,"set_source_surface");C(image,"image_surface_create");C(image_data,"image_surface_create_for_data");C(data,"image_surface_get_data");C(stride,"image_surface_get_stride");C(dirty,"surface_mark_dirty");C(flush,"surface_flush");C(surface_status,"surface_status");C(surface_destroy,"surface_destroy");C(finish,"surface_finish");C(pdf,"pdf_surface_create_for_stream");
  if(!p.font_map()||!(font_context=p.context(p.font_map())))goto fail;
  font_library_start();return 1;
 fail:
@@ -383,6 +386,14 @@ static void shape_pdf(void *v,int ellipse,ArTransform t,unsigned color){
  if(ellipse){c.scale(cr,t.rect.w*.5,t.rect.h*.5);c.arc(cr,0,0,1,0,6.283185307179586);}
  else c.rectangle(cr,-t.rect.w*.5,-t.rect.h*.5,t.rect.w,t.rect.h);c.fill(cr);c.restore(cr);
 }
+static int path_pdf(void *v,const ArPath *path,ArTransform t,unsigned color){
+ Print *d=v;void *cr=d->cr;if(!ar_path_valid(path))return 0;c.save(cr);rgb(cr,color);
+ for(size_t i=0;i<path->count;i++){ArPathSegment s=path->items[i];ArPathPoint a=ar_path_point(t,s.x,s.y);
+  if(s.op==AR_PATH_MOVE)c.move(cr,a.x,a.y);else if(s.op==AR_PATH_LINE)c.line(cr,a.x,a.y);
+  else if(s.op==AR_PATH_CUBIC){ArPathPoint b=ar_path_point(t,s.x1,s.y1),e=ar_path_point(t,s.x2,s.y2);c.curve(cr,b.x,b.y,e.x,e.y,a.x,a.y);}else c.close_path(cr);
+ }
+ if(path->style==AR_PATH_FILL){c.fill_rule(cr,1);c.fill(cr);}else{c.line_width(cr,2);c.line_cap(cr,1);c.line_join(cr,1);c.stroke(cr);}c.restore(cr);return d->ok&&!c.status(cr);
+}
 static void image_pdf(void *v,const ArImage *im,ArTransform t){
  Print *d=v;void *cr=d->cr;if(!im->bgr||!ar_image_bytes(im->w,im->h)||im->w>INT_MAX||im->h>INT_MAX){d->ok=0;return;}
  void *surface=c.image(RGB24,(int)im->w,(int)im->h);if(c.surface_status(surface)){d->ok=0;c.surface_destroy(surface);return;}
@@ -397,7 +408,7 @@ int ar_type_pdf(const char *path,unsigned w,unsigned h,uint32_t pages,double pw,
  ArFile *f=ar_stage_open(path,0);if(!f)return 0;
  void *surface=c.pdf(write_pdf,f,pw,ph);void *cr=c.create(surface);
  Print d={cr,!c.surface_status(surface)&&!c.status(cr)};
- ArPainter painter={&d,fill_pdf,text_pdf,image_pdf,shape_pdf,line_pdf,fit_pdf};
+ ArPainter painter={&d,fill_pdf,text_pdf,image_pdf,shape_pdf,line_pdf,fit_pdf,path_pdf};
  double scale=fmin(pw/w,ph/h);
  for(uint32_t i=0;i<pages&&d.ok;i++){c.save(cr);c.translate(cr,(pw-w*scale)*.5,(ph-h*scale)*.5);c.scale(cr,scale,scale);c.rectangle(cr,0,0,w,h);c.clip(cr);
   d.ok=draw(ctx,i,&painter)&&d.ok;c.restore(cr);c.show_page(cr);if(c.status(cr))d.ok=0;}

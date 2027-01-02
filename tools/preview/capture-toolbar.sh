@@ -54,7 +54,7 @@ end
 
 print("Stock value: " .. total)
 LUA
-gcc -std=c11 -O2 -DAR_HOST_TEST -I"$S" "$P/acceptance/office.c" "$S"/app/{document,page,pagefile,render_page,export}.c "$S"/core/{fileio,story,sheet,chart,geometry,raster,flow,render,pdf}.c -lm -o office-fixture
+gcc -std=c11 -O2 -DAR_HOST_TEST -I"$S" "$P/acceptance/office.c" "$S"/app/{document,page,pagefile,render_page,export}.c "$S"/core/{fileio,story,sheet,chart,geometry,vector_path,raster,flow,render,pdf}.c -lm -o office-fixture
 python3 "$P/acceptance/prepare.py" image
 ./office-fixture
 # Nonmusical, original test signal, purely for the media waveform screenshot.
