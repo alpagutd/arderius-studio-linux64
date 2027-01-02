@@ -85,6 +85,39 @@ int main(void){
  assert(ar_history_undo(&h,&s)&&s.meter.points[0].tick==0&&s.meter.points[0].numerator==3);
  assert(ar_history_redo(&h,&s)&&!am_meter_has(&s.meter,0));ar_history_clear(&h);ar_song_free(&before);
  puts("PASS: variable meter, partial bars, snapping, SMF0 and ARM roundtrip, unchanged sample timing and atomic undo");
+ /* SMF1: conductor plus channel tracks, preserve timeline across tracks.
+    Two isolated synthetic note events are sufficient for the test. */
+ am_midi_init(&midi);assert(ar_song_flatten(&midi,&s));assert(am_midi_add(&midi,(AmNote){0,960,60,75,9}));
+ assert(am_midi_save_format(&midi,"tracks.mid",1)&&!am_midi_save_format(&midi,"tracks.mid",1));
+ unsigned char hdr[14];f=fopen("tracks.mid","rb");assert(f&&fread(hdr,1,14,f)==14&&hdr[9]==1&&hdr[11]==3);fclose(f);
+ assert(am_midi_load(&midi,"tracks.mid")&&midi.count==2&&midi.timing.count==1&&midi.meter.count==2);
+ assert(ar_song_import_midi(&v,"tracks.mid")&&v.count==2&&v.parts[0].track==0&&v.parts[1].track==9);
+ uint64_t q;assert(ar_session_sample(&v,1440,&p)&&ar_session_sample(&s,1440,&q)&&p==q);
+ /* Truncated track and same-channel overlapping pitches must reject without
+    replacing the destination. Change the second track channel to zero. */
+ f=fopen("tracks.mid","rb");assert(f);unsigned char raw[4096];size_t n=fread(raw,1,sizeof raw,f);assert(feof(f));fclose(f);
+ f=fopen("bad-tracks.mid","wb");assert(f&&fwrite(raw,1,n-1,f)==n-1);fclose(f);
+ assert(!am_midi_load(&midi,"bad-tracks.mid")&&midi.count==2);
+ unsigned edits=0;for(size_t i=14;i<n;i++)if(raw[i]==0x99||raw[i]==0x89){raw[i]&=0xf0;edits++;}
+ assert(edits==2);f=fopen("overlap.mid","wb");assert(f&&fwrite(raw,1,n,f)==n);fclose(f);
+ assert(!am_midi_load(&midi,"overlap.mid")&&midi.count==2);
+ /* Independently crafted format 1 with running status per track and a
+    conductor tempo; track two's first delta resets to zero. */
+ const unsigned char independent[]={
+ 'M','T','h','d',0,0,0,6,0,1,0,3,1,0xe0,
+ 'M','T','r','k',0,0,0,11,0,0xff,0x51,3,7,0xa1,0x20,0,0xff,0x2f,0,
+ 'M','T','r','k',0,0,0,12,0,0x90,60,64,0x83,0x60,60,0,0,0xff,0x2f,0,
+ 'M','T','r','k',0,0,0,12,0,0x99,36,64,0x83,0x60,36,0,0,0xff,0x2f,0};
+ f=fopen("independent.mid","wb");assert(f&&fwrite(independent,1,sizeof independent,f)==sizeof independent);fclose(f);
+ assert(am_midi_load(&midi,"independent.mid")&&midi.count==2&&midi.notes[0].length==480&&midi.notes[1].length==480&&midi.notes[1].channel==9);
+ /* An independent malformed Format 1 has conflicting initial tempo. */
+ unsigned char conflict[]={ 'M','T','h','d',0,0,0,6,0,1,0,2,1,0xe0,
+ 'M','T','r','k',0,0,0,11,0,0xff,0x51,3,7,0xa1,0x20,0,0xff,0x2f,0,
+ 'M','T','r','k',0,0,0,11,0,0xff,0x51,3,0xf,0x42,0x40,0,0xff,0x2f,0};
+ f=fopen("conflict.mid","wb");assert(f&&fwrite(conflict,1,sizeof conflict,f)==sizeof conflict);fclose(f);
+ assert(!am_midi_load(&midi,"conflict.mid")&&midi.count==2);am_midi_free(&midi);
+ puts("PASS: SMF1 conductor/channel tracks, running status, tempo/meter preservation and transactional invalid-file rejection");
+
 
  ar_timeline_free(&t);ar_timeline_free(&u);ar_song_free(&s);ar_song_free(&v);ar_synth_free(&synth);
  puts("PASS: single atomic session file, legacy format compatibility, corrupted-file isolation, sample/tick conversion, direct MIDI+PCM mix in WAV/AVI, no intermediate WAV and MIDI mute");

@@ -38,7 +38,7 @@ static void draw(void){
   char t[24];pos(t,sizeof t,info.ticks);
   if(info.kind==AR_AUDIO)snprintf(s,sizeof s,"PCM16 WAV | %u Hz | %u ch",info.rate,info.channels);
   else if(info.kind==AR_VIDEO)snprintf(s,sizeof s,"ARV BGR24 | %ux%u | %u fps",info.width,info.height,info.fps);
-  else snprintf(s,sizeof s,"SMF0 notes | PPQN %u",info.ppqn);
+  else snprintf(s,sizeof s,"SMF0/1 notes | PPQN %u",info.ppqn);
   text(391,139,INK,s,46);snprintf(s,sizeof s,"Duration %s",t);text(391,165,INK,s,46);
   if(info.kind==AR_KIT_MIDI){snprintf(s,sizeof s,"%llu notes | mask %04X",(unsigned long long)info.notes,info.channel_mask);text(391,191,INK,s,46);snprintf(s,sizeof s,"Tempo %u us/qn",info.tempo);text(391,217,INK,s,46);}
   else{snprintf(s,sizeof s,"%llu %s",(unsigned long long)info.units,info.kind==AR_AUDIO?"samples/channel":"frames");text(391,191,INK,s,46);}

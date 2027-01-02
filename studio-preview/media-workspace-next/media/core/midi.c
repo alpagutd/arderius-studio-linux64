@@ -112,43 +112,70 @@ static int writevar(ArFile *f,uint32_t n){
     b[--i]=(unsigned char)(n&127);while((n>>=7)){b[--i]=(unsigned char)((n&127)|128);}
     return ar_fwrite(b+i,1,4-i,f)==4-i;
 }
-int am_midi_save(const AmMidi *m,const char *path){
-    if(!m||!path||!*path||strlen(path)>500||!m->ppqn||m->ppqn>32767||!m->tempo||m->tempo>0xffffff||!am_tempo_valid(&m->timing)||!am_meter_valid(&m->meter,m->ppqn)||m->count>(SIZE_MAX/sizeof(Event)-m->timing.count-m->meter.count)/2)return 0;
-    size_t count=2*m->count+m->timing.count+m->meter.count;
-    Event *events=count?malloc(count*sizeof *events):NULL;if(count&&!events)return 0;
-    int ok=1;
-    for(size_t i=0;i<m->count;i++){
-        AmNote n=m->notes[i];if(!valid(n)){ok=0;break;}
-        events[2*i]=(Event){n.start,(uint8_t)(0x90|n.channel),n.key,n.velocity,0};
-        events[2*i+1]=(Event){n.start+n.length,(uint8_t)(0x80|n.channel),n.key,0,0};
-    }
-    if(!ok){free(events);return 0;}for(size_t i=0;i<m->timing.count;i++)events[2*m->count+i]=(Event){m->timing.points[i].tick,0xff,0x51,0,m->timing.points[i].tempo};
-    for(size_t i=0;i<m->meter.count;i++){AmMeterPoint p=m->meter.points[i];uint32_t packed=(uint32_t)p.numerator<<24|(uint32_t)p.denominator_power<<16|(uint32_t)p.clocks<<8|p.thirtyseconds;events[2*m->count+m->timing.count+i]=(Event){p.tick,0xff,0x58,0,packed};}
-    if(count)qsort(events,count,sizeof *events,cmp);
-    /* FileIO is intentionally sequential on writers. Precompute SMF chunk size. */
-    uint64_t chunk=11;uint32_t last=0;
-    for(size_t i=0;i<count;i++){unsigned len=varsize(events[i].tick-last),bytes=events[i].status==0xff?(events[i].key==0x58?7:6):3;if(!len||chunk>UINT32_MAX-len-bytes){free(events);return 0;}chunk+=len+bytes;last=events[i].tick;}
-    ArFile *f=ar_stage_open(path,0);if(!f){free(events);return 0;}
-    unsigned char hdr[22]={'M','T','h','d',0,0,0,6,0,0,0,1,0,0,'M','T','r','k',0,0,0,0};
-    hdr[12]=(unsigned char)(m->ppqn>>8);hdr[13]=(unsigned char)m->ppqn;be32(hdr+18,(uint32_t)chunk);
-    unsigned char tempo[]={0,0xff,0x51,3,(unsigned char)(m->tempo>>16),(unsigned char)(m->tempo>>8),(unsigned char)m->tempo};
-    ok=ar_fwrite(hdr,1,sizeof hdr,f)==sizeof hdr&&ar_fwrite(tempo,1,sizeof tempo,f)==sizeof tempo;
-    uint32_t prev=0;
-    for(size_t i=0;ok&&i<count;i++){Event e=events[i];ok=writevar(f,e.tick-prev);if(e.status==0xff&&e.key==0x58){unsigned char msg[]={0xff,0x58,4,(unsigned char)(e.tempo>>24),(unsigned char)(e.tempo>>16),(unsigned char)(e.tempo>>8),(unsigned char)e.tempo};ok=ok&&ar_fwrite(msg,1,7,f)==7;}else if(e.status==0xff){unsigned char msg[]={0xff,0x51,3,(unsigned char)(e.tempo>>16),(unsigned char)(e.tempo>>8),(unsigned char)e.tempo};ok=ok&&ar_fwrite(msg,1,6,f)==6;}else{unsigned char msg[]={e.status,e.key,e.vel};ok=ok&&ar_fwrite(msg,1,3,f)==3;}prev=e.tick;}
-    unsigned char end[]={0,0xff,0x2f,0};if(ok)ok=ar_fwrite(end,1,4,f)==4;
-    free(events);return ar_stage_finish(f,path,ok,0);
+/* One sorted event table, at most 16 channel passes. A conductor track
+ * owns all tempo/signature events. No duplication of samples or notes. */
+static int event_track(Event e,int track){
+ return track==-2||(track==-1?e.status==0xff:e.status!=0xff&&(e.status&15)==track);
 }
-/* Format 0 note and tempo events; other performance events still reject. */
+static int write_track(ArFile *f,const AmMidi *m,const Event *events,size_t count,int track){
+ int conductor=track<0;uint64_t chunk=conductor?11:4;uint32_t last=0;
+ for(size_t i=0;i<count;i++)if(event_track(events[i],track)){
+   unsigned len=varsize(events[i].tick-last),bytes=events[i].status==0xff?(events[i].key==0x58?7:6):3;
+   if(!len||chunk>UINT32_MAX-len-bytes)return 0;chunk+=len+bytes;last=events[i].tick;
+ }
+ unsigned char hdr[8]={'M','T','r','k',0,0,0,0};be32(hdr+4,(uint32_t)chunk);
+ int ok=ar_fwrite(hdr,1,sizeof hdr,f)==sizeof hdr;
+ if(conductor){unsigned char tempo[]={0,0xff,0x51,3,(unsigned char)(m->tempo>>16),(unsigned char)(m->tempo>>8),(unsigned char)m->tempo};ok=ok&&ar_fwrite(tempo,1,sizeof tempo,f)==sizeof tempo;}
+ uint32_t prev=0;
+ for(size_t i=0;ok&&i<count;i++)if(event_track(events[i],track)){
+   Event e=events[i];ok=writevar(f,e.tick-prev);
+   if(e.status==0xff&&e.key==0x58){unsigned char msg[]={0xff,0x58,4,(unsigned char)(e.tempo>>24),(unsigned char)(e.tempo>>16),(unsigned char)(e.tempo>>8),(unsigned char)e.tempo};ok=ok&&ar_fwrite(msg,1,7,f)==7;}
+   else if(e.status==0xff){unsigned char msg[]={0xff,0x51,3,(unsigned char)(e.tempo>>16),(unsigned char)(e.tempo>>8),(unsigned char)e.tempo};ok=ok&&ar_fwrite(msg,1,6,f)==6;}
+   else{unsigned char msg[]={e.status,e.key,e.vel};ok=ok&&ar_fwrite(msg,1,3,f)==3;}prev=e.tick;
+ }
+ unsigned char end[]={0,0xff,0x2f,0};return ok&&ar_fwrite(end,1,4,f)==4;
+}
+int am_midi_save_format(const AmMidi *m,const char *path,unsigned format){
+ if(format>1||!m||!path||!*path||strlen(path)>500||!m->ppqn||m->ppqn>32767||!m->tempo||m->tempo>0xffffff||!am_tempo_valid(&m->timing)||!am_meter_valid(&m->meter,m->ppqn)||m->count>(SIZE_MAX/sizeof(Event)-m->timing.count-m->meter.count)/2)return 0;
+ size_t count=2*m->count+m->timing.count+m->meter.count;
+ Event *events=count?malloc(count*sizeof *events):NULL;if(count&&!events)return 0;
+ unsigned channels=0;
+ for(size_t i=0;i<m->count;i++){
+   AmNote n=m->notes[i];if(!valid(n)){free(events);return 0;}channels|=1u<<n.channel;
+   events[2*i]=(Event){n.start,(uint8_t)(0x90|n.channel),n.key,n.velocity,0};
+   events[2*i+1]=(Event){n.start+n.length,(uint8_t)(0x80|n.channel),n.key,0,0};
+ }
+ for(size_t i=0;i<m->timing.count;i++)events[2*m->count+i]=(Event){m->timing.points[i].tick,0xff,0x51,0,m->timing.points[i].tempo};
+ for(size_t i=0;i<m->meter.count;i++){AmMeterPoint p=m->meter.points[i];uint32_t packed=(uint32_t)p.numerator<<24|(uint32_t)p.denominator_power<<16|(uint32_t)p.clocks<<8|p.thirtyseconds;events[2*m->count+m->timing.count+i]=(Event){p.tick,0xff,0x58,0,packed};}
+ if(count)qsort(events,count,sizeof *events,cmp);
+ unsigned tracks=1;if(format)for(unsigned i=0;i<16;i++)if(channels&(1u<<i))tracks++;
+ ArFile *f=ar_stage_open(path,0);if(!f){free(events);return 0;}
+ unsigned char hdr[14]={'M','T','h','d',0,0,0,6,0,(unsigned char)format,0,(unsigned char)tracks,(unsigned char)(m->ppqn>>8),(unsigned char)m->ppqn};
+ int ok=ar_fwrite(hdr,1,sizeof hdr,f)==sizeof hdr&&write_track(f,m,events,count,format?-1:-2);
+ if(format)for(unsigned i=0;ok&&i<16;i++)if(channels&(1u<<i))ok=write_track(f,m,events,count,(int)i);
+ free(events);return ar_stage_finish(f,path,ok,0);
+}
+int am_midi_save(const AmMidi *m,const char *path){return am_midi_save_format(m,path,0);}
+/* Format 0 and synchronous format 1. The model deliberately merges tracks
+ * by channel, rejecting ambiguous overlapping pitches and unsupported events. */
 static int readbyte(ArFile *f,uint32_t *remaining){if(!*remaining)return -1;int c=ar_fgetc(f);if(c==EOF)return -1;--*remaining;return c;}
 static int readvar(ArFile *f,uint32_t *n,uint32_t *remain){
     *n=0;for(unsigned i=0;i<4;i++){int c=readbyte(f,remain);if(c<0)return 0;*n=(*n<<7)|(unsigned)(c&127);if(!(c&128))return 1;}return 0;
 }
-int am_midi_load(AmMidi *m,const char *path){
-    if(!m)return 0;
-    ArFile *f=ar_fopen(path,"rb");if(!f)return 0;
-    unsigned char h[22];int ok=ar_fread(h,1,22,f)==22&&!memcmp(h,"MThd",4)&&getbe(h+4)==6&&h[8]==0&&h[9]==0&&h[10]==0&&h[11]==1&&!(h[12]&128)&&!memcmp(h+14,"MTrk",4);
-    AmMidi t;am_midi_init(&t);uint32_t remain=ok?getbe(h+18):0,tick=0;int running=0,ended=0;
-    if(ok){t.ppqn=(uint16_t)((unsigned)h[12]*256+h[13]);ok=t.ppqn!=0;}
+static int tempo_import(AmMidi *t,uint32_t tick,uint32_t tempo,int strict,int *initial_seen){
+ if(!tick){if(strict&&*initial_seen&&t->tempo!=tempo)return 0;t->tempo=tempo;*initial_seen=1;return 1;}
+ if(strict&&am_tempo_has(&t->timing,tick)&&am_tempo_at(&t->timing,t->tempo,tick)!=tempo)return 0;
+ return am_tempo_set(&t->timing,tick,tempo);
+}
+static int meter_import(AmMidi *t,AmMeterPoint p,int strict){
+ if(strict&&am_meter_has(&t->meter,p.tick)){
+   size_t i=meter_lower(&t->meter,p.tick);AmMeterPoint old=t->meter.points[i];
+   if(old.numerator!=p.numerator||old.denominator_power!=p.denominator_power||old.clocks!=p.clocks||old.thirtyseconds!=p.thirtyseconds)return 0;
+ }
+ return am_meter_set(&t->meter,t->ppqn,p);
+}
+static int read_track(ArFile *f,AmMidi *t,uint32_t remain,int strict,int *initial_seen){
+ int ok=1,running=0,ended=0;uint32_t tick=0;
     uint32_t starts[16][128]={0};uint8_t active[16][128]={0};
     while(ok&&remain){
         uint32_t d;ok=readvar(f,&d,&remain)&&tick<=UINT32_MAX-d;if(!ok)break;tick+=d;
@@ -158,8 +185,8 @@ int am_midi_load(AmMidi *m,const char *path){
             running=0;int type=readbyte(f,&remain);uint32_t len;
             if(type<0||!readvar(f,&len,&remain)||len>remain){ok=0;break;}
             if(type==0x2f){ok=len==0&&remain==0;ended=1;break;}
-            if(type==0x51){if(len!=3){ok=0;break;}int x=readbyte(f,&remain),y=readbyte(f,&remain),z=readbyte(f,&remain);if(x<0||y<0||z<0){ok=0;break;}uint32_t tempo=(uint32_t)x<<16|(uint32_t)y<<8|(unsigned)z;if(!tempo){ok=0;break;}if(tick)ok=am_tempo_set(&t.timing,tick,tempo);else t.tempo=tempo;}
-            else if(type==0x58){if(len!=4){ok=0;break;}int n=readbyte(f,&remain),d=readbyte(f,&remain),cl=readbyte(f,&remain),ts=readbyte(f,&remain);if(n<1||d<0||cl<0||ts<0){ok=0;break;}ok=am_meter_set(&t.meter,t.ppqn,(AmMeterPoint){tick,(uint8_t)n,(uint8_t)d,(uint8_t)cl,(uint8_t)ts});}
+            if(type==0x51){if(len!=3){ok=0;break;}int x=readbyte(f,&remain),y=readbyte(f,&remain),z=readbyte(f,&remain);if(x<0||y<0||z<0){ok=0;break;}uint32_t tempo=(uint32_t)x<<16|(uint32_t)y<<8|(unsigned)z;if(!tempo){ok=0;break;}ok=tempo_import(t,tick,tempo,strict,initial_seen);}
+            else if(type==0x58){if(len!=4){ok=0;break;}int n=readbyte(f,&remain),d=readbyte(f,&remain),cl=readbyte(f,&remain),ts=readbyte(f,&remain);if(n<1||d<0||cl<0||ts<0){ok=0;break;}ok=meter_import(t,(AmMeterPoint){tick,(uint8_t)n,(uint8_t)d,(uint8_t)cl,(uint8_t)ts},strict);}
             else { /* Track name and nonmusical metadata only; reject other performance data. */
                 if(type!=0x03&&type!=0x01&&type!=0x02&&type!=0x59){ok=0;break;}
                 for(uint32_t i=0;i<len;i++)if(readbyte(f,&remain)<0){ok=0;break;}
@@ -171,11 +198,19 @@ int am_midi_load(AmMidi *m,const char *path){
                 if(active[channel][key]){ok=0;break;}
                 active[channel][key]=(uint8_t)vel;starts[channel][key]=tick;
             }else{uint8_t v=active[channel][key];uint32_t start=starts[channel][key];if(!v||tick<=start){ok=0;break;}
-                active[channel][key]=0;ok=am_midi_add(&t,(AmNote){start,tick-start,(uint8_t)key,v,(uint8_t)channel});
+                active[channel][key]=0;ok=am_midi_add(t,(AmNote){start,tick-start,(uint8_t)key,v,(uint8_t)channel});
             }
         }else ok=0;
     }
     for(size_t i=0;i<16;i++)for(size_t j=0;j<128;j++)if(active[i][j])ok=0;
-    if(!ended||ar_ferror(f)||ar_fgetc(f)!=EOF)ok=0;
-    ar_fclose(f);if(ok){am_midi_free(m);*m=t;}else am_midi_free(&t);return ok;
+    return ok&&ended&&!remain&&!ar_ferror(f);
+}
+int am_midi_load(AmMidi *m,const char *path){
+ if(!m)return 0;ArFile *f=ar_fopen(path,"rb");if(!f)return 0;
+ unsigned char h[14];int ok=ar_fread(h,1,sizeof h,f)==sizeof h&&!memcmp(h,"MThd",4)&&getbe(h+4)==6&&h[8]==0&&h[9]<=1&&!(h[12]&128);
+ AmMidi t;am_midi_init(&t);unsigned format=0,tracks=0;int initial_seen=0;
+ if(ok){format=h[9];tracks=(unsigned)h[10]*256+h[11];t.ppqn=(uint16_t)((unsigned)h[12]*256+h[13]);ok=t.ppqn&&tracks&&tracks<=1024&&(format||tracks==1);}
+ for(unsigned tr=0;ok&&tr<tracks;tr++){unsigned char chunk[8];ok=ar_fread(chunk,1,8,f)==8&&!memcmp(chunk,"MTrk",4);if(ok)ok=read_track(f,&t,getbe(chunk+4),format!=0,&initial_seen);}
+ ok=ok&&!ar_ferror(f)&&ar_fgetc(f)==EOF&&!ar_ferror(f);
+ ar_fclose(f);if(ok){am_midi_free(m);*m=t;}else am_midi_free(&t);return ok;
 }

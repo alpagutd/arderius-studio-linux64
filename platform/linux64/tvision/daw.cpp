@@ -39,7 +39,7 @@ extern "C" {
 #include <unistd.h>
 namespace {
 using namespace ard_tv;
-enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset,cToolPanel,cAllPitchUp,cAllPitchDown,cAllVelocityUp,cAllVelocityDown,cTempoUp,cTempoDown,cTempoRemove,cTempoSet,cMeterCycle,cMeterRemove,cMeterSet };
+enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset,cToolPanel,cAllPitchUp,cAllPitchDown,cAllVelocityUp,cAllVelocityDown,cTempoUp,cTempoDown,cTempoRemove,cTempoSet,cMeterCycle,cMeterRemove,cMeterSet,cMidiImport,cMidiExport1,cMidiExport0 };
 struct Session {
     ArTimeline timeline;ArSong song;ard_vst3::Rack rack;ArHistory history;ArSessionTarget target{&timeline,&song};
     std::string path,transport;bool dirty=false,transportActive=false;uint64_t transportSample=0;
@@ -438,7 +438,7 @@ class DawApp:public TApplication{
         if(!editing()||piano)enableCommand(cToolPanel);else disableCommand(cToolPanel);
         for(ushort c=cRename;c<=cMoveDown;c++){if(editing())disableCommand(c);else enableCommand(c);}
         if(editing())disableCommand(cAudioImport);else enableCommand(cAudioImport);
-        for(ushort c=cTempoUp;c<=cMeterSet;c++){if(editing())disableCommand(c);else enableCommand(c);}
+        for(ushort c=cTempoUp;c<=cMidiExport0;c++){if(editing())disableCommand(c);else enableCommand(c);}
         for(ushort c=cAudioSplit;c<=cAudioControls;c++){if(wave)enableCommand(c);else disableCommand(c);}
         for(ushort c=cMixMeasure;c<=cMixSolo;c++){if(mixer)enableCommand(c);else disableCommand(c);}
     }
@@ -479,6 +479,20 @@ class DawApp:public TApplication{
         if(exists&&s.path!=path&&messageBox("Replace project? Backup will be kept.",mfConfirmation|mfYesNoCancel)!=cmYes)return false;
         if(!s.save(path,exists)){messageBox("Cannot save project. Check path and backup.",mfError|mfOKButton);return false;}
         if(piano)piano->status="Project saved";else if(wave)wave->status="Project saved";else if(mixer)mixer->status="Project saved";else view->status="Project saved";redraw();return true;
+    }
+    void midiFile(ushort cmd){
+        if(playback){notice("Stop playback before MIDI file operations");redraw();return;}
+        char path[4096]={};
+        if(cmd==cMidiImport){
+            if((s.song.count||s.song.timing.count||s.song.meter.count)&&messageBox("Replace MIDI arrangement (Undo available)? Audio retained.",mfConfirmation|mfYesNoCancel)!=cmYes)return;
+            if(!ask("Import MIDI","SMF0/1 MIDI notes, tempo and meter",path,sizeof path)||!path[0])return;
+            bool ok=s.editSong([&]{return ar_song_import_midi(&s.song,path)!=0;});
+            if(ok)view->reset();notice(ok?"MIDI arrangement imported (Undo available)":"Unsupported MIDI or invalid file");redraw();return;
+        }
+        std::strcpy(path,cmd==cMidiExport1?"song.mid":"song-smf0.mid");
+        if(!ask(cmd==cMidiExport1?"Export MIDI SMF1":"Export MIDI SMF0","Audible MIDI channels; new file",path,sizeof path)||!path[0])return;
+        AmMidi m;am_midi_init(&m);bool ok=ar_song_flatten(&m,&s.song)&&am_midi_save_format(&m,path,cmd==cMidiExport1?1:0);
+        am_midi_free(&m);notice(ok?"MIDI file exported":"MIDI export failed (path exists or invalid)");redraw();
     }
     bool saveRack(){
         char path[4096]={};
@@ -526,7 +540,7 @@ public:
     static TMenuBar *initMenuBar(TRect r){
         r.b.y=r.a.y+1;
         return new TMenuBar(r,*new TSubMenu("~F~ile",kbAltF)+
-            *new TMenuItem("New",cNew,kbCtrlN)+*new TMenuItem("Open...",cOpen,kbF3)+*new TMenuItem("Save",cSave,kbF2)+*new TMenuItem("Save As...",cSaveAs,kbShiftF2)+newLine()+*new TMenuItem("Exit",cQuit,kbAltX)+
+            *new TMenuItem("New",cNew,kbCtrlN)+*new TMenuItem("Open...",cOpen,kbF3)+*new TMenuItem("Save",cSave,kbF2)+*new TMenuItem("Save As...",cSaveAs,kbShiftF2)+newLine()+*new TMenuItem("~I~mport MIDI...",cMidiImport,kbNoKey)+*new TMenuItem("~E~xport MIDI SMF1...",cMidiExport1,kbNoKey)+*new TMenuItem("Export MIDI SMF0...",cMidiExport0,kbNoKey)+newLine()+*new TMenuItem("Exit",cQuit,kbAltX)+
             *new TSubMenu("~T~rack",kbAltT)+*new TMenuItem("Rename...",cRename,kbF6)+*new TMenuItem("Move Up",cMoveUp,kbCtrlUp)+*new TMenuItem("Move Down",cMoveDown,kbCtrlDown)+
             *new TSubMenu("~P~art",kbAltP)+*new TMenuItem("Open Editor / Arrangement",cPiano,kbF4)+
             *new TMenuItem("New MIDI Part",cPartAdd,kbNoKey)+*new TMenuItem("Delete Part",cPartDelete,kbNoKey)+*new TMenuItem("Duplicate Part",cPartDuplicate,kbCtrlD)+
@@ -581,6 +595,7 @@ public:
         case cMixControls:if(mixer)mixer->controls();break;case cMixMute:if(mixer)mixer->toggle(false);break;case cMixSolo:if(mixer)mixer->toggle(true);break;
         case cTempoUp:case cTempoDown:case cTempoRemove:case cTempoSet:if(!editing()){if(playback){notice("Stop playback before editing tempo");redraw();}else view->tempoEdit(e.message.command);}break;
         case cMeterCycle:case cMeterRemove:case cMeterSet:if(!editing()){if(playback){notice("Stop playback before editing meter");redraw();}else view->meterEdit(e.message.command);}break;
+        case cMidiImport:case cMidiExport1:case cMidiExport0:if(!editing())midiFile(e.message.command);break;
         case cAudioImport:if(!editing())view->importAudio();break;
         case cAudioSplit:if(wave)wave->split();break;case cAudioTrim:if(wave)wave->trim();break;case cAudioControls:if(wave)wave->controls();break;
         case cVstList:showVst3();break;

@@ -33,6 +33,11 @@ xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/daw-tools.arm";xdoto
 for i in {1..100};do [[ -s daw-tools.arm ]]&&break;sleep .1;done
 if [[ ! -s daw-tools.arm ]];then cat media.log;ls -la;exit 1;fi
 "$B/test-tvision-daw" --check-x11-tools "$W/daw-tools.arm"
+click 320 99 # MIDI out defaults to SMF1
+xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/daw-tools.mid";xdotool key Return
+for i in {1..100};do [[ -s daw-tools.mid ]]&&break;sleep .1;done
+"$B/test-tvision-daw" --check-smf1-file "$W/daw-tools.mid"
+
 "$B/test-x11" --close 'Arderius Media Workspace'
 for i in {1..100};do if ! kill -0 "$pid" 2>/dev/null;then wait "$pid";pid=;echo "PASS: native X11 DAW palette and normal close";exit 0;fi;sleep .1;done
 cat media.log;exit 1

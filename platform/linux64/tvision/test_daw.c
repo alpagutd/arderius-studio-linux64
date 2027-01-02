@@ -26,6 +26,15 @@ int main(int argc,char **argv){
     }else if(argc==3&&!strcmp(argv[1],"--check")){
         assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
         assert(t.layout.order[0]==ar_track_id(AR_LANE_MIDI,0)&&t.layout.order[1]==ar_track_id(AR_LANE_AUDIO,0));
+    }else if(argc==3&&!strcmp(argv[1],"--fixture-empty")){
+        assert(ar_session_save(&t,&s,argv[2],0));
+    }else if(argc==3&&!strcmp(argv[1],"--check-smf1-file")){
+        unsigned char hdr[14];FILE *f=fopen(argv[2],"rb");assert(f&&fread(hdr,1,14,f)==14&&hdr[9]==1&&hdr[11]==2);fclose(f);
+        AmMidi m;am_midi_init(&m);assert(am_midi_load(&m,argv[2])&&m.count==1&&m.notes[0].channel==0);am_midi_free(&m);
+        puts("PASS: exported SMF1 conductor and MIDI channel");
+    }else if(argc==3&&!strcmp(argv[1],"--check-smf1-import")){
+        assert(ar_session_load(&t,&s,argv[2])&&t.count==0&&s.count==1&&s.parts[0].track==0&&s.parts[0].notes.count==1&&s.parts[0].notes.notes[0].start==480);
+        puts("PASS: imported SMF1 channel persisted");
     }else if(argc==3&&!strcmp(argv[1],"--check-x11-tools")){
         assert(ar_session_load(&t,&s,argv[2])&&t.count==0&&s.count==1);
         ArPart *part=s.parts;

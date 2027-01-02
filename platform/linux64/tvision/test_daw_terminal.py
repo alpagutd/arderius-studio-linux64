@@ -106,6 +106,26 @@ with tempfile.TemporaryDirectory(prefix="ard-meter-pty-") as tmp:
         t.exit()
 print("PASS: terminal meter preset, Undo/Redo and ARM readback")
 
+with tempfile.TemporaryDirectory(prefix="ard-smf1-pty-") as tmp:
+    doc=Path(tmp)/"session.arm";empty=Path(tmp)/"empty.arm";mid=Path(tmp)/"song.mid"
+    subprocess.run([str(fixture),"--fixture",str(doc)],check=True)
+    subprocess.run([str(fixture),"--fixture-empty",str(empty)],check=True)
+    with Terminal(binary,doc,tmp,rows=32,cols=110) as t:
+        t.wait_for(b"Arrangement")
+        t.send(b"\x1bf");t.pump(.3);t.send(b"e");t.wait_screen("Export MIDI SMF1")
+        t.send(b"\t");t.pump(.15);t.send(b"\r");t.wait_until(mid.exists,"native SMF1 export")
+        subprocess.run([str(fixture),"--check-smf1-file",str(mid)],check=True)
+        t.exit()
+    original=empty.read_bytes()
+    with Terminal(binary,empty,tmp,rows=32,cols=110) as t:
+        t.wait_for(b"Arrangement")
+        t.send(b"\x1bf");t.pump(.3);t.send(b"i");t.wait_screen("Import MIDI")
+        t.send(b"song.mid");t.pump(.2);t.send(b"\t");t.pump(.15);t.send(b"\r");t.wait_screen("MIDI arrangement imported")
+        t.send(b"\x1bOQ");t.wait_until(lambda:empty.read_bytes()!=original,"native imported ARM save")
+        subprocess.run([str(fixture),"--check-smf1-import",str(empty)],check=True)
+        t.exit()
+print("PASS: terminal SMF1 import/export and ARM readback")
+
 with tempfile.TemporaryDirectory(prefix="ard-audio-pty-") as tmp:
     doc = Path(tmp)/"session.arm"
     source = Path(tmp)/"source.wav"

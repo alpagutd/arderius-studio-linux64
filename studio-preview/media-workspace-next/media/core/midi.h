@@ -34,7 +34,9 @@ void am_midi_free(AmMidi *m);
 int am_midi_add(AmMidi *m,AmNote n);
 int am_midi_remove(AmMidi *m,size_t i);
 int am_midi_quantize(AmMidi *m,uint32_t grid);
+/* SMF0 compatibility entry point; SMF1 uses a conductor plus one track per channel. */
 int am_midi_save(const AmMidi *m,const char *path);
+int am_midi_save_format(const AmMidi *m,const char *path,unsigned format);
 int am_midi_load(AmMidi *m,const char *path);
 int am_tick_sample(const AmMidi *m,uint32_t tick,uint32_t rate,uint64_t *sample);
 #endif

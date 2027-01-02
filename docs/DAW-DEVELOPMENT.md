@@ -49,6 +49,20 @@ The full Studio smoke is retained as a separate step.
   events round-trip; time signatures do not alter sample timing.
 - SMF1 and general MIDI CC/program/pitch-bend remain subsequent work.
 
+## D2.3: Standard MIDI File format 1
+- Import format 0 and synchronous format 1 with bounded track parsing, fresh
+  running status and note pairing per track; merge unambiguous notes by
+  MIDI channel. Conflicting conductor metadata, ambiguous overlapping
+  pitches and unsupported performance events reject transactionally.
+- Format 1 export uses one tempo/signature conductor track and one note track
+  per active channel. SMF0 remains a compatibility export. Original arbitrary
+  track divisions/names are not reconstructed; 16-channel model remains intact.
+- X11 MIDI out defaults to SMF1; explicit SMF0 in MIDI menu. Tvision File menu
+  imports/exports both. Export reflects current audible channels; import
+  replaces MIDI arrangement with Undo, retaining audio/video tracks.
+- General CC/program/pitch-bend and format 2 remain unsupported until the
+  next event-model milestone; no silent loss of performance events.
+
 ## Next implementation milestones
 - D1 continued: persistent per-view layout preferences; audio/arrangement multi-
   selection, consistent selection/edit commands and one history across X11 modes.

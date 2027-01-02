@@ -11,7 +11,7 @@ enum {
     MM_GAIN_UP,MM_GAIN_DOWN,MM_PAN_LEFT,MM_PAN_RIGHT,MM_FADE,MM_MUTE,MM_SOLO,
     MM_ADD_PART,MM_PIANO,MM_DUP_PART,MM_QUANTIZE,MM_VEL_UP,MM_VEL_DOWN,
     MM_INSPECT,MM_RANGE_A,MM_RANGE_B,MM_RANGE_ALL,MM_SOURCE_OUT,MM_GRAY,MM_BRIGHT,MM_CONTRAST,MM_INVERT,MM_FLIP,MM_UNDO_FX,MM_CLEAR_FX,
-    MM_DELETE_CLIP,MM_BENCH,MM_SOUNDFONTS,MM_LUA_MACRO,MM_UNAVAILABLE
+    MM_DELETE_CLIP,MM_BENCH,MM_SOUNDFONTS,MM_LUA_MACRO,MM_EXPORT_SMF0,MM_UNAVAILABLE
 };
 #define MM_ITEM(s,c) {s,MM_##c}
 #define MM_SEP {NULL,0}
@@ -19,7 +19,7 @@ enum {
 static const ArMenuItem mm_file[]={
     MM_ITEM("New project",NEW),MM_ITEM("Open project...",OPEN),MM_ITEM("Save project...",SAVE),MM_SEP,
     MM_ITEM("Import audio...",IMPORT_AUDIO),MM_ITEM("Import video...",IMPORT_VIDEO),MM_ITEM("Import MIDI...",IMPORT_MIDI),MM_SEP,
-    MM_ITEM("Export WAV mix...",WAV),MM_ITEM("Export AVI video...",AVI),MM_ITEM("Export MIDI...",EXPORT_MIDI),MM_SEP,MM_ITEM("Exit",EXIT)
+    MM_ITEM("Export WAV mix...",WAV),MM_ITEM("Export AVI video...",AVI),MM_ITEM("Export MIDI SMF1...",EXPORT_MIDI),MM_SEP,MM_ITEM("Exit",EXIT)
 };
 static const ArMenuItem mm_edit[]={
     MM_ITEM("Undo   F7",UNDO),MM_ITEM("Redo   F8",REDO),MM_SEP,MM_ITEM("Delete selection   Del",DELETE),
@@ -57,7 +57,7 @@ static const ArMenuItem mm_video[]={
     MM_ITEM("Per-clip effect chain",UNAVAILABLE)
 };
 static const ArMenuItem mm_midi[]={
-    MM_ITEM("MIDI arrangement",MIDI),MM_ITEM("Open Piano Roll",PIANO),MM_ITEM("Import MIDI...",IMPORT_MIDI),MM_ITEM("Export MIDI...",EXPORT_MIDI),
+    MM_ITEM("MIDI arrangement",MIDI),MM_ITEM("Open Piano Roll",PIANO),MM_ITEM("Import MIDI SMF0/1...",IMPORT_MIDI),MM_ITEM("Export MIDI SMF1...",EXPORT_MIDI),MM_ITEM("Export MIDI SMF0...",EXPORT_SMF0),
     MM_ITEM("Render MIDI to WAV...",MIDI_WAV),MM_SEP,MM_ITEM("Insert MIDI part",ADD_PART),MM_ITEM("Duplicate MIDI part",DUP_PART),
     MM_ITEM("Quantize notes",QUANTIZE),MM_ITEM("Increase note velocity",VEL_UP),MM_ITEM("Decrease note velocity",VEL_DOWN),MM_SEP,
     MM_ITEM("Find system SoundFonts",SOUNDFONTS),MM_ITEM("MIDI ports / instruments",UNAVAILABLE)
@@ -122,7 +122,7 @@ static int media_menu_enabled(int action){
     case MM_BACK_FRAME:case MM_NEXT_FRAME:return tv;
     case MM_LOOP:return mv;
     case MM_WAV:case MM_AVI:return session_end()>0;
-    case MM_EXPORT_MIDI:case MM_MIDI_WAV:return song.count>0;
+    case MM_EXPORT_MIDI:case MM_EXPORT_SMF0:case MM_MIDI_WAV:return song.count>0;
     case MM_ADD_PART:return mv&&!piano;
     case MM_PIANO:case MM_DUP_PART:return mv&&p&&!piano;
     case MM_QUANTIZE:return mv&&p;
@@ -181,7 +181,8 @@ static void media_menu_action(int a){
     case MM_IMPORT_MIDI:if(unified_mode!=2)session_cursor(2);mopen(1);break;
     case MM_WAV:prompt(5,"mix.wav");break;
     case MM_AVI:prompt(6,"video.avi");break;
-    case MM_EXPORT_MIDI:prompt(10,"song.mid");break;
+    case MM_EXPORT_MIDI:mexport_prompt(1);break;
+    case MM_EXPORT_SMF0:mexport_prompt(0);break;
     case MM_MIDI_WAV:prompt(11,"song.wav");break;
     case MM_UNDO:if(midi_mode)mhistory(0);else undo(0);break;
     case MM_REDO:if(midi_mode)mhistory(1);else undo(1);break;

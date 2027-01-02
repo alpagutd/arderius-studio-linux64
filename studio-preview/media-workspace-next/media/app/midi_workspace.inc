@@ -10,7 +10,7 @@ static ArHistory mh;
 static int midi_mode,midi_dirty,midi_confirm,piano,midi_playing,midi_loop,mproject_bound;
 static uint32_t mpart,mcursor,mscroll,mstep=6,mroll_scroll,mclock,mplay_cursor;
 static uint64_t mplay_sample;
-static unsigned mtrack,track_top,pitch_top=83,mvelocity=90,mlength=1;
+static unsigned mtrack,track_top,pitch_top=83,mvelocity=90,mlength=1,mexport_format=1;
 static size_t mnote=SIZE_MAX;
 static int mdrag,mdrag_x,mdrag_y,mdrag_resize;
 static char midiproject[AR_PATH]="song.ams";
@@ -31,6 +31,7 @@ static int midi_dock_start(void){return MX+MW;}
 #define PRH 13
 #define PROWS 24
 static void prompt(int which,const char *def);
+static void mexport_prompt(unsigned format){mexport_format=format;prompt(10,format?"song.mid":"song-smf0.mid");}
 static void midi_reset(void){session_synth_stale=1;ar_song_free(&song);session_synth_stale=1;ar_history_clear(&mh);mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_dirty=midi_playing=midi_confirm=mproject_bound=0;mnote=SIZE_MAX;mplay_sample=mplay_cursor=0;mdrag=0;}
 static ArTimeView mview(int roll){ArTimeView v={0};uint32_t scale=roll?(song.ppqn/80?song.ppqn/80:1):mstep;ar_timeview_init(&v,MX,MW,scale,roll?mroll_scroll:mscroll);return v;}
 static uint32_t mtime(int x,int roll){uint64_t t=ar_timeview_time(mview(roll),x);return t>UINT32_MAX?UINT32_MAX:(uint32_t)t;}
@@ -50,7 +51,7 @@ static void mdone(ArSong *before,int ok,const char *s){
     ar_song_free(before);if(!ar_part(&song,mpart)){mpart=0;piano=0;}mnote=SIZE_MAX;
 }
 static void mnew(void){if(midi_dirty&&midi_confirm!=1){midi_confirm=1;msg("Unsaved MIDI project. Click New again to discard, or Save.");return;}midi_reset();snprintf(midiproject,sizeof midiproject,"song.ams");msg("New MIDI arrangement.");}
-static void mopen(int import){int k=import?9:7;if(midi_dirty&&midi_confirm!=k){midi_confirm=k;msg("Unsaved MIDI project. Repeat action to discard, or Save.");return;}midi_confirm=0;prompt(k,import?"":"");}
+static void mopen(int import){int k=import?9:7;if((midi_dirty||(import&&(song.count||song.meter.count||song.timing.count)))&&midi_confirm!=k){midi_confirm=k;msg(import?"Replace MIDI arrangement? Repeat Import (Undo available). Audio retained.":"Unsaved MIDI project. Repeat action to discard, or Save.");return;}midi_confirm=0;prompt(k,import?"":"");}
 static void mpart_op(int op){
     ArSong b;if(!mshot(&b))return;ArPart *p=ar_part(&song,mpart);int ok=0;
     if(op==1){uint32_t id=ar_song_add(&song,mtrack,ar_song_bar_snap(&song,mcursor,0),mbar_at(mcursor));ok=id!=0;if(ok)mpart=id;}
@@ -252,7 +253,7 @@ static int mmouse(int x,int y,int press,int release,int left,int dbl){
         if(x>=12&&x<66){midi_playing=0;midi_mode=0;msg("Audio montage. MIDI arrangement remains in memory.");}
         else if(x>=70&&x<113)mnew();
         else if(x>=117&&x<165)mopen(0);else if(x>=169&&x<217)prompt(8,midiproject);
-        else if(x>=221&&x<285)mopen(1);else if(x>=289&&x<359)prompt(10,"song.mid");else if(x>=363&&x<431)prompt(11,"song.wav");
+        else if(x>=221&&x<285)mopen(1);else if(x>=289&&x<359)mexport_prompt(1);else if(x>=363&&x<431)prompt(11,"song.wav");
         else if(x>=435&&x<487)mhistory(0);else if(x>=491&&x<543)mhistory(1);else if(x>=547&&x<609)mtransport();else if(x>=613&&x<667)midi_loop=!midi_loop;
         else if(x>=671&&x<787)midi_tempo_edit(x<727?-1:1,0);
         return 1;
@@ -286,15 +287,16 @@ static int mkey(unsigned long k){
     return 0;
 }
 static int mfile(int action,const char *path){
-    if(action==7||action==9){int ok=action==7?ar_song_load(&song,path):ar_song_import_midi(&song,path);
-        if(!ok){msg(action==7?ar_io_error():"Unsupported MIDI. SMF0 notes, tempo and meter supported.");return 0;}
-        session_synth_stale=1;ar_history_clear(&mh);mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_playing=midi_confirm=0;mnote=SIZE_MAX;midi_dirty=action==9;
+    if(action==7||action==9){
+        if(action==7){if(!ar_song_load(&song,path)){msg(ar_io_error());return 0;}ar_history_clear(&mh);}
+        else {ArSong before;if(!mshot(&before))return 0;if(!ar_song_import_midi(&song,path)){ar_song_free(&before);msg("Unsupported MIDI: SMF0/1 notes, tempo, meter; no overlapping pitches or unsupported events.");return 0;}if(!ar_song_record(&mh,&song,&before)){ar_song_free(&before);msg("Import rolled back: history allocation failed.");return 0;}ar_song_free(&before);}
+        session_synth_stale=1;mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_playing=midi_confirm=0;mnote=SIZE_MAX;midi_dirty=action==9;
         mproject_bound=action==7;if(action==7)snprintf(midiproject,sizeof midiproject,"%s",path);else snprintf(midiproject,sizeof midiproject,"song.ams");msg("MIDI arrangement loaded.");return 1;
     }
     if(action==8){int exists=ar_fs_exists(path);if(exists&&(!mproject_bound||strcmp(path,midiproject))&&strcmp(path,approved)){snprintf(approved,sizeof approved,"%s",path);msg("File exists. Click Save again to replace with backup.");return 0;}
         if(!ar_song_save(&song,path,exists)){msg(ar_io_error());return 0;}snprintf(midiproject,sizeof midiproject,"%s",path);midi_dirty=0;midi_confirm=0;mproject_bound=1;msg("MIDI project saved.");return 1;}
     AmMidi m;am_midi_init(&m);int ok=ar_song_flatten(&m,&song);
-    if(ok&&action==10)ok=am_midi_save(&m,path);
+    if(ok&&action==10)ok=am_midi_save_format(&m,path,mexport_format);
     else if(ok&&action==11)ok=m.count&&am_midi_render_wav(&m,path,AR_RATE);
     am_midi_free(&m);msg(ok?"MIDI export complete.": "MIDI export failed; choose unused filename and nonempty song.");return ok;
 }
