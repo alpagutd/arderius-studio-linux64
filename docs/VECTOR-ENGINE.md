@@ -86,8 +86,9 @@ Vector Drawing. Prefer a small portable C API under the existing shared
   fill/stroke, Boolean operations, gradients and general SVG import remain
   future stages. No new toolkit or graphics library dependency was added.
 
-V1 is implemented with initial V2 rendering; V3–V6 and the remaining V2 style
-controls are proposals. Review the Xara LX-inspired [layer study](DTP-LAYER-STUDY.md) and
+V1 and initial V2 rendering were implemented in the first path revision.
+The V2/V3a extension below implements variable stroke width, Pen and independent
+node/control editing; advanced V2–V6 features remain staged. Review the Xara LX-inspired [layer study](DTP-LAYER-STUDY.md) and
 [engineering study](CAD-ENGINE-STUDY.md) for patterns; write an original
 Apache-2.0 implementation, not a port of another program.
 
@@ -95,3 +96,62 @@ Development order: path storage and tests before pen UI; PDF/SVG backends
 before expanding edit commands; then migrate DTP objects incrementally.
 Keep the [Unified Engine](UNIFIED-ENGINE-PROJECT.md) as the transaction,
 constraint, dependency and resource foundation.
+
+## V2/V3a — integrated Pen, Node and stroke controls
+
+The architectural reference is deliberately hybrid: Xara LX's operation and
+temporary-edit separation, and Inkscape's geometry/interaction separation.
+Keep the original Apache-2.0 C implementation rather than importing either
+application, their UI, or a new mandatory geometry toolkit.
+
+Reference material:
+
+* [Xara LX path change operation](https://downloads.xara.com/opensource/doxygen/html/classObjChangePathEdit.html)
+  distinguishes a transient edited path from the committed document node.
+* [Xara ModifyElementAction](https://downloads.xara.com/opensource/doxygen/html/classModifyElementAction.html)
+  and [ModifyPathAction](https://downloads.xara.com/opensource/doxygen/html/classModifyPathAction.html)
+  show the value of granular coordinate undo versus bulk geometry undo.
+* [Inkscape Pen Tool](https://inkscape-manuals.readthedocs.io/en/latest/pen-tool.html)
+  and [Node types](https://inkscape-manuals.readthedocs.io/en/latest/node-types.html)
+  guide click/drag control behavior and later continuity constraints.
+* [lib2geom](https://wiki.inkscape.org/wiki/Lib2geom) separates geometry algorithms
+  from rendering. AVE retains its compact C kernel for this revision.
+
+Current controls (shared by DTP and Vector Drawing):
+
+* Native Toolbox: **Pen** click places a corner; drag places an outgoing
+  tangent. Enter finishes an open stroke, C closes it, F creates a filled
+  contour, Backspace removes the last pending node and Esc cancels. Clicking
+  the initial node also closes a contour with at least three nodes.
+* **Node** shows endpoints and cubic control handles; select a path, drag
+  an individual handle, or use Tab and arrows for keyboard nudges.
+  Live editing draws a transient wire overlay without editing the stored object.
+  The object geometry is updated once, on release; Esc discards the preview.
+  Edits currently clamp to the object's normalized transform rectangle.
+* Object Inspector exposes **Stroke** width (1–40 logical page units,
+  independent of zoom and object resizing), Nodes and Edit Path. Command
+  dialogs accept `stroke 7 M 0 0 C 3000 0 7000 10000 10000 10000`.
+  Fill and stroke are exclusive at present.
+* Terminal **Path** menu (Alt+T): Pen Tool accepts page-coordinate groups
+  `open 30 40 30 40 140 80 180 80 220 140 220 140` (anchor x/y,
+  outgoing handle x/y; equal coordinates indicate a corner). Prefix
+  `close` or `fill` to close the contour. Node Tool uses Tab and arrows,
+  marks nodes on the terminal canvas, and Esc returns to object selection.
+  Exact path editing and stroke width are available in the same menu.
+* Pen insertion uses one structural Undo record with stable object ID.
+  A single-node edit stores only its index and before/after coordinate pair;
+  width stores the prior and next scalar; bulk replacement swaps a bounded
+  path snapshot. Locked/hidden paths reject changes.
+  Ordinary shape creation/conversion and deletion retain the previous
+  structural history contract.
+
+ARDPG12 is written only for documents that use non-default stroke widths.
+Older ARDPG11 paths load at width 2; files with default widths retain the
+previous format. Real vector PDF/SVG output and clipped X11/TUI raster output
+all consume the same width. The existing 128-segment limit remains; at most
+126 pen anchors leave room for a curved close and CLOSE.
+
+Next: shape-preserving segment split/join/delete, smooth/symmetric and
+auto-smooth node constraints, multi-node selection, rebasing the normalized
+frame when dragging outside it, simultaneous fill/stroke and style flags,
+then compound/Boolean operations. These are not implemented in V3a.

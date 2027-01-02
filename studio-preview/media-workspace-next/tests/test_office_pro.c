@@ -248,7 +248,40 @@ static void vector_paths(void){
  Frame *oval=page_add(&d,0,F_ELLIPSE,(ArRect){40,40,100,80});assert(oval);uint32_t oval_id=oval->id;oval->color=0x876543;assert(page_convert_path(&d,oval_id)&&oval->kind==F_PATH&&oval->color==0x876543&&oval->path.count==6&&!page_convert_path(&d,oval_id));
  ar_path_free(&p);page_free(&e);page_free(&d);puts("PASS: normalized vector paths, cubic extrema, true hit/raster, even-odd fill, ARDPG11, real PDF/SVG and DTP");
 }
-int main(void){vector_paths();
+static void vector_edit(void){
+ ArPath p={0};ArPen pen={0};ArRect box;int close;unsigned style;
+ assert(ar_pen_parse(&pen,&close,&style,"open 30 30 30 30 120 50 160 80 200 120 200 120",560,400)&&!close&&pen.count==3);
+ assert(!ar_pen_parse(&pen,&close,&style,"fill 1 1 1 1",560,400)&&pen.count==3);
+ assert(ar_pen_build(&pen,560,400,FRAME_MIN,close,style,&box,&p)&&p.count==3&&p.items[1].op==AR_PATH_CUBIC&&p.items[2].op==AR_PATH_CUBIC);
+ ArTransform t={box,90,1};uint16_t x,y;ArPathPoint q=ar_path_point(t,2123,6789);
+ assert(ar_path_unpoint(t,q.x,q.y,&x,&y)&&x==2123&&y==6789);
+ PageDoc d;page_init(&d);assert(page_new(&d,AR_MODE_VECTOR));ArHistory h;ar_history_init(&h,1<<20);
+ uint32_t id=change_add_path(&d,&h,0,box,&p);assert(id&&d.count==1&&h.count==1);
+ Frame *f=page_find(&d,id);assert(ar_path_equal(&p,&f->path));
+ assert(change_path_handle(&d,&h,id,(ArPathHandle){1,1},3456,6789)&&h.count==2&&f->path.items[1].x1==3456);
+ assert(!change_path_handle(&d,&h,id,(ArPathHandle){0,1},1,2)&&!change_path_handle(&d,&h,id,(ArPathHandle){1,1},10001,1)&&h.count==2);
+ assert(ar_history_undo(&h,&d)&&ar_path_equal(&f->path,&p)&&ar_history_redo(&h,&d)&&f->path.items[1].x1==3456);
+ assert(change_path_width(&d,&h,id,12)&&ar_path_width(&f->path)==12&&!change_path_width(&d,&h,id,41));
+ assert(ar_history_undo(&h,&d)&&ar_path_width(&f->path)==2&&ar_history_redo(&h,&d)&&ar_path_width(&f->path)==12);
+ assert(ar_history_undo(&h,&d)&&ar_history_undo(&h,&d)&&ar_history_undo(&h,&d)&&d.count==0&&d.next_id==id+1);
+ assert(ar_history_redo(&h,&d)&&page_find(&d,id)&&ar_history_redo(&h,&d)&&ar_history_redo(&h,&d));f=page_find(&d,id);assert(f&&f->path.items[1].x1==3456&&ar_path_width(&f->path)==12);
+ assert(ar_path_parse(&p,"stroke 10 M 0 5000 L 10000 5000"));char spec[8192];assert(ar_path_format(&p,spec,sizeof spec)&&!strcmp(spec,"stroke 10 M 0 5000 L 10000 5000"));
+ assert(!ar_path_parse(&p,"stroke 41 M 0 0 L 0 0")&&ar_path_width(&p)==10);
+ t=(ArTransform){{20,20,100,100},0,0};ArRect b;assert(ar_path_bounds(&p,t,&b)&&b.x==15&&b.y==65&&b.w==110&&b.h==10);
+ unsigned char pixels[140*140]={0};assert(ar_path_raster(&p,t,(ArRect){0,0,140,140},0x112233,path_span,pixels)&&pixels[74*140+70]&&!pixels[75*140+70]&&ar_path_hit(&p,t,70,76)&&!ar_path_hit(&p,t,70,80));
+ assert(change_path(&d,&h,id,&p)&&ar_history_undo(&h,&d)&&ar_path_width(&f->path)==12);
+ assert(page_save(&d,"edit-path.arp")&&page_svg(&d,"edit-path.svg")&&page_pdf(&d,"edit-path.pdf"));
+ FILE *in=fopen("edit-path.arp","rb");assert(in);char magic[9]={0};assert(fread(magic,1,8,in)==8&&!strcmp(magic,"ARDPG12\n"));fclose(in);
+ PageDoc e;page_init(&e);assert(page_load(&e,"edit-path.arp")&&ar_path_equal(&e.frames[0].path,&f->path));
+ in=fopen("edit-path.svg","rb");assert(in);size_t n=fread(spec,1,sizeof spec-1,in);spec[n]=0;fclose(in);assert(strstr(spec,"stroke-width=\"12\""));
+ in=fopen("edit-path.pdf","rb");assert(in);n=fread(spec,1,sizeof spec-1,in);spec[n]=0;fclose(in);assert(strstr(spec,"12 w 1 J 1 j"));
+ in=fopen("edit-path.arp","rb");assert(in);n=fread(spec,1,sizeof spec,in);fclose(in);FILE *bad=fopen("bad-path.arp","wb");assert(bad&&fwrite(spec,1,n-1,bad)==n-1&&!fclose(bad));assert(!page_load(&e,"bad-path.arp")&&ar_path_width(&e.frames[0].path)==12);
+ assert(change_named_layers(&d,&h,"add Locked")&&change_named_layers(&d,&h,"assign 1 1")&&change_named_layers(&d,&h,"flags 1 1 1 1"));
+ assert(!change_path_width(&d,&h,id,3)&&!change_path_handle(&d,&h,id,(ArPathHandle){1,1},12,13));
+ ar_path_free(&p);ar_history_clear(&h);page_free(&d);page_free(&e);
+ puts("PASS: Pen tangents, inverse transformed controls, node/width deltas, atomic path creation undo/redo, locked guards, variable-width raster/PDF/SVG, ARDPG12 and truncated-file isolation");
+}
+int main(void){vector_paths();vector_edit();
  ArWorkspace ws=AR_WORKSPACE_INIT(AR_WS_LEFT|AR_WS_RIGHT,52,222,8);
  assert(ar_ws_extent(&ws,AR_WS_LEFT,300,100,52)==52);
  assert(ar_ws_extent(&ws,AR_WS_RIGHT,300,100,120)==200);

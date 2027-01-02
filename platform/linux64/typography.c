@@ -392,7 +392,7 @@ static int path_pdf(void *v,const ArPath *path,ArTransform t,unsigned color){
   if(s.op==AR_PATH_MOVE)c.move(cr,a.x,a.y);else if(s.op==AR_PATH_LINE)c.line(cr,a.x,a.y);
   else if(s.op==AR_PATH_CUBIC){ArPathPoint b=ar_path_point(t,s.x1,s.y1),e=ar_path_point(t,s.x2,s.y2);c.curve(cr,b.x,b.y,e.x,e.y,a.x,a.y);}else c.close_path(cr);
  }
- if(path->style==AR_PATH_FILL){c.fill_rule(cr,1);c.fill(cr);}else{c.line_width(cr,2);c.line_cap(cr,1);c.line_join(cr,1);c.stroke(cr);}c.restore(cr);return d->ok&&!c.status(cr);
+ if(path->style==AR_PATH_FILL){c.fill_rule(cr,1);c.fill(cr);}else{c.line_width(cr,ar_path_width(path));c.line_cap(cr,1);c.line_join(cr,1);c.stroke(cr);}c.restore(cr);return d->ok&&!c.status(cr);
 }
 static void image_pdf(void *v,const ArImage *im,ArTransform t){
  Print *d=v;void *cr=d->cr;if(!im->bgr||!ar_image_bytes(im->w,im->h)||im->w>INT_MAX||im->h>INT_MAX){d->ok=0;return;}

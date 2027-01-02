@@ -13,7 +13,7 @@ static int svg_path(ArFile *f,const Frame *p){
   else ok=ar_fprintf(f,"Z ");
   if(ok<0)return 0;
  }
- return p->path.style==AR_PATH_FILL?ar_fprintf(f,"\" fill=\"#%06X\" fill-rule=\"evenodd\"/>\n",p->color)>0:ar_fprintf(f,"\" fill=\"none\" stroke=\"#%06X\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n",p->color)>0;
+ return p->path.style==AR_PATH_FILL?ar_fprintf(f,"\" fill=\"#%06X\" fill-rule=\"evenodd\"/>\n",p->color)>0:ar_fprintf(f,"\" fill=\"none\" stroke=\"#%06X\" stroke-width=\"%u\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n",p->color,ar_path_width(&p->path))>0;
 }
 static int print_page(void *ctx,uint32_t page,ArPainter *p){return page_render(ctx,page,p,0);}
 typedef struct {PageDoc *doc;ArStory lines;unsigned rows,columns,width,height,margin;ArTextStyle style;const char *text;} WordPrint;

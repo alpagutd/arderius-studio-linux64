@@ -44,7 +44,7 @@ namespace {
 using namespace ard_tv;
 enum : ushort { cNew=150,cOpen,cSave,cSaveAs,cUndo,cRedo,cAll,cBold,cItalic,cUnder,cFont,cSize,
     cLeft,cCenter,cRight,cJustify,cStyleBody,cStyleTitle,cStyleH1,cStyleH2,cStyleQuote,cStyleCaption,cClear,cPortrait,cLandscape,cMargins,cPDF,cHelp,cNewWord,cNewSheet,cEditCell,cGoto,cCopy,cCut,cPaste,cCellClear,
-    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cArrange,cNamedLayers,cAddLine,cAddCurve,cAddPath,cConvertPath,cGuides,cPaper,cWindowPanel,cWindowFocus,cWindowGrow,cWindowShrink,cWindowReset,cWindowArrange,cNewVector,cSVG,cQuit };
+    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cArrange,cNamedLayers,cAddLine,cAddCurve,cAddPath,cConvertPath,cPen,cNodeTool,cEditPath,cStrokeWidth,cGuides,cPaper,cWindowPanel,cWindowFocus,cWindowGrow,cWindowShrink,cWindowReset,cWindowArrange,cNewVector,cSVG,cQuit };
 const TColorAttr paper=0x70,bar=0x1F,selection=0x3F,toolColor=0x17;
 class NamedFontList : public TListViewer {
     const ArFontList &fonts;
@@ -510,7 +510,7 @@ class OfficeApp : public TApplication {
             return true;
         }
         if(!layoutView)return true;
-        Frame *f=ar_dtp_selected(&doc);char path[4096]={};uint32_t n=0,row,col;bool ok=false;
+        Frame *f=ar_dtp_selected(&doc);char path[8192]={};uint32_t n=0,row,col;bool ok=false;
         switch(c){
         case cAddText:ok=ar_dtp_add(&doc,F_TEXT);break;
         case cAddTable:ok=ar_dtp_add(&doc,F_TABLE);break;
@@ -520,6 +520,20 @@ class OfficeApp : public TApplication {
         case cAddLine:ok=ar_dtp_path(&doc,"stroke M 0 0 L 10000 10000");break;
         case cAddCurve:ok=ar_dtp_path(&doc,"stroke M 0 0 C 3000 0 7000 10000 10000 10000");break;
         case cConvertPath:ok=ar_dtp_convert_path(&doc);break;
+        case cPen:
+            std::snprintf(path,sizeof path,"open 30 40 30 40 140 80 180 80 220 140 220 140");
+            if(!ask("Pen Tool","open/close/fill then x y handle-x handle-y per node",path,sizeof path))return true;
+            ok=ar_dtp_pen(&doc,path);break;
+        case cNodeTool:layoutView->toggleNodes();return true;
+        case cEditPath:
+            if(!f||f->kind!=F_PATH||!ar_path_format(&f->path,path,sizeof path))break;
+            if(!ask("Edit Path","stroke [width]/fill M L C Z (0..10000)",path,sizeof path))return true;
+            ok=ar_dtp_path_edit(&doc,path);break;
+        case cStrokeWidth:
+            if(!f||f->kind!=F_PATH||f->path.style!=AR_PATH_STROKE)break;
+            std::snprintf(path,sizeof path,"%u",ar_path_width(&f->path));
+            if(!ask("Stroke Width","Width 1..40 logical units",path,sizeof path))return true;
+            ok=unsignedValue(path,n)&&ar_dtp_stroke(&doc,n);break;
         case cAddPath:
             std::snprintf(path,sizeof path,"fill M 0 0 C 0 10000 10000 10000 10000 0 Z");
             if(!ask("New path","stroke/fill M L C Z (0..10000)",path,sizeof path))return true;
@@ -644,7 +658,8 @@ public:
             *new TMenuItem("~E~xecute SQL...",cDbQuery,kbF6)+*new TMenuItem("~I~mport Result",cDbImport,kbF7)+*new TMenuItem("Build ~P~ivot...",cPivot,kbF8)+*new TMenuItem("Import Pi~v~ot",cPivotImport,kbNoKey)+
             *new TSubMenu("~L~ayout",kbAltL)+*new TMenuItem("Edit Story / Layout",cStory,kbNoKey)+*new TMenuItem("Add Text Frame",cAddText,kbNoKey)+*new TMenuItem("Add Table",cAddTable,kbNoKey)+*new TMenuItem("Add Chart",cAddChart,kbNoKey)+*new TMenuItem("Add Rectangle",cAddRect,kbNoKey)+*new TMenuItem("Add Ellipse",cAddEllipse,kbNoKey)+*new TMenuItem("Import Image...",cAddImage,kbNoKey)+newLine()+
             *new TMenuItem("Add Page",cPageAdd,kbNoKey)+*new TMenuItem("Go to Page...",cPageGoto,kbNoKey)+*new TMenuItem("Select Object...",cSelectObject,kbNoKey)+*new TMenuItem("Geometry...",cGeometry,kbNoKey)+*new TMenuItem(AR_DTP_ARRANGE_LABEL,cArrange,kbNoKey)+*new TMenuItem(AR_DTP_LAYERS_LABEL,cNamedLayers,kbNoKey)+*new TMenuItem("Move Forward",cLayerUp,kbNoKey)+*new TMenuItem("Move Backward",cLayerDown,kbNoKey)+*new TMenuItem("Delete Object...",cDeleteObject,kbNoKey)+
-            *new TMenuItem("Link Text Frames...",cLink,kbNoKey)+*new TMenuItem("Bind Data...",cBind,kbNoKey)+*new TMenuItem("Edit Data Cell...",cEditData,kbNoKey)+*new TMenuItem("Shape Color...",cColor,kbNoKey)+*new TMenuItem("Toggle Guides",cGuides,kbNoKey)+*new TMenuItem("Add Line",cAddLine,kbNoKey)+*new TMenuItem("Add Bezier",cAddCurve,kbNoKey)+*new TMenuItem("Path Commands...",cAddPath,kbNoKey)+*new TMenuItem("Convert to Path",cConvertPath,kbNoKey)+
+            *new TMenuItem("Link Text Frames...",cLink,kbNoKey)+*new TMenuItem("Bind Data...",cBind,kbNoKey)+*new TMenuItem("Edit Data Cell...",cEditData,kbNoKey)+*new TMenuItem("Shape Color...",cColor,kbNoKey)+*new TMenuItem("Toggle Guides",cGuides,kbNoKey)+
+            *new TSubMenu("Pa~t~h",kbAltT)+*new TMenuItem("~P~en Tool...",cPen,kbNoKey)+*new TMenuItem("~N~ode Tool",cNodeTool,kbNoKey)+*new TMenuItem("Add Line",cAddLine,kbNoKey)+*new TMenuItem("Add Bezier",cAddCurve,kbNoKey)+*new TMenuItem("Path Commands...",cAddPath,kbNoKey)+*new TMenuItem("Convert to Path",cConvertPath,kbNoKey)+*new TMenuItem("Edit Path...",cEditPath,kbNoKey)+*new TMenuItem("~S~troke Width...",cStrokeWidth,kbNoKey)+
             *new TSubMenu("~W~indow",kbAltW)+*new TMenuItem("~T~oggle Object Palette",cWindowPanel,kbNoKey)+*new TMenuItem("Wider Palette",cWindowGrow,kbNoKey)+*new TMenuItem("Narrower Palette",cWindowShrink,kbNoKey)+*new TMenuItem("Focus Mode",cWindowFocus,kbNoKey)+*new TMenuItem("Reset Workspace",cWindowReset,kbNoKey)+*new TMenuItem("~A~rrange Palette",cWindowArrange,kbNoKey)+
             *new TSubMenu("~H~elp",kbAltH)+*new TMenuItem("Keys...",cHelp,kbF1));
     }

@@ -89,6 +89,14 @@ static char title[160];
 static char document_path[AR_FILE_PATH],home_path[AR_FILE_PATH];
 static ArFileBrowser browser;static ArMenu menu;
 static int picker_mode,inline_edit,place_kind,placing;
+enum {PATH_TOOL_NONE,PATH_TOOL_PEN,PATH_TOOL_NODE};
+static int path_tool,pen_drag,node_drag,node_chosen;
+static ArPen pen;
+static ArPenNode pen_pending;
+static ArPathHandle node_handle;
+static uint16_t node_x,node_y,node_origin_x,node_origin_y;
+static int node_screen_x,node_screen_y;
+static void path_ui_reset(void){path_tool=pen_drag=node_drag=node_chosen=0;pen.count=0;}
 static unsigned long ui_pos,ui_event;static int mouse_was_left;
 static void ui_initialize(void);
 static void ui_overlay(void);
@@ -270,7 +278,7 @@ if(office_right(&office_sheet_ws))label(CHART_X+8,78,MUTED,"SPREADSHEET");}
 #endif
  cliptext(x+4,y+(RH-14)/2,cell[0]=='#'?WARN:INK,cell,(size_t)(CW-8)/8);if(selected){rect(x,y,CW-1,1,ACCENT);rect(x,y+RH-2,CW-1,1,ACCENT);rect(x,y,1,RH-1,ACCENT);rect(x+CW-2,y,1,RH-1,ACCENT);}}}
  if(model.mode==AR_MODE_SHEET){if(office_right(&office_sheet_ws)){office_dock_begin(&office_sheet_ws);sheet_panel();office_dock_end();office_dock_handle(&office_sheet_ws,94);}}else if(sheet_chart_visible())draw_chart();rect(8,STATUS_Y,win_w-20,1,EDGE);cliptext(12,STATUS_Y+9,pending?WARN:MUTED,status,(size_t)(win_w-40)/8);label(12,win_h-20,INK,"Shift+arrows select | Ctrl+C / V | Ctrl+G go to | F2 edit");if(dirty)label(win_w-96,win_h-20,WARN,"Modified");ui_overlay();_ksys1(SF_REDRAW,SSF_END_DRAW);}
-static void reset_selection(void){
+static void reset_selection(void){path_ui_reset();
 #ifdef ARD_LINUX_DATABASE
  office_db_reset();
 #endif
@@ -278,7 +286,7 @@ static void reset_selection(void){
 static void activate_document(void){has_doc=1;page_mode=ar_graphics_mode(model.mode);sheet_chart=0;free_page_preview();mode_refresh();}
 /* execute_action never prompts. Call only after a clean document or an explicit
    Discard / successful Save choice. Open/import remain transactional. */
-static void execute_action(int a){
+static void execute_action(int a){path_ui_reset();
  table_focus=0;inline_edit=place_kind=placing=0;pending=0;
  if(a==1){
    if(has_doc&&model.mode==AR_MODE_SHEET){PageDoc t;page_init(&t);t.mode=AR_MODE_SHEET;if(office_demo(&t.data)){page_free(&model);model=t;barrier();dirty=0;document_path[0]=0;reset_selection();activate_document();message("Spreadsheet demo loaded.");}else{page_free(&t);message("Demo failed.");}}
@@ -295,7 +303,7 @@ static void execute_action(int a){
  else if(a==9)picker_open(8);
 }
 static void action(int a){
- if(!commit())return;inline_edit=place_kind=placing=0;
+ if(!commit())return;path_ui_reset();inline_edit=place_kind=placing=0;
  if(a==4){if(has_doc)save_current();return;}
  if(a==5){if(!has_doc||model.mode==AR_MODE_WORD)return;barrier();doc.chart_col=col;doc.chart_row=row;sheet_chart=1;dirty=1;message("Live chart bound to selected column and six rows.");return;}
  if(dirty){pending=a;menu.open=menu.hover=-1;message("Unsaved changes. Save, discard or cancel.");return;}

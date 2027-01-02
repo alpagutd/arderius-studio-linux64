@@ -69,7 +69,7 @@ Frame *page_add_path_gesture(PageDoc *d,uint32_t pg,int x0,int y0,int x1,int y1,
  unsigned cy1=ay,cy2=by,cx1=(2*ax+bx)/3,cx2=(ax+2*bx)/3;
  if(curve&&ay==by){cy1=0;cy2=AR_PATH_SCALE;}else if(curve&&ax==bx){cx1=0;cx2=AR_PATH_SCALE;}
  ArPathSegment segs[2]={{AR_PATH_MOVE,0,0,0,0,ax,ay},{curve?AR_PATH_CUBIC:AR_PATH_LINE,curve?cx1:0,curve?cy1:0,curve?cx2:0,curve?cy2:0,bx,by}};
- ArPath path={segs,2,AR_PATH_STROKE};return page_add_path(d,pg,r,&path);
+ ArPath path={segs,2,AR_PATH_STROKE,0};return page_add_path(d,pg,r,&path);
 }
 const char *frame_text(const Frame *f){return ar_piece_view(f?f->story:NULL);}
 const char *page_text(PageDoc *d,const Frame *f){Frame *root=f&&f->kind==F_TEXT?page_find(d,f->text_root):NULL;return frame_text(root);}
@@ -166,7 +166,7 @@ int page_layout_fits(const PageDoc *d,ArOfficeLayout l){
 int page_mode_valid(const PageDoc *d){
  if(!layers_valid(d)||!page_layout_fits(d,d->layout)||d->sheet_style_count>AR_SHEET_STYLE_LIMIT||(d->sheet_style_count&&(!d->sheet_styles||d->mode!=AR_MODE_SHEET)))return 0;
  for(size_t i=0;i<d->sheet_style_count;i++)if(!sheet_style_valid(d->sheet_styles[i]))return 0;
- for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;if(f->kind==F_PATH){if(!ar_graphics_mode(d->mode)||!ar_path_valid(&f->path))return 0;}else if(f->path.items||f->path.count||f->path.style)return 0;}
+ for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;if(f->kind==F_PATH){if(!ar_graphics_mode(d->mode)||!ar_path_valid(&f->path))return 0;}else if(f->path.items||f->path.count||f->path.style||f->path.width)return 0;}
  if(d->mode==AR_MODE_DTP)return 1;
  if(d->page_count!=1)return 0;
  if(d->mode==AR_MODE_VECTOR){if(d->data.sheet.count)return 0;for(size_t i=0;i<d->count;i++)if(!ar_vector_kind(d->frames[i].kind)||d->frames[i].page||d->frames[i].color>0xffffff)return 0;return 1;}

@@ -22,6 +22,65 @@ int change_shape_color(PageDoc *d,ArHistory *h,uint32_t id,unsigned color){
  if(!ar_history_record(h,(ArChange){c,apply,release,sizeof *c})){release(c);return 0;}
  f->color=color;return 1;
 }
+/* A path edit swaps the prepared geometry with one bounded history snapshot.
+ * Undo/redo never allocate and the original geometry remains valid on failure. */
+typedef struct {uint32_t id;ArPath alternate;} PathDelta;
+static void path_delta_free(void *v){PathDelta *c=v;if(c){ar_path_free(&c->alternate);free(c);}}
+static int path_delta_apply(void *ctx,void *v,int forward){
+ (void)forward;PageDoc *d=ctx;PathDelta *c=v;Frame *f=page_find(d,c->id);
+ if(!page_frame_editable(d,f)||f->kind!=F_PATH)return 0;
+ ArPath old=f->path;f->path=c->alternate;c->alternate=old;return 1;
+}
+int change_path(PageDoc *d,ArHistory *h,uint32_t id,const ArPath *path){
+ Frame *f=page_find(d,id);if(!h||!page_frame_editable(d,f)||f->kind!=F_PATH||!ar_path_valid(path))return 0;
+ if(ar_path_equal(&f->path,path))return 1;
+ PathDelta *c=calloc(1,sizeof *c);if(!c)return 0;c->id=id;
+ if(!ar_path_clone(&c->alternate,path)){path_delta_free(c);return 0;}
+ size_t bytes=sizeof *c+(f->path.count>path->count?f->path.count:path->count)*sizeof(ArPathSegment);
+ if(!ar_history_record(h,(ArChange){c,path_delta_apply,path_delta_free,bytes})){path_delta_free(c);return 0;}
+ return path_delta_apply(d,c,1);
+}
+/* Single node/handle edits store coordinates, not the whole path. */
+typedef struct {uint32_t id;ArPathHandle handle;uint16_t bx,by,ax,ay;} NodeDelta;
+static int node_delta_apply(void *ctx,void *v,int forward){
+ PageDoc *d=ctx;NodeDelta *c=v;Frame *f=page_find(d,c->id);
+ return page_frame_editable(d,f)&&f->kind==F_PATH&&ar_path_move_handle(&f->path,c->handle,forward?c->ax:c->bx,forward?c->ay:c->by);
+}
+int change_path_handle(PageDoc *d,ArHistory *h,uint32_t id,ArPathHandle ref,unsigned x,unsigned y){
+ Frame *f=page_find(d,id);uint16_t a,b;
+ if(!h||!page_frame_editable(d,f)||f->kind!=F_PATH||!ar_path_valid(&f->path)||x>AR_PATH_SCALE||y>AR_PATH_SCALE||!ar_path_handle(&f->path,ref,&a,&b))return 0;
+ if(a==x&&b==y)return 1;NodeDelta *c=malloc(sizeof *c);if(!c)return 0;*c=(NodeDelta){id,ref,a,b,x,y};
+ if(!ar_history_record(h,(ArChange){c,node_delta_apply,free,sizeof *c})){free(c);return 0;}return node_delta_apply(d,c,1);
+}
+typedef struct {uint32_t id;unsigned before,after;} WidthDelta;
+static int width_delta_apply(void *ctx,void *v,int forward){
+ PageDoc *d=ctx;WidthDelta *c=v;Frame *f=page_find(d,c->id);
+ if(!page_frame_editable(d,f)||f->kind!=F_PATH||f->path.style!=AR_PATH_STROKE)return 0;
+ f->path.width=forward?c->after:c->before;return 1;
+}
+int change_path_width(PageDoc *d,ArHistory *h,uint32_t id,unsigned w){
+ Frame *f=page_find(d,id);if(!h||!page_frame_editable(d,f)||f->kind!=F_PATH||f->path.style!=AR_PATH_STROKE||!w||w>AR_PATH_WIDTH_MAX)return 0;
+ if(ar_path_width(&f->path)==w)return 1;WidthDelta *c=malloc(sizeof *c);if(!c)return 0;*c=(WidthDelta){id,f->path.width,w};
+ if(!ar_history_record(h,(ArChange){c,width_delta_apply,free,sizeof *c})){free(c);return 0;}return width_delta_apply(d,c,1);
+}
+typedef struct {uint32_t id,page;ArRect rect;ArPath path;} PathAdd;
+static void path_add_free(void *v){PathAdd *c=v;if(c){ar_path_free(&c->path);free(c);}}
+static int path_add_apply(void *ctx,void *v,int forward){
+ PageDoc *d=ctx;PathAdd *c=v;if(!forward)return page_delete(d,c->id);
+ if(page_find(d,c->id)||d->next_id<=c->id)return 0;
+ uint32_t next=d->next_id;d->next_id=c->id;Frame *f=page_add_path(d,c->page,c->rect,&c->path);d->next_id=next;return f!=NULL;
+}
+uint32_t change_add_path(PageDoc *d,ArHistory *h,uint32_t page,ArRect r,const ArPath *path){
+ if(!d||!h||!ar_path_valid(path))return 0;
+ PathAdd *c=calloc(1,sizeof *c);if(!c)return 0;
+ if(!ar_path_clone(&c->path,path)){path_add_free(c);return 0;}
+ Frame *f=page_add_path(d,page,r,path);if(!f){path_add_free(c);return 0;}
+ c->id=f->id;c->page=page;c->rect=f->transform.rect;uint32_t id=c->id;
+ if(!ar_history_record(h,(ArChange){c,path_add_apply,path_add_free,sizeof *c+c->path.count*sizeof(ArPathSegment)})){
+  page_delete(d,id);d->next_id=id;path_add_free(c);return 0;
+ }
+ return id;
+}
 void record_transform(ArHistory *h,const Frame *f,ArTransform before){if(!memcmp(&before,&f->transform,sizeof before))return;Delta *c=calloc(1,sizeof *c);if(!c){ar_history_clear(h);return;}c->kind=3;c->id=f->id;c->before_t=before;c->after_t=f->transform;record(h,c);}
 void record_style(ArHistory *h,const Frame *f,ArTextStyle before){if(!memcmp(&before,&f->style,sizeof before))return;Delta *c=calloc(1,sizeof *c);if(!c){ar_history_clear(h);return;}c->kind=4;c->id=f->id;c->before_s=before;c->after_s=f->style;record(h,c);}
 

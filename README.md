@@ -64,8 +64,9 @@ and one optional terminal executable, rather than four separate engines.
 Vector Drawing starts with an independent single-artboard document, real
 rectangle/ellipse tools, straight and cubic Bézier paths, shared layers and
 Arrange operations, color and transform editing, native ARP save/reopen, PDF
-and editable SVG export. The V1 path core is shared with DTP; node tools,
-variable stroke styles and Boolean operations remain staged in the
+and editable SVG export. The path core is shared with DTP, including Pen and Node tools,
+undoable control-point editing and variable stroke width. Advanced node
+constraints and Boolean operations remain staged in the
 [Arderius Vector Engine plan](docs/VECTOR-ENGINE.md). The earlier binary
 measurements above predate this workspace; no new footprint is claimed.
 

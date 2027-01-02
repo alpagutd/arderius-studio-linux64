@@ -21,6 +21,11 @@ int main(int argc,char **argv){
     if(argc==3&&!strcmp(argv[1],"--check-vector")){
         PageDoc d;page_init(&d);assert(page_load(&d,argv[2])&&d.mode==AR_MODE_VECTOR&&d.count==2&&d.frames[0].kind==F_RECT&&d.frames[1].kind==F_ELLIPSE);page_free(&d);return 0;
     }
+    if(argc==3&&!strcmp(argv[1],"--check-vector-edit")){
+        PageDoc d;page_init(&d);assert(page_load(&d,argv[2])&&d.mode==AR_MODE_VECTOR&&d.count==3);
+        Frame *f=&d.frames[2];assert(f->kind==F_PATH&&f->path.count==3&&f->path.items[1].op==AR_PATH_CUBIC&&f->path.items[0].x==100);
+        page_free(&d);return 0;
+    }
     if(argc==3&&!strcmp(argv[1],"--vector-fixture")){
         ArOfficeSession v;assert(ar_office_init(&v,AR_MODE_VECTOR));
         assert(!ar_dtp_add(&v,F_TEXT)&&!ar_dtp_append_page(&v)&&!ar_dtp_cell(&v,0,0,"1"));
@@ -34,6 +39,10 @@ int main(int argc,char **argv){
     assert(ar_dtp_path(&pathdoc,"stroke M 0 0 C 1000 0 9000 10000 10000 10000")&&ar_dtp_color(&pathdoc,0x0044AA));
     assert(ar_dtp_selected(&pathdoc)->kind==F_PATH&&ar_dtp_selected(&pathdoc)->path.items[1].op==AR_PATH_CUBIC);
     assert(ar_dtp_step(&pathdoc,8,8,0)&&ar_office_undo(&pathdoc,0)&&ar_office_undo(&pathdoc,1));
+    assert(ar_dtp_pen(&pathdoc,"open 30 40 30 40 140 80 180 80 220 140 220 140"));
+    uint32_t pen_id=pathdoc.dtp_selected;assert(ar_office_undo(&pathdoc,0)&&!page_find(&pathdoc.doc,pen_id)&&ar_office_undo(&pathdoc,1)&&ar_dtp_select(&pathdoc,pen_id));
+    assert(ar_dtp_node(&pathdoc,(ArPathHandle){1,1},2000,3000)&&ar_dtp_stroke(&pathdoc,9)&&ar_office_undo(&pathdoc,0)&&ar_path_width(&ar_dtp_selected(&pathdoc)->path)==2&&ar_office_undo(&pathdoc,1));
+    assert(ar_dtp_path_edit(&pathdoc,"stroke 9 M 0 0 L 10000 10000")&&ar_office_undo(&pathdoc,0)&&ar_dtp_selected(&pathdoc)->path.items[1].op==AR_PATH_CUBIC);
     assert(page_save(&pathdoc.doc,"tui-path.arp")&&page_pdf(&pathdoc.doc,"tui-path.pdf"));
     assert(ar_dtp_add(&pathdoc,F_ELLIPSE)&&ar_dtp_convert_path(&pathdoc)&&ar_dtp_selected(&pathdoc)->path.count==6);
     ar_office_free(&pathdoc);

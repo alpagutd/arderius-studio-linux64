@@ -48,8 +48,25 @@ int ar_dtp_convert_path(ArOfficeSession *s){if(!mode(s)||!ar_dtp_selected(s)||!p
 int ar_dtp_path(ArOfficeSession *s,const char *spec){
  if(!mode(s))return 0;ArPath p={0};if(!ar_path_parse(&p,spec))return 0;
  int offset=10+(int)(s->doc.count%10)*12;
- Frame *f=page_add_path(&s->doc,s->dtp_page,(ArRect){offset,offset,200,140},&p);ar_path_free(&p);
- if(!f)return 0;barrier(s);return ar_dtp_select(s,f->id);
+ uint32_t id=change_add_path(&s->doc,&s->history,s->dtp_page,(ArRect){offset,offset,200,140},&p);ar_path_free(&p);
+ if(!id)return 0;s->dirty=1;return ar_dtp_select(s,id);
+}
+int ar_dtp_pen(ArOfficeSession *s,const char *spec){
+ if(!mode(s))return 0;ArPen pen={0};int close;unsigned style;ArPath p={0};ArRect r;
+ int w=page_canvas_width(&s->doc),h=page_canvas_height(&s->doc);
+ if(!ar_pen_parse(&pen,&close,&style,spec,w,h)||!ar_pen_build(&pen,w,h,FRAME_MIN,close,style,&r,&p))return 0;
+ uint32_t id=change_add_path(&s->doc,&s->history,s->dtp_page,r,&p);ar_path_free(&p);
+ if(!id)return 0;s->dirty=1;return ar_dtp_select(s,id);
+}
+int ar_dtp_node(ArOfficeSession *s,ArPathHandle h,unsigned x,unsigned y){
+ Frame *f=ar_dtp_selected(s);if(!f||!change_path_handle(&s->doc,&s->history,f->id,h,x,y))return 0;s->dirty=1;return 1;
+}
+int ar_dtp_path_edit(ArOfficeSession *s,const char *spec){
+ Frame *f=ar_dtp_selected(s);if(!f||f->kind!=F_PATH)return 0;
+ ArPath p={0};int ok=ar_path_parse(&p,spec)&&change_path(&s->doc,&s->history,f->id,&p);ar_path_free(&p);if(ok)s->dirty=1;return ok;
+}
+int ar_dtp_stroke(ArOfficeSession *s,unsigned w){
+ Frame *f=ar_dtp_selected(s);if(!f||!change_path_width(&s->doc,&s->history,f->id,w))return 0;s->dirty=1;return 1;
 }
 int ar_dtp_image(ArOfficeSession *s,const char *path){
     if(!mode(s)||!path||!*path)return 0;

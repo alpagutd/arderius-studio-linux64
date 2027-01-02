@@ -75,5 +75,17 @@ with tempfile.TemporaryDirectory(prefix="ard-vector-pty-") as tmp:
         original=doc.read_bytes();t.send(b"\x1bOQ")
         t.wait_until(lambda:doc.read_bytes()!=original,"saved vector ARP")
         subprocess.run([str(fixture),"--check-vector",str(doc)],check=True)
+        # Shared Path menu: Pen preview is committed once; Node Tool nudges the
+        # initial anchor in the shared geometry, then the native ARP is checked.
+        t.send(b"\x1bt");t.pump(.3)
+        t.send(b"p");t.wait_screen("open/close/fill")
+        t.send(b"\r");t.wait_screen("Layout updated")
+        t.send(b"\x1bt");t.pump(.3)
+        t.send(b"n");t.wait_screen("Node Tool | Tab cycles")
+        t.send(b"\x1b[C");t.wait_screen("Node updated")
+        t.send(b"\x1b");t.wait_screen("Object palette")
+        original=doc.read_bytes();t.send(b"\x1bOQ")
+        t.wait_until(lambda:doc.read_bytes()!=original,"saved edited path ARP")
+        subprocess.run([str(fixture),"--check-vector-edit",str(doc)],check=True)
         t.exit()
-print("PASS: real Tvision fourth vector workspace, multi-object arrangement and native document roundtrip")
+print("PASS: real Tvision fourth vector workspace, multi-object arrangement, Pen and Node Tool, native document roundtrip")

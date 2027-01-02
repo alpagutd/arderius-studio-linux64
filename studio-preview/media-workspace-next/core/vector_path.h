@@ -5,27 +5,43 @@
 #include <stdint.h>
 /* Device independent normalized coordinates (0..10000). A path is immutable
  * after construction; frame transforms do not modify its source segments. */
-enum { AR_PATH_SCALE=10000, AR_PATH_MAX=128, AR_PATH_EDGE_MAX=8192 };
+enum { AR_PATH_SCALE=10000, AR_PATH_MAX=128, AR_PATH_EDGE_MAX=8192, AR_PATH_WIDTH_MAX=40, AR_PEN_MAX=AR_PATH_MAX-2 };
 typedef enum { AR_PATH_MOVE=1,AR_PATH_LINE,AR_PATH_CUBIC,AR_PATH_CLOSE } ArPathOp;
 typedef enum { AR_PATH_STROKE=1,AR_PATH_FILL=2 } ArPathStyle;
 typedef struct {uint16_t op,x1,y1,x2,y2,x,y;} ArPathSegment;
-typedef struct {ArPathSegment *items;size_t count;unsigned style;} ArPath;
+typedef struct {ArPathSegment *items;size_t count;unsigned style,width;} ArPath;
 typedef struct {double x,y;} ArPathPoint;
 typedef struct {ArPathPoint a,b;} ArPathEdge;
 typedef struct {ArPathEdge *items;size_t count,capacity;} ArPathLines;
+/* Zero width is the legacy 2-unit stroke; width is independent of zoom and
+ * object resizing. Filled paths have width zero. */
+unsigned ar_path_width(const ArPath *);
+int ar_path_equal(const ArPath *,const ArPath *);
 void ar_path_free(ArPath *);
 int ar_path_valid(const ArPath *);
 int ar_path_clone(ArPath *,const ArPath *);
-/* "stroke M 0 0 L 10000 10000" or "fill M ... C ... Z".
+/* "stroke [width] M 0 0 L 10000 10000" or "fill M ... C ... Z".
  * A failed parse/clone leaves the previous output unchanged. */
 int ar_path_parse(ArPath *,const char *);
 int ar_path_format(const ArPath *,char *,size_t);
 ArPathPoint ar_path_point(ArTransform,unsigned x,unsigned y);
+/* Point roles: 0 endpoint, 1 first cubic control, 2 second cubic control. */
+typedef struct {size_t segment;unsigned role;} ArPathHandle;
+int ar_path_handle(const ArPath *,ArPathHandle,uint16_t *,uint16_t *);
+int ar_path_move_handle(ArPath *,ArPathHandle,unsigned,unsigned);
+int ar_path_unpoint(ArTransform,double,double,uint16_t *,uint16_t *);
+/* A pen is transient; the page receives only a successfully built path.
+ * hx/hy are the outgoing tangent handle in page units, equal to x/y for a corner. */
+typedef struct {int x,y,hx,hy;} ArPenNode;
+typedef struct {ArPenNode nodes[AR_PEN_MAX];size_t count;} ArPen;
+int ar_pen_push(ArPen *,ArPenNode,int,int);
+int ar_pen_build(const ArPen *,int,int,int,int,unsigned,ArRect *,ArPath *);
+int ar_pen_parse(ArPen *,int *,unsigned *,const char *,int,int);
 int ar_path_bounds(const ArPath *,ArTransform,ArRect *);
 void ar_path_lines_free(ArPathLines *);
 int ar_path_flatten(const ArPath *,ArTransform,double tolerance,ArPathLines *);
 int ar_path_hit(const ArPath *,ArTransform,int x,int y);
-/* Clip-aware portable fill (even-odd) / 2-unit round stroke preview. */
+/* Clip-aware portable fill (even-odd) / variable-width round stroke preview. */
 typedef void (*ArPathSpan)(void *,ArRect,unsigned);
 int ar_path_raster(const ArPath *,ArTransform,ArRect,unsigned,ArPathSpan,void *);
 #endif

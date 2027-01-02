@@ -27,7 +27,7 @@ static void matrix(Pdf *p,ArTransform t){double a=ar_angle(t.angle)*0.0174532925
 static void pdf_shape(void *ctx,int ellipse,ArTransform t,unsigned c){Pdf *p=ctx;color(p,c);matrix(p,t);double w=t.rect.w*.5,h=t.rect.h*.5;if(!ellipse)emit(p,"%.5f %.5f %d %d re f\n",-w,-h,t.rect.w,t.rect.h);else{double a=w*.5522847498307936,b=h*.5522847498307936;emit(p,"%.5f 0 m %.5f %.5f %.5f %.5f 0 %.5f c %.5f %.5f %.5f %.5f %.5f 0 c %.5f %.5f %.5f %.5f 0 %.5f c %.5f %.5f %.5f %.5f %.5f 0 c h f\n",w,w,b,a,h,h,-a,h,-w,b,-w,-w,-b,-a,-h,-h,a,-h,w,-b,w);}emit(p,"Q\n");}
 static int pdf_path(void *ctx,const ArPath *path,ArTransform t,unsigned c){
  Pdf *p=ctx;if(!ar_path_valid(path))return 0;emit(p,"q\n");color(p,c);
- if(path->style==AR_PATH_STROKE)emit(p,"%.5f %.5f %.5f RG 2 w 1 J 1 j\n",((c>>16)&255)/255.,((c>>8)&255)/255.,(c&255)/255.);
+ if(path->style==AR_PATH_STROKE)emit(p,"%.5f %.5f %.5f RG %u w 1 J 1 j\n",((c>>16)&255)/255.,((c>>8)&255)/255.,(c&255)/255.,ar_path_width(path));
  for(size_t i=0;i<path->count;i++){ArPathSegment s=path->items[i];ArPathPoint a=ar_path_point(t,s.x,s.y);
   if(s.op==AR_PATH_MOVE||s.op==AR_PATH_LINE)emit(p,"%.5f %.5f %c\n",a.x,p->height-a.y,s.op==AR_PATH_MOVE?'m':'l');
   else if(s.op==AR_PATH_CUBIC){ArPathPoint b=ar_path_point(t,s.x1,s.y1),c=ar_path_point(t,s.x2,s.y2);emit(p,"%.5f %.5f %.5f %.5f %.5f %.5f c\n",b.x,p->height-b.y,c.x,p->height-c.y,a.x,p->height-a.y);}
