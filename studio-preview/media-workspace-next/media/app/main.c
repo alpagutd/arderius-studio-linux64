@@ -70,7 +70,13 @@ static void media_display_apply(void){char pt[8];snprintf(pt,sizeof pt,"%u",ar_d
 #endif
 static int session_synth_stale=1;
 static int pcm_active(void),pcm_supported(void),pcm_toggle(int midi),pcm_poll(void),pcm_peaks(unsigned peak[2]);
-static void pcm_stop(void),pcm_view(void),pcm_init(void),pcm_config_open(void),pcm_config_apply(void),pcm_config_draw(void);
+enum {PCM_LOOP_MIDI_TOGGLE=1,PCM_LOOP_ASSET,PCM_LOOP_WHOLE,PCM_LOOP_A,PCM_LOOP_B,PCM_LOOP_OFF};
+static void pcm_loop_command(int command),pcm_loop_reset(void);
+static int pcm_loop_range(uint64_t *begin,uint64_t *end);
+static void pcm_stop(void),pcm_view(void),pcm_init(void),pcm_config_apply(void),pcm_config_draw(void);
+#if defined(AR_MEDIA_MENUS) && AR_UNIFIED
+static void pcm_config_open(void);
+#endif
 #include "midi_workspace.inc"
 static void picrun(void *unused,int x,int y,int w,const unsigned char *p){(void)unused;_ksys3(SF_PUT_IMAGE,(unsigned long)p,((unsigned long)w<<16)|1,((unsigned long)x<<16)|(unsigned)(y+YOFF));}
 static ArTimeView viewport(void){ArTimeView v={0};ar_timeview_init(&v,TX,TW,step,scroll);return v;}
@@ -130,6 +136,10 @@ static void draw(void){
  button(302,37,55,playing?"Stop":"Play",playing);button(361,37,54,"Split",0);button(419,37,47,"Del",0);button(470,37,54,"Undo",0);button(528,37,54,"Redo",0);button(586,37,78,VIDEO_MODE?"AVI out":"WAV out",1);button(672,37,49,"Zoom-",0);button(725,37,58,"Zoom+",0);
  preview();
  rect(12,286,775,26,PANEL);txt(18,292,MUTED,"TRACKS");uint64_t unit=step<=240?AR_RATE/2:step<=960?AR_RATE:AR_RATE*5;uint64_t first=scroll/unit*unit;if(first<scroll)first+=unit;for(uint64_t q=first;q<scroll+span();q+=unit){int x=px(q);char s[32];posstr(s,sizeof s,q);rect(x,306,1,6,EDGE);if(x+64<TX+TW)text(x+2,289,MUTED,s,8);}
+ uint64_t la,lz;if(pcm_loop_range(&la,&lz)){
+  if(la>=scroll&&la<scroll+span()){int x=px(la);rect(x,286,2,24,WARNING);txt(x+3,292,WARNING,"A");}
+  if(lz>=scroll&&lz<scroll+span()){int x=px(lz);rect(x,286,2,24,WARNING);txt(x+3,292,WARNING,"B");}
+ }
  for(unsigned t=0;t<AR_TRACKS;t++){int y=TY+t*TH;rect(12,y,775,TH-1,t==track?0xD5E6E4:(t&1?0xE4EBED:WHITE));char b[12];snprintf(b,sizeof b,"T%u",t+1);txt(19,y+5,INK,b);button(49,y+1,30,"M",!!(tl.mute&(1u<<t)));button(82,y+1,30,"S",!!(tl.solo&(1u<<t)));}
  for(size_t i=0;i<tl.count;i++){ArClip *c=tl.clips+i;if(c->start+c->len<=scroll||c->start>=scroll+span())continue;int x=px(c->start),r=px(c->start+c->len),y=TY+c->track*TH+2;if(x<TX)x=TX;if(r<=x)r=x+1;rect(x,y,r-x,TH-5,c->kind==AR_AUDIO?AUDIO:VIDEO);if(c->id==selected){rect(x,y,r-x,2,0xF1C974);rect(x,y+TH-7,r-x,2,0xF1C974);}const char *p=strrchr(c->path,'/');p=p?p+1:c->path;if(r-x>12)text(x+3,y+3,WHITE,p,(size_t)(r-x-4)/8);}
  if(AR_UNIFIED){int y=TY+TH*AR_TRACKS;rect(12,y,775,19,PANEL);txt(19,y+2,INK,"MIDI BUS");for(size_t j=0;j<song.count;j++){ArPart *p=song.parts+j;uint64_t a,b;if(!ar_session_sample(&song,p->start,&a)||!ar_session_sample(&song,p->start+p->length,&b)||b<=scroll||a>=scroll+span())continue;int x=px(a),r=px(b);if(r<=x)r=x+1;rect(x,y+4,r-x,10,0x895AA0);}}

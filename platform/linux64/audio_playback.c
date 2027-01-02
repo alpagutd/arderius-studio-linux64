@@ -86,6 +86,9 @@ static void stats(ArPlayback *p,Alsa *a,Pcm *pcm,uint64_t written,const ArMixMet
     p->status.delay_known=known;
     p->status.delay_frames=known&&delay>0?uframes((unsigned long)delay):0;
     p->status.submitted=range_position(p,written);p->status.position=range_position(p,written-q);
+    p->status.frames_written=written;
+    uint64_t heard=written-q,first=p->end-p->start;
+    p->status.loop_count=p->loop&&heard>=first?1+(heard-first)/(p->end-p->begin):0;
     if(meters)p->status.meters=*meters;
     p->status.sequence++;
     pthread_mutex_unlock(&p->lock);
@@ -180,6 +183,9 @@ static ArPlayback *play_start(const ArTimeline *t,const ArSong *s,uint64_t start
 ArPlayback *ar_play_start_insert(const ArTimeline *t,const ArSong *s,uint64_t start,const char *device,unsigned latency_ms,void *ctx,void (*prepare)(void *),ArInsertProcess process){
     if(!t||!s||!ar_timeline_valid(t)||!ar_song_valid(s))return NULL;
     return play_start(t,s,start,0,ar_session_duration(t,s),0,device,latency_ms,ctx,prepare,process);
+}
+ArPlayback *ar_play_start_range_insert(const ArTimeline *t,const ArSong *s,const ArPlayRange *r,const char *device,unsigned latency_ms,void *ctx,void (*prepare)(void *),ArInsertProcess process){
+    if(!r)return NULL;return play_start(t,s,r->start,r->begin,r->end,r->loop,device,latency_ms,ctx,prepare,process);
 }
 ArPlayback *ar_play_start_range(const ArTimeline *t,const ArSong *s,uint64_t start,uint64_t begin,uint64_t end,int loop,const char *device,unsigned latency_ms){
     return play_start(t,s,start,begin,end,loop,device,latency_ms,NULL,NULL,NULL);

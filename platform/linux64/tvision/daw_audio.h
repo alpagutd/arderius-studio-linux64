@@ -42,6 +42,7 @@ public:
         options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;clampView();
     }
     ArClip *clip()const{ArClip *c=ar_clip(&s.timeline,id);return c&&c->kind==AR_AUDIO?c:nullptr;}
+    uint64_t playCursor()const{ArClip *c=clip();return c?c->start+std::min(cursor,c->len-1):0;}
     void zoom(bool in){ArClip *c=clip();if(!c)return;span=in?std::max<uint64_t>(1,span/2):std::min(c->len,span*2);clampView();drawView();}
     void split(){
         ArClip *c=clip();if(!c||!cursor){status="Choose a split point inside the clip";drawView();return;}
@@ -87,7 +88,7 @@ public:
         if(size.x<30||size.y<8){line(0,"Enlarge terminal",bar);return;}
         ArClip *c=clip();if(!c){line(0,"Audio Editor | Clip unavailable - Esc",bar);return;}
         clampView();loadWave();
-        line(0,"Audio Editor | "+safe(c->path)+(s.dirty?" *":""),bar);
+        line(0,"Audio Editor"+s.loopText()+" | "+safe(c->path)+(s.dirty?" *":""),bar);
         char msg[160];std::snprintf(msg,sizeof msg,"Track %u | %.3fs / %.3fs | Gain %d%% | Pan %d | Fades %.3fs / %.3fs",c->track+1,double(cursor)/AR_RATE,double(c->len)/AR_RATE,c->gain,c->pan,double(c->fadein)/AR_RATE,double(c->fadeout)/AR_RATE);
         line(1,msg,field);
         int h=size.y-5,mid=h/2,n=width();

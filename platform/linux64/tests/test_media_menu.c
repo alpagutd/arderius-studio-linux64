@@ -152,6 +152,12 @@ int main(void){
     }
     assert(fgetc(raw)==EOF&&!fclose(raw));ar_media_close(&rendered);ar_synth_free(&sy);
     puts("PASS: native PCM workspace adapter, device input, cross-mode playback, exact real ALSA output and completion");
+    session_cursor(2);mcursor=120;command(3,MM_LOOP_A);assert(pcm_marked_a&&pcm_loop_a==6000);
+    command(3,MM_LOOP_B);assert(!midi_loop&&pcm_marked_a);
+    mcursor=360;command(3,MM_LOOP_B);assert(midi_loop&&pcm_loop.kind==AR_LOOP_CUSTOM&&pcm_loop.begin==6000&&pcm_loop.end==18000);
+    command(3,MM_LOOP_OFF);assert(!midi_loop&&pcm_loop.kind==AR_LOOP_NONE);
+    puts("PASS: X11 shared A/B loop menu and invalid range protection");
+
 #endif
     ar_soundfonts_free(&system_fonts);ar_file_free(&browser);ar_history_clear(&history);ar_history_clear(&mh);
     ar_timeline_free(&tl);ar_song_free(&song);ar_synth_free(&session_synth);

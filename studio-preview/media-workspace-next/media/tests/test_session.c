@@ -13,6 +13,18 @@ int main(void){
  assert(ar_session_save(&t,&s,"combined.arm",0));assert(!ar_session_save(&t,&s,"combined.arm",0));assert(ar_session_load(&u,&v,"combined.arm")&&u.count==2&&v.count==1&&ar_part(&v,id)->pattern->notes.count==1);
  FILE *f=fopen("invalid.arm","wb");assert(f);fputs("ARDMED01",f);fclose(f);assert(!ar_session_load(&u,&v,"invalid.arm")&&u.count==2&&v.count==1);
  uint64_t p;assert(ar_session_sample(&s,480,&p)&&p==24000&&ar_session_tick(&s,p)==480);assert(ar_session_duration(&t,&s)==96000);
+ ArLoopSpec loop={AR_LOOP_PART,id,0,0};ArPlayRange range={0};
+ assert(ar_session_play_range(&t,&s,96000,&loop,&range)&&range.start==0&&range.begin==0&&range.end==96000&&range.loop);
+ assert(ar_song_move(&s,id,0,480)&&ar_session_play_range(&t,&s,25000,&loop,&range)&&range.begin==24000&&range.end==120000&&range.start==25000);
+ assert(ar_song_move(&s,id,0,0));
+ loop=(ArLoopSpec){AR_LOOP_CLIP,t.clips[0].id,0,0};assert(ar_session_play_range(&t,&s,50000,&loop,&range)&&range.start==0&&range.end==48000);
+ loop.kind=AR_LOOP_CUSTOM;loop.begin=6000;loop.end=18000;assert(ar_session_play_range(&t,&s,12000,&loop,&range)&&range.start==12000&&range.begin==6000&&range.end==18000);
+ assert(ar_session_play_range(&t,&s,18000,&loop,&range)&&range.start==6000);
+ loop.end=6000;assert(!ar_session_play_range(&t,&s,0,&loop,&range));
+ loop.end=96001;assert(!ar_session_play_range(&t,&s,0,&loop,&range));
+ loop=(ArLoopSpec){AR_LOOP_PART,9999,0,0};assert(!ar_session_play_range(&t,&s,0,&loop,&range));
+ assert(ar_session_play_range(&t,&s,96000,NULL,&range)&&!range.loop&&range.start==0&&range.end==96000);
+ puts("PASS: shared session/asset/custom loop planning, moved ID, half-open boundaries and stale ID rejection");
  ArMedia m;assert(ar_session_media(&m,&synth,&t,&s));int16_t mix[64];assert(ar_mix(&m,1000,32,mix));int changed=0;for(int i=0;i<64;i++)if(mix[i]!=1000)changed=1;assert(changed);assert(ar_mix(&m,60000,32,mix)&&mix[0]==0);
  assert(ar_export_wav(&m,"combined.wav")&&ar_export_avi(&m,"combined.avi"));ar_media_close(&m);ArSource src;assert(ar_source_open(&src,AR_AUDIO,"combined.wav")&&src.ticks==96000);assert(ar_source_audio(&src,1000,32,mix));ar_source_close(&src);
  s.mute=1;assert(ar_session_media(&m,&synth,&t,&s)&&ar_mix(&m,1000,32,mix));for(int j=0;j<64;j++)assert(mix[j]==1000);ar_media_close(&m);

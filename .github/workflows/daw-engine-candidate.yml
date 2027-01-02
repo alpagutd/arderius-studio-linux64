@@ -1,7 +1,7 @@
 name: DAW engine candidate
 on:
   push:
-    branches: [daw-engine-d1, daw-engine-d2, daw-engine-d22, daw-engine-d23, daw-engine-d24, daw-engine-d31, daw-engine-d32, daw-engine-d33, daw-engine-d41]
+    branches: [daw-engine-d1, daw-engine-d2, daw-engine-d22, daw-engine-d23, daw-engine-d24, daw-engine-d31, daw-engine-d32, daw-engine-d33, daw-engine-d41, daw-engine-d42]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,8 +21,17 @@ jobs:
         run: bash platform/linux64/tests/media-pcm-adapter.sh
       - name: Shared Lua pattern macros
         run: bash platform/linux64/tests/lua-studio.sh
+      - name: Optional MIT VST3 interface and native test effect
+        run: |
+          SDK="$PWD/build/vst3-interface-sdk"
+          mkdir -p "$SDK/pluginterfaces"
+          git -C "$SDK/pluginterfaces" init -q
+          git -C "$SDK/pluginterfaces" fetch --depth=1 https://github.com/steinbergmedia/vst3_pluginterfaces.git 4f547e8e102b47de4a8b8aaf343c73b700786372
+          git -C "$SDK/pluginterfaces" checkout --detach FETCH_HEAD
+          cp "$SDK/pluginterfaces/LICENSE.txt" "$SDK/LICENSE.txt"
+          ARDERIUS_VST3_SDK="$SDK" bash platform/linux64/vst3-build.sh --test
       - name: Real Tvision DAW acceptance
-        run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_BUILD_JOBS=2 ARDERIUS_REQUIRE_TUI_SCREEN=1 bash platform/linux64/tvision-daw-build.sh --test
+        run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_BUILD_JOBS=2 ARDERIUS_REQUIRE_TUI_SCREEN=1 ARDERIUS_VST3_TEST_MODULE="$PWD/build/linux64/test-vst3-effect.so" bash platform/linux64/tvision-daw-build.sh --test
       - name: Native X11 build and DAW tool acceptance
         run: |
           bash platform/linux64/build.sh --build

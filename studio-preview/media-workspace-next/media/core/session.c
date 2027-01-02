@@ -32,6 +32,29 @@ uint32_t ar_session_tick(const ArSong *s,uint64_t sample){
  uint32_t lo=0,hi=UINT32_MAX;while(lo<hi){uint32_t mid=lo+(uint32_t)(((uint64_t)hi-lo+1)/2);uint64_t x;if(ar_session_sample(s,mid,&x)&&x<=sample)lo=mid;else hi=mid-1;}return lo;
 }
 uint64_t ar_session_duration(const ArTimeline *t,const ArSong *s){uint64_t d=ar_duration(t),m=0;if(ar_session_sample(s,ar_song_duration(s),&m)&&m>d)d=m;return d;}
+int ar_session_play_range(const ArTimeline *t,const ArSong *s,uint64_t cursor,const ArLoopSpec *spec,ArPlayRange *out){
+ if(!t||!s||!out)return 0;
+ uint64_t total=ar_session_duration(t,s),begin=0,end=total;
+ ArLoopKind kind=spec?spec->kind:AR_LOOP_NONE;
+ switch(kind){
+ case AR_LOOP_NONE:case AR_LOOP_SESSION:break;
+ case AR_LOOP_MIDI:if(!ar_session_sample(s,ar_song_duration(s),&end))return 0;break;
+ case AR_LOOP_PART:{
+   const ArPart *part=NULL;for(size_t i=0;i<s->count;i++)if(s->parts[i].id==spec->id){part=s->parts+i;break;}
+   if(!part||part->start>UINT32_MAX-part->length||!ar_session_sample(s,part->start,&begin)||!ar_session_sample(s,part->start+part->length,&end))return 0;
+   break;
+ }
+ case AR_LOOP_CLIP:{
+   const ArClip *clip=NULL;for(size_t i=0;i<t->count;i++)if(t->clips[i].id==spec->id){clip=t->clips+i;break;}
+   if(!clip||clip->start>UINT64_MAX-clip->len)return 0;begin=clip->start;end=clip->start+clip->len;break;
+ }
+ case AR_LOOP_CUSTOM:begin=spec->begin;end=spec->end;break;
+ default:return 0;
+ }
+ if(begin>=end||end>total)return 0;
+ if(cursor<begin||cursor>=end)cursor=begin;
+ *out=(ArPlayRange){cursor,begin,end,kind!=AR_LOOP_NONE};return 1;
+}
 static int synth_channel(void *ctx,unsigned track,uint64_t at,unsigned n,double *stereo){return ar_synth_mix_channel(ctx,track,at,n,stereo);}
 int ar_session_prepare_synth(ArSynth *synth,const ArSong *s){
  if(!ar_song_valid(s))return 0;

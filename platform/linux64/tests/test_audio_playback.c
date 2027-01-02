@@ -7,6 +7,11 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
+typedef struct {unsigned prepares,blocks;} InsertTest;
+static void prepared(void *ctx){((InsertTest *)ctx)->prepares++;}
+static int half_master(void *ctx,unsigned id,uint64_t at,unsigned n,double *lane){
+    (void)at;InsertTest *x=ctx;if(id==AR_MIX_MASTER){x->blocks++;for(unsigned j=0;j<n*2;j++)lane[j]*=.5;}return 1;
+}
 static ArPlaybackStatus await(ArPlayback *p){
     ArPlaybackStatus st={0};
     for(unsigned i=0;i<500;i++){
@@ -60,6 +65,19 @@ int main(void){
     raw=fopen("captured.raw","rb");assert(raw&&fread(out,4,870,raw)==870&&!fclose(raw));
     assert(!memcmp(out,ref+630*2,270*4)&&!memcmp(out+270*2,ref+600*2,300*4)&&!memcmp(out+570*2,ref+600*2,300*4));
     puts("PASS: bounded sample range and exact repeating PCM across loop boundaries");
+    assert(st.frames_written>=870&&st.loop_count>=2);
+    assert(!unlink("captured.raw"));
+    InsertTest dry={0},wet={0};int16_t wet_ref[300*2];
+    assert(ar_session_media_audio(&m,&synth,&t,&s));ar_media_insert(&m,&dry,half_master);
+    assert(ar_mix(&m,600,300,wet_ref));ar_media_close(&m);ar_synth_free(&synth);
+    ArPlayRange range={600,600,900,1};p=ar_play_start_range_insert(&t,&s,&range,"capture",40,&wet,prepared,half_master);assert(p);
+    for(unsigned n=0;n<500;n++){struct stat sb;if(stat("captured.raw",&sb)==0&&sb.st_size>=900*4)break;const struct timespec ts={0,1000000};nanosleep(&ts,NULL);}
+    ar_play_stop(p);st=await(p);ar_play_free(p);
+    assert(st.state==AR_PLAY_STOPPED&&st.loop_count>=3&&wet.prepares==1&&wet.blocks>=3);
+    raw=fopen("captured.raw","rb");assert(raw&&fread(out,4,900,raw)==900&&!fclose(raw));
+    for(unsigned i=0;i<3;i++)assert(!memcmp(out+i*600,wet_ref,300*4));
+    puts("PASS: single prepared persistent insert context across exact range loops");
+
     p=ar_play_start(&t,&s,0,"ard-nonexistent-pcm",40);assert(p);st=await(p);
     assert(st.state==AR_PLAY_ERROR&&st.error[0]);ar_play_free(p);
     assert(!ar_play_start(&t,&s,2400,"null",40));

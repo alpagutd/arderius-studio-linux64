@@ -42,6 +42,21 @@ rm captured.raw
 click 65 74 # Audio / DAW
 click 330 99 # Audio transport
 wait_pcm
+rm captured.raw
+click 320 74 # MIDI arrangement
+click 130 222 # select part at tick 48
+click 640 99 # Loop selected part
+click 575 99 # Start loop from selected cursor
+for i in {1..100};do [[ -s captured.raw ]] && [[ $(stat -c %s captured.raw) -ge 182400 ]] && break;sleep .05;done
+click 575 99 # Stop
+python3 - <<'PY2'
+from pathlib import Path
+ref=Path("expected.raw").read_bytes()
+with open("captured.raw","rb") as f: got=f.read(182400)
+assert got==ref[2400*4:]+ref, (len(got),len(ref))
+PY2
+click 640 99 # Loop off
+
 "$B/test-x11" --close 'Arderius Media Workspace'
 for i in {1..100};do if ! kill -0 "$pid" 2>/dev/null;then wait "$pid";pid=;echo "PASS: native X11 MIDI, Mixer and Audio transports rendered identical ALSA PCM; clean close";exit 0;fi;sleep .1;done
 cat media.log;exit 1

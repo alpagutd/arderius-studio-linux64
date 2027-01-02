@@ -306,6 +306,37 @@ with tempfile.TemporaryDirectory(prefix="ard-play-pty-") as tmp:
             assert any(capture.read_bytes()) and doc.read_bytes()==original
             t.exit()
 print("PASS: F5 real terminal playback, ALSA PCM capture, clean completion and unchanged project")
+# A/B clip range through the real menu, with repeat prefix proof. Capture only
+# the first two loops; the fixture is generated non-musical PCM + one test note.
+with tempfile.TemporaryDirectory(prefix="ard-loop-pty-") as tmp:
+    doc=Path(tmp)/"session.arm";source=Path(tmp)/"source.wav"
+    capture=Path(tmp)/"captured.raw";config=Path(tmp)/"alsa.conf"
+    config.write_text('pcm.null { type null }\npcm.capture { type file slave.pcm "null" file "captured.raw" format "raw" }\n')
+    with wave.open(str(source),"wb") as wav:
+        wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(48000);wav.writeframes(b"\xe8\x03\x18\xfc"*12000)
+    subprocess.run([str(fixture),"--fixture-pcm",str(doc)],cwd=tmp,check=True)
+    expected=(Path(tmp)/"expected.raw").read_bytes()
+    original=doc.read_bytes()
+    with patch.dict(os.environ,{"ALSA_CONFIG_PATH":str(config),"ARDERIUS_AUDIO_DEVICE":"capture"}):
+        with Terminal(binary,doc,tmp,rows=32,cols=110) as t:
+            t.wait_screen("Arrangement")
+            t.send(b"\x1br");t.pump(.25);t.send(b"l");t.wait_screen("Loop enabled")
+            t.send(b"\x1br");t.pump(.25);t.send(b"o");t.wait_screen("Loop off")
+            t.send(b"\x1b[C");t.pump(.15)
+            t.send(b"\x1br");t.pump(.25);t.send(b"a");t.wait_screen("Loop A set")
+            t.send(b"\x1br");t.pump(.25);t.send(b"b");t.wait_screen("Loop B must be after A")
+            for _ in range(2):t.send(b"\x1b[C");t.pump(.15)
+            t.send(b"\x1br");t.pump(.25);t.send(b"b");t.wait_screen("Loop enabled")
+            t.send(b"\x1b[15~")
+            t.wait_until(lambda:capture.exists() and capture.stat().st_size>=96000,"two PCM loops")
+            t.send(b"\x1b[15~");t.wait_screen("Playback stopped")
+            with capture.open("rb") as f: prefix=f.read(96000)
+            assert prefix==expected[6000*4:18000*4]*2
+            t.send(b"\x1br");t.pump(.25);t.send(b"o");t.wait_screen("Loop off")
+            assert doc.read_bytes()==original
+            t.exit()
+print("PASS: terminal A/B loop, reversed boundary rejection, exact repeated ALSA PCM and clean stop")
+
 
 # Actual terminal menu rack load and effect processing, enabled by optional SDK CI.
 if os.environ.get("ARDERIUS_VST3_TEST_MODULE"):
@@ -343,5 +374,12 @@ if os.environ.get("ARDERIUS_VST3_TEST_MODULE"):
                 t.wait_until(lambda:"Playback complete" in screen_text(),"wet playback completion")
                 wet=array.array("h",capture.read_bytes())
                 assert len(wet)==len(dry) and any(dry) and all(abs(a*.5-b)<=1.5 for a,b in zip(dry,wet))
+                capture.unlink()
+                t.send(b"\x1br");t.pump(.25);t.send(b"w");t.wait_screen("Loop enabled")
+                t.send(b"\x1b[15~")
+                t.wait_until(lambda:capture.exists() and capture.stat().st_size>=96000*8,"VST3 two exact loops")
+                t.send(b"\x1b[15~");t.wait_screen("Playback stopped")
+                with capture.open("rb") as f: prefix=f.read(96000*8)
+                assert prefix==wet.tobytes()*2
                 t.exit()
-    print("PASS: real terminal VST3 rack load, native worker and half-gain ALSA playback")
+    print("PASS: real terminal VST3 rack load, native worker, half-gain ALSA playback and exact loop repeats")

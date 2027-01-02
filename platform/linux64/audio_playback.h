@@ -8,7 +8,7 @@ typedef struct ArPlayback ArPlayback;
 enum { AR_PLAY_STARTING=1, AR_PLAY_RUNNING, AR_PLAY_DRAINING, AR_PLAY_STOPPED, AR_PLAY_FINISHED, AR_PLAY_ERROR };
 typedef struct {
     int state, delay_known;
-    uint64_t position, end, submitted, sequence;
+    uint64_t position, end, submitted, sequence, frames_written, loop_count;
     unsigned delay_frames, buffer_frames, period_frames, xruns;
     ArMixMeters meters;
     char error[160];
@@ -27,6 +27,11 @@ ArPlayback *ar_play_start_insert(const ArTimeline *,const ArSong *,uint64_t star
 ArPlayback *ar_play_start_range(const ArTimeline *,const ArSong *,uint64_t start,
                                 uint64_t begin,uint64_t end,int loop,
                                 const char *device,unsigned latency_ms);
+/* Range-aware equivalent of ar_play_start_insert. VST3 context remains
+   alive and continuous across loop boundaries; the caller owns it. */
+ArPlayback *ar_play_start_range_insert(const ArTimeline *,const ArSong *,const ArPlayRange *,
+                                       const char *device,unsigned latency_ms,void *ctx,
+                                       void (*prepare)(void *),ArInsertProcess process);
 void ar_play_update(ArPlayback *,const ArTimeline *,const ArSong *);
 void ar_play_status(ArPlayback *,ArPlaybackStatus *);
 void ar_play_stop(ArPlayback *);

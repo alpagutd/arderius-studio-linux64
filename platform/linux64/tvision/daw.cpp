@@ -39,10 +39,15 @@ extern "C" {
 #include <unistd.h>
 namespace {
 using namespace ard_tv;
-enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset,cToolPanel,cAllPitchUp,cAllPitchDown,cAllVelocityUp,cAllVelocityDown,cTempoUp,cTempoDown,cTempoRemove,cTempoSet,cMeterCycle,cMeterRemove,cMeterSet,cMidiImport,cMidiExport1,cMidiExport0,cMidiControl,cStepGrid,cLinkCopy,cUnlink,cSelectNotes,cClearMarks,cQuantizeMarks,cSwingMarks,cMarkVelUp,cMarkVelDown,cMarkPitchUp,cMarkPitchDown };
+enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset,cToolPanel,cAllPitchUp,cAllPitchDown,cAllVelocityUp,cAllVelocityDown,cTempoUp,cTempoDown,cTempoRemove,cTempoSet,cMeterCycle,cMeterRemove,cMeterSet,cMidiImport,cMidiExport1,cMidiExport0,cMidiControl,cStepGrid,cLinkCopy,cUnlink,cSelectNotes,cClearMarks,cQuantizeMarks,cSwingMarks,cMarkVelUp,cMarkVelDown,cMarkPitchUp,cMarkPitchDown,cLoopAsset,cLoopWhole,cLoopA,cLoopB,cLoopOff };
 struct Session {
     ArTimeline timeline;ArSong song;ard_vst3::Rack rack;ArHistory history;ArSessionTarget target{&timeline,&song};
-    std::string path,transport;bool dirty=false,transportActive=false;uint64_t transportSample=0;
+    std::string path,transport;bool dirty=false,transportActive=false;uint64_t transportSample=0;ArLoopSpec loop{};
+    std::string loopText()const{
+        if(loop.kind==AR_LOOP_NONE)return "";
+        ArPlayRange r{};if(!ar_session_play_range(&timeline,&song,0,&loop,&r))return " | LOOP invalid";
+        char text[80];std::snprintf(text,sizeof text," | LOOP %.2f-%.2fs",double(r.begin)/AR_RATE,double(r.end)/AR_RATE);return text;
+    }
     Session(){ar_timeline_init(&timeline);ar_song_init(&song);ar_history_init(&history,ar_resource_history_budget(ar_resource_profile(std::getenv("ARDERIUS_RESOURCE_PROFILE")),2*1024*1024));}
     ~Session(){ar_history_clear(&history);ar_timeline_free(&timeline);ar_song_free(&song);}
     void reset(){ar_history_clear(&history);ar_timeline_free(&timeline);ar_song_free(&song);rack.clear();path.clear();dirty=false;}
@@ -317,13 +322,15 @@ public:
     void draw()override{
         if(size.x<32||size.y<6){line(0,"Enlarge terminal",bar);return;}
         ensure();
-        line(0,"Arderius DAW | Arrangement | "+(s.path.empty()?std::string("Untitled"):safe(s.path.c_str()))+(s.dirty?" *":""),bar);
+        line(0,"Arderius DAW | Arrangement"+s.loopText()+" | "+(s.path.empty()?std::string("Untitled"):safe(s.path.c_str()))+(s.dirty?" *":""),bar);
         char info[128];uint64_t sample=0;ar_session_sample(&s.song,cursor,&sample);
         AmMeterPos pos{};ar_song_meter_at(&s.song,cursor,&pos);std::snprintf(info,sizeof info,"Bar %llu Beat %u | %u/%u | Tick %u | %.2fs | %u BPM",(unsigned long long)pos.bar+1,pos.beat+1,pos.numerator,1u<<pos.denominator_power,cursor,static_cast<double>(sample)/AR_RATE,60000000u/ar_song_tempo_at(&s.song,cursor));
         line(1,info,field);
         ArPart *activePart=part();ArClip *activeAudio=audioClip();
         std::vector<char> meterGrid(static_cast<size_t>(std::max(0,canvasWidth()-gutter())),'.');
         for(size_t col=0;col<meterGrid.size();col++){uint64_t t=origin+col*step();AmMeterPos m{};if(t<=UINT32_MAX&&ar_song_meter_at(&s.song,(uint32_t)t,&m))meterGrid[col]=t==m.start?'|':(t-m.start)%m.beat_ticks==0?':':'.';}
+        ArPlayRange lr{};bool showLoop=s.loop.kind!=AR_LOOP_NONE&&ar_session_play_range(&s.timeline,&s.song,0,&s.loop,&lr);
+        const uint64_t loopMarks[]={showLoop?ar_session_tick(&s.song,lr.begin):0,showLoop?ar_session_tick(&s.song,lr.end):0};
         for(int row=0;row<rows();row++){
             int y=row+2;unsigned pos=first+static_cast<unsigned>(row);
             if(pos>=AR_LANES){line(y,"",field);continue;}
@@ -341,6 +348,9 @@ public:
                 for(size_t i=0;i<s.timeline.count;i++){const ArClip &c=s.timeline.clips[i];if(c.track==slot){uint64_t start=ar_session_tick(&s.song,c.start),end=ar_session_tick(&s.song,c.start+c.len);drawClip(b,start,std::max(start+1,end),c.kind==AR_VIDEO?'#':'=',activeAudio==&c?selected:color);}}
             }else{
                 for(size_t i=0;i<s.song.count;i++){const ArPart &p=s.song.parts[i];if(p.track==slot)drawClip(b,p.start,static_cast<uint64_t>(p.start)+p.length,p.pattern->refs>1?'L':'+',activePart==&p?selected:color);}
+            }
+            if(showLoop)for(unsigned k=0;k<2;k++)if(loopMarks[k]>=origin){
+                uint64_t x=(loopMarks[k]-origin)/step();if(x<static_cast<unsigned>(canvasWidth()-gutter()))b.moveChar(gutter()+static_cast<int>(x),k?']':'[',TColorAttr(0x0E),1);
             }
             if(lane==id&&cursor>=origin){uint64_t x=(cursor-origin)/step();if(x<static_cast<unsigned>(canvasWidth()-gutter()))b.moveChar(gutter()+static_cast<int>(x),'|',selected,1);}
             if(s.transportActive){uint64_t play=ar_session_tick(&s.song,s.transportSample);if(play>=origin){uint64_t x=(play-origin)/step();if(x<static_cast<unsigned>(canvasWidth()-gutter()))b.moveChar(gutter()+static_cast<int>(x),'>',TColorAttr(0x0E),1);}}
@@ -400,21 +410,44 @@ class DawApp:public TApplication{
     std::unique_ptr<ard_vst3::Runtime> fxRun;
     std::string device="default";
     unsigned latency=40;
-    uint64_t seen=0;
+    uint64_t seen=0,loopA=0;bool markedA=false;
     std::chrono::steady_clock::time_point lastPoll{};
     bool editing()const{return piano||wave||mixer;}
     void notice(const std::string &msg){if(piano)piano->status=msg;else if(wave)wave->status=msg;else if(mixer)mixer->status=msg;else view->status=msg;}
-    void stopForProject(){if(playback){ar_play_free(playback);playback=nullptr;}fxRun.reset();s.transportActive=false;s.transport.clear();if(mixer)mixer->endTransport();}
+    void stopForProject(){if(playback){ar_play_free(playback);playback=nullptr;}fxRun.reset();s.transportActive=false;s.transport.clear();s.loop=ArLoopSpec{};markedA=false;if(mixer)mixer->endTransport();}
+    bool currentSample(uint64_t &sample){
+        if(wave&&wave->clip()){sample=wave->playCursor();return true;}
+        return ar_session_sample(&s.song,piano?piano->playCursor():view->timeCursor(),&sample)!=0;
+    }
+    void setLoop(ushort command){
+        if(playback){notice("Stop playback before changing loop");redraw();return;}
+        if(command==cLoopOff){s.loop=ArLoopSpec{};markedA=false;notice("Loop off");redraw();return;}
+        ArLoopSpec requested{};ArPlayRange range{};uint64_t pos=0;
+        if(!currentSample(pos)){notice("Invalid loop cursor");redraw();return;}
+        if(command==cLoopA){loopA=pos;markedA=true;notice("Loop A set; move cursor and set B");redraw();return;}
+        if(command==cLoopB){if(!markedA||pos<=loopA){notice("Loop B must be after A");redraw();return;}requested.kind=AR_LOOP_CUSTOM;requested.begin=loopA;requested.end=pos;}
+        else if(command==cLoopWhole)requested.kind=AR_LOOP_SESSION;
+        else if(command==cLoopAsset){
+            if(mixer){notice("Select a part or clip in arrangement/editor");redraw();return;}
+            ArPart *part=piano?piano->part():wave?nullptr:view->part();ArClip *clip=wave?wave->clip():piano?nullptr:view->audioClip();
+            if(part){requested.kind=AR_LOOP_PART;requested.id=part->id;}
+            else if(clip){requested.kind=AR_LOOP_CLIP;requested.id=clip->id;}
+            else{notice("Select a MIDI part or audio clip first");redraw();return;}
+        }
+        if(!ar_session_play_range(&s.timeline,&s.song,pos,&requested,&range)){notice("Loop range invalid or outside session");redraw();return;}
+        s.loop=requested;markedA=false;notice("Loop enabled"+s.loopText()+" | F5 plays");redraw();
+    }
     void togglePlayback(){
         if(playback){ar_play_stop(playback);s.transport="Stopping PCM...";redraw();return;}
-        uint64_t start=0;
-        if(!ar_session_sample(&s.song,view->timeCursor(),&start)){notice("Invalid playback cursor");redraw();return;}
+        uint64_t start=0;ArPlayRange range{};
+        if(!currentSample(start)){notice("Invalid playback cursor");redraw();return;}
+        if(!ar_session_play_range(&s.timeline,&s.song,start,&s.loop,&range)){notice("No playable range; change loop or add media");redraw();return;}
         if(!s.rack.slots.empty()){
             fxRun.reset(new ard_vst3::Runtime(s.rack));
-            playback=ar_play_start_insert(&s.timeline,&s.song,start,device.c_str(),latency,fxRun.get(),ard_vst3::Runtime::prep,ard_vst3::Runtime::insert);
-        }else playback=ar_play_start(&s.timeline,&s.song,start,device.c_str(),latency);
-        if(!playback){fxRun.reset();notice("No playable range or cannot prepare project snapshot");redraw();return;}
-        seen=0;lastPoll={};s.transportActive=true;s.transportSample=start;s.transport="Starting ALSA PCM...";
+            playback=ar_play_start_range_insert(&s.timeline,&s.song,&range,device.c_str(),latency,fxRun.get(),ard_vst3::Runtime::prep,ard_vst3::Runtime::insert);
+        }else playback=ar_play_start_range_insert(&s.timeline,&s.song,&range,device.c_str(),latency,nullptr,nullptr,nullptr);
+        if(!playback){fxRun.reset();notice("Cannot prepare project snapshot");redraw();return;}
+        seen=0;lastPoll={};s.transportActive=true;s.transportSample=range.start;s.transport="Starting ALSA PCM...";
         if(mixer)mixer->endTransport();redraw();
     }
     void audioSetup(){
@@ -433,7 +466,7 @@ class DawApp:public TApplication{
         lastPoll=now;ArPlaybackStatus p{};ar_play_status(playback,&p);
         if(p.sequence==seen)return;seen=p.sequence;
         if(p.state>=AR_PLAY_STOPPED){
-            s.transportActive=false;
+            s.transportActive=false;s.transportSample=p.position;
             if(mixer)mixer->endTransport();
             char end[110];std::snprintf(end,sizeof end,"%s | %.2fs | XRUN %u",p.state==AR_PLAY_FINISHED?"Playback complete":"Playback stopped",static_cast<double>(p.position)/AR_RATE,p.xruns);
             ar_play_free(playback);playback=nullptr;
@@ -446,7 +479,7 @@ class DawApp:public TApplication{
         if(p.state==AR_PLAY_STARTING)std::snprintf(msg,sizeof msg,"Starting ALSA PCM...");
         else if(p.delay_known)std::snprintf(msg,sizeof msg,"%s %.2fs | Queue %.1fms | Buf %.1fms | XRUN %u",p.state==AR_PLAY_DRAINING?"DRAIN":"PLAY",static_cast<double>(p.position)/AR_RATE,p.delay_frames*1000.0/AR_RATE,p.buffer_frames*1000.0/AR_RATE,p.xruns);
         else std::snprintf(msg,sizeof msg,"PLAY %.2fs | Queue unknown | Buf %.1fms | XRUN %u",static_cast<double>(p.position)/AR_RATE,p.buffer_frames*1000.0/AR_RATE,p.xruns);
-        s.transport=msg;if(fxRun&&fxRun->faults())s.transport+=" | FX! "+std::to_string(fxRun->faults());
+        s.transport=msg;if(s.loop.kind!=AR_LOOP_NONE)s.transport+=" | LOOP "+std::to_string(p.loop_count);if(fxRun&&fxRun->faults())s.transport+=" | FX! "+std::to_string(fxRun->faults());
         if(mixer&&p.state!=AR_PLAY_STARTING)mixer->liveTransport(p.meters);
         redraw();
     }
@@ -571,7 +604,9 @@ public:
             *new TMenuItem("Move Left",cPartLeft,kbNoKey)+*new TMenuItem("Move Right",cPartRight,kbNoKey)+*new TMenuItem("Shorten",cPartShorter,kbNoKey)+*new TMenuItem("Lengthen",cPartLonger,kbNoKey)+
             *new TSubMenu("~A~udio",kbAltA)+*new TMenuItem("Import WAV...",cAudioImport,kbNoKey)+*new TMenuItem("Split at Cursor",cAudioSplit,kbNoKey)+*new TMenuItem("Trim to Range",cAudioTrim,kbNoKey)+*new TMenuItem("Clip Controls...",cAudioControls,kbNoKey)+
             *new TMenuItem("Find VST3 Plug-ins...",cVstList,kbNoKey)+
-            *new TSubMenu("T~r~ansport",kbAltR)+*new TMenuItem("Play / Stop",cTransport,kbF5)+*new TMenuItem("Stop",cStop,kbNoKey)+*new TMenuItem("Audio Device...",cAudioSetup,kbNoKey)+*new TMenuItem("~T~empo at cursor...",cTempoSet,kbNoKey)+*new TMenuItem("B~P~M + at cursor",cTempoUp,kbNoKey)+*new TMenuItem("BPM - at cursor",cTempoDown,kbNoKey)+*new TMenuItem("Remove tempo point",cTempoRemove,kbNoKey)+*new TMenuItem("~M~eter at bar...",cMeterSet,kbNoKey)+*new TMenuItem("~N~ext meter preset",cMeterCycle,kbNoKey)+*new TMenuItem("Remove meter point",cMeterRemove,kbNoKey)+
+            *new TSubMenu("T~r~ansport",kbAltR)+*new TMenuItem("Play / Stop",cTransport,kbF5)+*new TMenuItem("Stop",cStop,kbNoKey)+*new TMenuItem("Audio Device...",cAudioSetup,kbNoKey)+*new TMenuItem("~T~empo at cursor...",cTempoSet,kbNoKey)+*new TMenuItem("B~P~M + at cursor",cTempoUp,kbNoKey)+*new TMenuItem("BPM - at cursor",cTempoDown,kbNoKey)+*new TMenuItem("Remove tempo point",cTempoRemove,kbNoKey)+*new TMenuItem("~M~eter at bar...",cMeterSet,kbNoKey)+*new TMenuItem("~N~ext meter preset",cMeterCycle,kbNoKey)+*new TMenuItem("Remove meter point",cMeterRemove,kbNoKey)+newLine()+*new TMenuItem("~L~oop selected part / clip",cLoopAsset,kbNoKey)+
+            *new TMenuItem("Loop ~W~hole session",cLoopWhole,kbNoKey)+*new TMenuItem("Set loop ~A~ at cursor",cLoopA,kbNoKey)+
+            *new TMenuItem("Set loop ~B~ at cursor",cLoopB,kbNoKey)+*new TMenuItem("Loop ~O~ff",cLoopOff,kbNoKey)+
             *new TSubMenu("~M~ixer",kbAltM)+*new TMenuItem("Mixer / Arrangement",cMixer,kbF7)+
             *new TMenuItem("Measure PCM Peak",cMixMeasure,kbF8)+*new TMenuItem("Channel Controls...",cMixControls,kbNoKey)+
             *new TMenuItem("Mute Channel",cMixMute,kbNoKey)+*new TMenuItem("Solo Channel",cMixSolo,kbNoKey)+*new TMenuItem("Export Mix WAV...",cMixExport,kbNoKey)+
@@ -622,6 +657,7 @@ public:
         case cMarkVelUp:case cMarkVelDown:if(piano)piano->editMarks(false,0,0,e.message.command==cMarkVelUp?5:-5);break;
         case cMarkPitchUp:case cMarkPitchDown:if(piano)piano->editMarks(false,0,e.message.command==cMarkPitchUp?1:-1,0);break;
         case cMixer:mixerToggle();break;
+        case cLoopAsset:case cLoopWhole:case cLoopA:case cLoopB:case cLoopOff:setLoop(e.message.command);break;
         case cTransport:togglePlayback();break;case cStop:if(playback)ar_play_stop(playback);break;case cAudioSetup:audioSetup();break;
         case cMixMeasure:if(mixer&&!s.transportActive)mixer->measure();break;case cMixExport:if(mixer)mixer->exportWav();break;
         case cMixControls:if(mixer)mixer->controls();break;case cMixMute:if(mixer)mixer->toggle(false);break;case cMixSolo:if(mixer)mixer->toggle(true);break;
@@ -645,7 +681,7 @@ public:
                 e.message.command==cAllVelocityUp?5:e.message.command==cAllVelocityDown?-5:0);break;
         case cToolPanel:if(piano)piano->toggleTools();else if(!editing())view->windowAction(cToolPanel);break;
         case cGrid4:case cGrid8:case cGrid16:case cGrid32:if(piano)piano->setGrid(1u<<(e.message.command-cGrid4));break;
-        case cHelp:messageBox(mixer?"Mixer: Left/Right selects a strip. Up/Down gain, Shift for fine steps, Enter exact controls, [/] pan, J/K send, M mute, S solo, Ctrl+Left/Right reorder. F8 measures actual PCM at arrangement cursor; export WAV via Mixer menu. AUX and MASTER are pinned. F5 starts/stops ALSA playback; live mixer controls update per block. Arrangement edits apply on restart.":wave?"Audio Editor: Left/Right seek; Shift+arrows fine seek; I/O mark range, T trims; S splits; +/- gain; F/G fades; Ctrl+Left/Right moves clip. Audio menu offers clip controls. Esc returns.":piano?"Piano Roll: arrows navigate, Space toggles notes, Insert/Delete add/remove. Ctrl+arrows move pitch or time; Shift+Left/Right changes length; +/- velocity. Note menu changes grid and quantizes. Esc returns.":"Arrangement: Up/Down select; Ctrl+Up/Down reorders. Left/Right moves time cursor. Insert creates MIDI part, Tab selects next part, F4 opens Piano Roll. Ctrl+Left/Right moves part; Shift+Left/Right resizes. Ctrl+Z/Y undo/redo. F5 starts/stops ALSA playback from cursor; Transport menu sets device and latency.",mfInformation|mfOKButton);break;
+        case cHelp:messageBox(mixer?"Mixer: Left/Right selects a strip. Up/Down gain, Shift for fine steps, Enter exact controls, [/] pan, J/K send, M mute, S solo, Ctrl+Left/Right reorder. F8 measures actual PCM at arrangement cursor; export WAV via Mixer menu. AUX and MASTER are pinned. F5 starts/stops ALSA playback; live mixer controls update per block. Arrangement edits apply on restart.":wave?"Audio Editor: Left/Right seek; Shift+arrows fine seek; I/O mark range, T trims; S splits; +/- gain; F/G fades; Ctrl+Left/Right moves clip. Audio menu offers clip controls. Esc returns.":piano?"Piano Roll: arrows navigate, Space toggles notes, Insert/Delete add/remove. Ctrl+arrows move pitch or time; Shift+Left/Right changes length; +/- velocity. Note menu changes grid and quantizes. Esc returns.":"Arrangement: Up/Down select; Ctrl+Up/Down reorders. Left/Right moves time cursor. Insert creates MIDI part, Tab selects next part, F4 opens Piano Roll. Ctrl+Left/Right moves part; Shift+Left/Right resizes. Ctrl+Z/Y undo/redo. F5 starts/stops ALSA playback from cursor; Transport menu: device, loop selected asset/whole session or A/B range, and latency.",mfInformation|mfOKButton);break;
         default:return;
         }
         clearEvent(e);

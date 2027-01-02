@@ -35,7 +35,7 @@ static int midi_dock_start(void){return MX+MW;}
 static void prompt(int which,const char *def);
 static void mcontrol_open(void);
 static void mexport_prompt(unsigned format){mexport_format=format;prompt(10,format?"song.mid":"song-smf0.mid");}
-static void midi_reset(void){pcm_stop();ar_note_selection_free(&mselection);session_synth_stale=1;ar_song_free(&song);session_synth_stale=1;ar_history_clear(&mh);mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_dirty=midi_playing=midi_confirm=mproject_bound=0;mnote=SIZE_MAX;mplay_sample=mplay_cursor=0;mdrag=0;}
+static void midi_reset(void){pcm_stop();pcm_loop_reset();ar_note_selection_free(&mselection);session_synth_stale=1;ar_song_free(&song);session_synth_stale=1;ar_history_clear(&mh);mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_dirty=midi_playing=midi_confirm=mproject_bound=0;mnote=SIZE_MAX;mplay_sample=mplay_cursor=0;mdrag=0;}
 static ArTimeView mview(int roll){ArTimeView v={0};uint32_t scale=roll?(song.ppqn/80?song.ppqn/80:1):mstep;ar_timeview_init(&v,MX,MW,scale,roll?mroll_scroll:mscroll);return v;}
 static uint32_t mtime(int x,int roll){uint64_t t=ar_timeview_time(mview(roll),x);return t>UINT32_MAX?UINT32_MAX:(uint32_t)t;}
 static uint32_t mgrid(void){return song.ppqn/4?song.ppqn/4:1;}
@@ -185,6 +185,10 @@ static void mdraw(void){
         rect(12,133,775,24,PANEL);txt(19,138,MUTED,"CHANNELS");
         ArTimeView v=mview(0);AmMeterPos pos=mposition((uint32_t)v.origin);uint64_t start=pos.start<v.origin?pos.end:pos.start;
         for(uint64_t t=start;t<=UINT32_MAX&&t<v.origin+ar_timeview_span(v);){pos=mposition((uint32_t)t);int x=ar_timeview_pixel(v,t);rect(x,148,1,8,EDGE);snprintf(b,sizeof b,"%llu",(unsigned long long)(pos.bar+1));if(x<MX+MW-32)txt(x+2,137,MUTED,b);if(pos.end<=t)break;t=pos.end;}
+        uint64_t la,lz;if(pcm_loop_range(&la,&lz)){
+            uint64_t tick[2]={ar_session_tick(&song,la),ar_session_tick(&song,lz)};
+            for(unsigned i=0;i<2;i++)if(tick[i]>=v.origin&&tick[i]<v.origin+ar_timeview_span(v)){int x=ar_timeview_pixel(v,tick[i]);rect(x,133,2,24,WARNING);txt(x+3,138,WARNING,i?"B":"A");}
+        }
         for(size_t i=0;i<song.timing.count;i++){uint32_t t=song.timing.points[i].tick;if(t>=v.origin&&t<v.origin+ar_timeview_span(v)){int x=ar_timeview_pixel(v,t);rect(x,133,2,15,WARNING);}}
         for(unsigned rr=0;rr<MROWS;rr++){unsigned tr=track_top+rr;if(tr>=AR_MIDI_TRACKS)break;int y=MTY+(int)rr*MTH;rect(12,y,775,MTH-1,tr==mtrack?0xD5E6E4:(rr&1?0xE4EBED:WHITE));snprintf(b,sizeof b,"CH%02u",tr+1);txt(19,y+9,INK,b);button(54,y+5,30,"M",!!(song.mute&(1u<<tr)));button(88,y+5,30,"S",!!(song.solo&(1u<<tr)));}
         for(size_t i=0;i<song.count;i++){ArPart *p=song.parts+i;if(p->track<track_top||p->track>=track_top+MROWS||(uint64_t)p->start+p->length<=v.origin||p->start>=v.origin+ar_timeview_span(v))continue;
@@ -334,7 +338,7 @@ static int mmouse(int x,int y,int press,int release,int left,int dbl){
         else if(x>=70&&x<113)mnew();
         else if(x>=117&&x<165)mopen(0);else if(x>=169&&x<217)prompt(8,midiproject);
         else if(x>=221&&x<285)mopen(1);else if(x>=289&&x<359)mexport_prompt(1);else if(x>=363&&x<431)prompt(11,"song.wav");
-        else if(x>=435&&x<487)mhistory(0);else if(x>=491&&x<543)mhistory(1);else if(x>=547&&x<609)mtransport();else if(x>=613&&x<667){if(pcm_active())pcm_stop();midi_loop=!midi_loop;}
+        else if(x>=435&&x<487)mhistory(0);else if(x>=491&&x<543)mhistory(1);else if(x>=547&&x<609)mtransport();else if(x>=613&&x<667)pcm_loop_command(PCM_LOOP_MIDI_TOGGLE);
         else if(x>=671&&x<787)midi_tempo_edit(x<727?-1:1,0);
         return 1;
     }
@@ -434,7 +438,7 @@ static int mfile(int action,const char *path){
     if(action==7||action==9){
         if(action==7){if(!ar_song_load(&song,path)){msg(ar_io_error());return 0;}ar_history_clear(&mh);}
         else {ArSong before;if(!mshot(&before))return 0;if(!ar_song_import_midi(&song,path)){ar_song_free(&before);msg("Unsupported MIDI: SMF0/1 notes, tempo, meter, CC/PC/bend; no ambiguous overlaps.");return 0;}if(!ar_song_record(&mh,&song,&before)){ar_song_free(&before);msg("Import rolled back: history allocation failed.");return 0;}ar_song_free(&before);}
-        session_synth_stale=1;ar_note_selection_clear(&mselection);mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_playing=midi_confirm=0;mnote=SIZE_MAX;midi_dirty=action==9;
+        session_synth_stale=1;pcm_loop_reset();ar_note_selection_clear(&mselection);mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_playing=midi_confirm=0;mnote=SIZE_MAX;midi_dirty=action==9;
         mproject_bound=action==7;if(action==7)snprintf(midiproject,sizeof midiproject,"%s",path);else snprintf(midiproject,sizeof midiproject,"song.ams");msg("MIDI arrangement loaded.");return 1;
     }
     if(action==8){int exists=ar_fs_exists(path);if(exists&&(!mproject_bound||strcmp(path,midiproject))&&strcmp(path,approved)){snprintf(approved,sizeof approved,"%s",path);msg("File exists. Click Save again to replace with backup.");return 0;}

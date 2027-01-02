@@ -11,7 +11,7 @@ enum {
     MM_GAIN_UP,MM_GAIN_DOWN,MM_PAN_LEFT,MM_PAN_RIGHT,MM_FADE,MM_MUTE,MM_SOLO,
     MM_ADD_PART,MM_PIANO,MM_DUP_PART,MM_QUANTIZE,MM_VEL_UP,MM_VEL_DOWN,
     MM_INSPECT,MM_RANGE_A,MM_RANGE_B,MM_RANGE_ALL,MM_SOURCE_OUT,MM_GRAY,MM_BRIGHT,MM_CONTRAST,MM_INVERT,MM_FLIP,MM_UNDO_FX,MM_CLEAR_FX,
-    MM_DELETE_CLIP,MM_BENCH,MM_SOUNDFONTS,MM_LUA_MACRO,MM_EXPORT_SMF0,MM_MIDI_CONTROL,MM_LINK_COPY,MM_UNLINK,MM_MULTI_SELECT,MM_AUDIO_DEVICE,MM_UNAVAILABLE
+    MM_DELETE_CLIP,MM_BENCH,MM_SOUNDFONTS,MM_LUA_MACRO,MM_EXPORT_SMF0,MM_MIDI_CONTROL,MM_LINK_COPY,MM_UNLINK,MM_MULTI_SELECT,MM_AUDIO_DEVICE,MM_LOOP_ASSET,MM_LOOP_WHOLE,MM_LOOP_A,MM_LOOP_B,MM_LOOP_OFF,MM_UNAVAILABLE
 };
 #define MM_ITEM(s,c) {s,MM_##c}
 #define MM_SEP {NULL,0}
@@ -32,7 +32,7 @@ static const ArMenuItem mm_view[]={
 static const ArMenuItem mm_transport[]={
     MM_ITEM("Play / pause   Space",PLAY),MM_ITEM("Stop",STOP),MM_SEP,
     MM_ITEM("Go to start",START),MM_ITEM("Go to end",END),MM_ITEM("Previous frame",BACK_FRAME),MM_ITEM("Next frame",NEXT_FRAME),
-    MM_ITEM("Loop MIDI part / song",LOOP)
+    MM_ITEM("Loop MIDI part / song",LOOP),MM_SEP,MM_ITEM("Loop selected part / clip",LOOP_ASSET),MM_ITEM("Loop whole session",LOOP_WHOLE),MM_ITEM("Set loop A at cursor",LOOP_A),MM_ITEM("Set loop B at cursor",LOOP_B),MM_ITEM("Loop off",LOOP_OFF)
 };
 static const ArMenuItem mm_clip[]={
     MM_ITEM("Split at playhead",SPLIT),MM_ITEM("Trim left",TRIM_L),MM_ITEM("Trim right",TRIM_R),MM_SEP,
@@ -122,6 +122,9 @@ static int media_menu_enabled(int action){
     case MM_START:case MM_END:return tv||mv||unified_mode==4;
     case MM_BACK_FRAME:case MM_NEXT_FRAME:return tv;
     case MM_LOOP:return mv;
+    case MM_LOOP_ASSET:return pcm_supported()&&((mv&&p)||(tv&&c));
+    case MM_LOOP_WHOLE:case MM_LOOP_A:case MM_LOOP_B:return pcm_supported()&&(tv||mv||unified_mode==4);
+    case MM_LOOP_OFF:return pcm_supported()&&midi_loop;
     case MM_WAV:case MM_AVI:return session_end()>0;
     case MM_EXPORT_MIDI:case MM_EXPORT_SMF0:return song.count>0||song.controls.count>0;
     case MM_MIDI_WAV:return song.count>0;
@@ -222,7 +225,12 @@ static void media_menu_action(int a){
     case MM_END:if(pcm_active())pcm_stop();if(midi_mode){mcursor=ar_song_duration(&song);mscroll=(uint32_t)ar_timeview_reveal(mview(0),mcursor);}else{cursor=session_end();reveal();}break;
     case MM_BACK_FRAME:cursor=cursor>=AR_VSTEP?cursor-AR_VSTEP:0;reveal();break;
     case MM_NEXT_FRAME:if(cursor<=UINT64_MAX-AR_VSTEP)cursor+=AR_VSTEP;reveal();break;
-    case MM_LOOP:if(pcm_active())pcm_stop();midi_loop=!midi_loop;msg(midi_loop?"MIDI loop enabled.":"MIDI loop disabled.");break;
+    case MM_LOOP:pcm_loop_command(PCM_LOOP_MIDI_TOGGLE);break;
+    case MM_LOOP_ASSET:pcm_loop_command(PCM_LOOP_ASSET);break;
+    case MM_LOOP_WHOLE:pcm_loop_command(PCM_LOOP_WHOLE);break;
+    case MM_LOOP_A:pcm_loop_command(PCM_LOOP_A);break;
+    case MM_LOOP_B:pcm_loop_command(PCM_LOOP_B);break;
+    case MM_LOOP_OFF:pcm_loop_command(PCM_LOOP_OFF);break;
     case MM_GAIN_UP:change(4);break;
     case MM_GAIN_DOWN:change(3);break;
     case MM_PAN_LEFT:change(5);break;

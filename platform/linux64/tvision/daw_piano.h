@@ -53,7 +53,7 @@ class PianoRoll : public TView {
     void drawSteps(){
         for(int y=0;y<size.y;y++)line(y,"",field);
         if(!stepFits()){line(0,"Step Editor | widen terminal (60 columns) or hide tools",bar);return;}
-        char label[120];line(0,"Step Editor | 16 steps across selected part",bar);
+        char label[120];line(0,"Step Editor | 16 steps across selected part"+s.loopText(),bar);
         std::snprintf(label,sizeof label,"MIDI %02u | Part %u | Step %u | Velocity %u",part()->track+1,id,stepCol+1,velocity);line(1,label,field);
         TDrawBuffer rulerLine;rulerLine.moveChar(0,' ',field,size.x);
         for(unsigned c=0;c<AR_DAW_STEP_COLUMNS;c++){std::snprintf(label,sizeof label,"%2u",c+1);rulerLine.moveStr(stepLabel+c*stepWidth,tv(label),field,stepWidth);}
@@ -108,6 +108,11 @@ public:
         ArPart *p=part();if(p&&p->pattern->notes.count){tick=p->pattern->notes.notes[0].start;key=p->pattern->notes.notes[0].key;}
     }
     ArPart *part()const{return ar_part(&s.song,id);}
+    uint32_t playCursor()const{ArPart *p=part();if(!p)return 0;
+        uint32_t rel=steps?static_cast<uint32_t>(static_cast<uint64_t>(p->length)*stepCol/AR_DAW_STEP_COLUMNS):std::min(tick,p->length-1);
+        return p->start+rel;
+    }
+
     void toggleTools(){ar_ws_toggle(&noteWorkspace,AR_WS_RIGHT);ensure();drawView();}
     void transformAll(int pitch,int velocity){
         if(marking){editMarks(false,0,pitch,velocity);return;}
@@ -164,7 +169,7 @@ public:
         if(steps){drawSteps();return;}
         ensure();
         char btext[160];std::snprintf(btext,sizeof btext,"Piano Roll | MIDI %02u | Part %u | Pattern %u x%zu | %s%s",p->track+1,p->id,p->pattern->id,p->pattern->refs,s.path.empty()?"Untitled":s.path.c_str(),s.dirty?" *":"");
-        line(0,safe(btext),bar);
+        line(0,safe(btext)+s.loopText(),bar);
         size_t n=hit();
         if(marking)std::snprintf(btext,sizeof btext,"Tick %u | Pitch %u | Grid 1/%u | %zu notes marked",tick,key,division*4,marks.count);
         else std::snprintf(btext,sizeof btext,"Tick %u / %u | Pitch %u | Velocity %u | Grid 1/%u | Notes %zu",tick,p->length,key,n==SIZE_MAX?velocity:p->pattern->notes.notes[n].velocity,division*4,p->pattern->notes.count);
