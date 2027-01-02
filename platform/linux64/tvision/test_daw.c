@@ -23,6 +23,18 @@ int main(int argc,char **argv){
     ar_song_init(&s);ar_song_init(&v);ar_history_init(&h,2*1024*1024);
     if(argc==3&&!strcmp(argv[1],"--fixture")){
         fixture(&t,&s);assert(ar_session_save(&t,&s,argv[2],0));
+    }else if(argc==3&&!strcmp(argv[1],"--fixture-pcm")){
+        assert(ar_add(&t,AR_AUDIO,0,0,24000,"source.wav"));
+        uint32_t id=ar_song_add(&s,0,0,480);assert(id&&ar_song_note(&s,id,(AmNote){0,240,69,80,0}));
+        assert(ar_session_save(&t,&s,argv[2],0));
+        ArMedia m={0};ArSynth synth;ar_synth_init(&synth);
+        assert(ar_session_media_audio(&m,&synth,&t,&s));
+        FILE *f=fopen("expected.raw","wb");assert(f);
+        for(uint64_t pos=0;pos<24000;){
+            unsigned n=24000-pos<AR_BLOCK?(unsigned)(24000-pos):AR_BLOCK;int16_t pcm[AR_BLOCK*2];
+            assert(ar_mix(&m,pos,n,pcm)&&fwrite(pcm,4,n,f)==n);pos+=n;
+        }
+        assert(!fclose(f));ar_media_close(&m);ar_synth_free(&synth);
     }else if(argc==3&&!strcmp(argv[1],"--fixture-marks")){
         uint32_t id=ar_song_add(&s,0,0,960);assert(id);
         assert(ar_song_note(&s,id,(AmNote){113,60,79,80,0})&&ar_song_note(&s,id,(AmNote){247,60,81,90,0})&&ar_song_note(&s,id,(AmNote){367,60,83,70,0}));

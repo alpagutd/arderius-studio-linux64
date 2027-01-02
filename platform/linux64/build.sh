@@ -47,7 +47,7 @@ PLATFORM=("$HERE/x11.c" "$HERE/input.c")
 IDE="$ROOT/studio-preview/0.01/ide/src"
 DB=("$HERE/db_model.c" "$HERE/db_workspace.c" "$HERE/db_sheet.c" "$IDE/sql/engine.c")
 "$CC" "${FLAGS[@]}" -DARD_LINUX_DATABASE -DARD_LINUX_OFFICE_LIBS -DARD_LINUX_MATH -DARD_LINUX_TYPOGRAPHY -DARD_LINUX_LUA "${LUAFLAGS[@]}" -I"$SRC/core" -DARTSQL_HOST -DARTSQL_DYNAMIC -I"$HERE" -I"$IDE" "${OFFICE[@]}" "$HERE/office_lua.c" "$HERE/studio_lua.c" "${LUALIB[@]}" "$HERE/office_libraries.c" "$HERE/sheet_lapack.c" "$HERE/typography.c" "${DB[@]}" "${PLATFORM[@]}" "${LIBS[@]}" -ldl -lm -o "$OUT/arderius-office"
-"$CC" "${FLAGS[@]}" -DAR_UNIFIED=1 -DAR_MEDIA_MENUS -DAR_LINUX_FIXED_SIZE -DARD_LINUX_LUA "${LUAFLAGS[@]}" "${MEDIA[@]}" "$HERE/media_lua.c" "$HERE/midi_lua.c" "$HERE/studio_lua.c" "${LUALIB[@]}" core/dropmenu.c media/app/main.c "${PLATFORM[@]}" "${LIBS[@]}" -lm -o "$OUT/arderius-media"
+"$CC" "${FLAGS[@]}" -DAR_UNIFIED=1 -DAR_MEDIA_MENUS -DAR_LINUX_FIXED_SIZE -DARD_LINUX_PCM -DARD_LINUX_LUA "${LUAFLAGS[@]}" "${MEDIA[@]}" "$HERE/audio_playback.c" -pthread -ldl "$HERE/media_lua.c" "$HERE/midi_lua.c" "$HERE/studio_lua.c" "${LUALIB[@]}" core/dropmenu.c media/app/main.c "${PLATFORM[@]}" "${LIBS[@]}" -lm -o "$OUT/arderius-media"
 "$CC" "${FLAGS[@]}" "${MEDIA[@]}" media/app/kit_cli.c -lm -o "$OUT/ardmedia"
 "$CC" "${FLAGS[@]}" -Werror "$HERE/tests/test_x11.c" "${PLATFORM[@]}" "${LIBS[@]}" -o "$OUT/test-x11"
 ARDERIUS_LINUX_BUILD="$OUT" bash "$HERE/ide-build.sh"

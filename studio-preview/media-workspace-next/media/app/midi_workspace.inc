@@ -35,7 +35,7 @@ static int midi_dock_start(void){return MX+MW;}
 static void prompt(int which,const char *def);
 static void mcontrol_open(void);
 static void mexport_prompt(unsigned format){mexport_format=format;prompt(10,format?"song.mid":"song-smf0.mid");}
-static void midi_reset(void){ar_note_selection_free(&mselection);session_synth_stale=1;ar_song_free(&song);session_synth_stale=1;ar_history_clear(&mh);mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_dirty=midi_playing=midi_confirm=mproject_bound=0;mnote=SIZE_MAX;mplay_sample=mplay_cursor=0;mdrag=0;}
+static void midi_reset(void){pcm_stop();ar_note_selection_free(&mselection);session_synth_stale=1;ar_song_free(&song);session_synth_stale=1;ar_history_clear(&mh);mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_dirty=midi_playing=midi_confirm=mproject_bound=0;mnote=SIZE_MAX;mplay_sample=mplay_cursor=0;mdrag=0;}
 static ArTimeView mview(int roll){ArTimeView v={0};uint32_t scale=roll?(song.ppqn/80?song.ppqn/80:1):mstep;ar_timeview_init(&v,MX,MW,scale,roll?mroll_scroll:mscroll);return v;}
 static uint32_t mtime(int x,int roll){uint64_t t=ar_timeview_time(mview(roll),x);return t>UINT32_MAX?UINT32_MAX:(uint32_t)t;}
 static uint32_t mgrid(void){return song.ppqn/4?song.ppqn/4:1;}
@@ -71,8 +71,8 @@ static void mpart_op(int op){
     }
     mdone(&b,ok,op==1?"MIDI part inserted. Double-click or choose Piano.":op==2?"Independent copy created.":op==8?"Linked copy created.":op==9?"Pattern made independent.":op==3?"Part removed.":"Part edited.");
 }
-static void mhistory(int redo){if(redo?ar_history_redo(&mh,&song):ar_history_undo(&mh,&song)){session_synth_stale=1;midi_dirty=1;mnote=SIZE_MAX;ar_note_selection_clear(&mselection);if(!ar_part(&song,mpart)){mpart=0;piano=0;}msg(redo?"MIDI redo.":"MIDI undo.");}else msg("No history entry.");}
-static void mtransport(void){if(midi_playing){midi_playing=0;msg("MIDI preview stopped.");return;}uint32_t end=ar_song_duration(&song);if(!end){msg("Add a MIDI part first.");return;}if(mcursor>=end)mcursor=0;mclock=(uint32_t)_ksys1(26,9);if(!ar_session_sample(&song,mcursor,&mplay_sample))return;mplay_cursor=mcursor;midi_playing=1;msg("Silent MIDI transport. Use MIDI or WAV output for audio.");}
+static void mhistory(int redo){if(pcm_active())pcm_stop();if(redo?ar_history_redo(&mh,&song):ar_history_undo(&mh,&song)){session_synth_stale=1;midi_dirty=1;mnote=SIZE_MAX;ar_note_selection_clear(&mselection);if(!ar_part(&song,mpart)){mpart=0;piano=0;}msg(redo?"MIDI redo.":"MIDI undo.");}else msg("No history entry.");}
+static void mtransport(void){if(pcm_toggle(1))return;if(midi_playing){midi_playing=0;msg("MIDI preview stopped.");return;}uint32_t end=ar_song_duration(&song);if(!end){msg("Add a MIDI part first.");return;}if(mcursor>=end)mcursor=0;mclock=(uint32_t)_ksys1(26,9);if(!ar_session_sample(&song,mcursor,&mplay_sample))return;mplay_cursor=mcursor;midi_playing=1;msg("Silent MIDI transport. Use MIDI or WAV output for audio.");}
 static int madvance(void){
     if(!midi_playing)return 0;
     uint32_t now=(uint32_t)_ksys1(26,9),delta=now-mclock;if(delta<5)return 0;mclock=now;
@@ -149,7 +149,7 @@ static unsigned midi_tools_flags(void){
     if(piano==3&&mselection.count)flags|=AR_DAW_HAS_SELECTION;
     if(mh.cursor)flags|=AR_DAW_CAN_UNDO;
     if(mh.cursor<mh.count)flags|=AR_DAW_CAN_REDO;
-    if(ar_song_duration(&song)||midi_playing)flags|=AR_DAW_CAN_PLAY;
+    if(ar_song_duration(&song)||midi_playing||(pcm_supported()&&ar_duration(&tl)))flags|=AR_DAW_CAN_PLAY;
     if(am_tempo_has(&song.timing,mcursor))flags|=AR_DAW_TEMPO_POINT;
     if(am_meter_has(&song.meter,(uint32_t)mposition(mcursor).start))flags|=AR_DAW_METER_POINT;
     return flags;
@@ -179,7 +179,7 @@ static void midi_tools_draw(void){
 }
 static void mdraw(void){
     char b[140];button(12,37,54,"Audio",0);button(70,37,43,"New",0);button(117,37,48,"Open",0);button(169,37,48,"Save",0);button(221,37,64,"MIDI in",0);button(289,37,70,"MIDI out",1);button(363,37,68,"WAV out",1);button(435,37,52,"Undo",0);button(491,37,52,"Redo",0);button(547,37,62,midi_playing?"Stop":"Play",midi_playing);button(613,37,54,"Loop",midi_loop);button(671,37,56,"BPM-",0);button(731,37,56,"BPM+",0);
-    rect(12,67,775,27,PANEL);AmMeterPos mp=mposition(mcursor);snprintf(b,sizeof b,"MIDI | %u BPM | %u/%u | bar %llu beat %u | %zu parts | %s",60000000u/ar_song_tempo_at(&song,mcursor),mp.numerator,1u<<mp.denominator_power,(unsigned long long)mp.bar+1,mp.beat+1,song.count,midi_playing?"Silent preview":"Stopped");txt(19,74,INK,b);
+    rect(12,67,775,27,PANEL);AmMeterPos mp=mposition(mcursor);snprintf(b,sizeof b,"MIDI | %u BPM | %u/%u | bar %llu beat %u | %zu parts | %s",60000000u/ar_song_tempo_at(&song,mcursor),mp.numerator,1u<<mp.denominator_power,(unsigned long long)mp.bar+1,mp.beat+1,song.count,midi_playing?(pcm_supported()?"ALSA PCM":"Silent preview"):"Stopped");txt(19,74,INK,b);
     if(!piano){
         button(12,101,72,"Add part",1);button(88,101,70,"Piano",1);button(162,101,70,"Copy",0);button(236,101,65,"Delete",0);button(305,101,52,"Left",0);button(361,101,52,"Right",0);button(417,101,55,"Len-",0);button(476,101,55,"Len+",0);button(535,101,67,"Track-",0);button(606,101,67,"Track+",0);button(677,101,52,"Zoom-",0);button(733,101,54,"Zoom+",0);
         rect(12,133,775,24,PANEL);txt(19,138,MUTED,"CHANNELS");
@@ -243,12 +243,12 @@ static void midi_transform_part(int pitch,int velocity){
     mdone(&b,ok,"All notes in part updated (one Undo).");
 }
 static void midi_tempo_edit(int delta,int remove){
-    ArSong b;if(!mshot(&b))return;midi_playing=0;
+    if(pcm_active())pcm_stop();ArSong b;if(!mshot(&b))return;midi_playing=0;
     int ok=remove?ar_song_tempo_remove(&song,mcursor):ar_song_tempo_adjust(&song,mcursor,delta);
     mdone(&b,ok,remove?"Tempo point removed.":"Tempo at playhead updated (Undo available).");
 }
 static void midi_meter_edit(int remove){
-    ArSong b;if(!mshot(&b))return;midi_playing=0;uint32_t at=(uint32_t)mposition(mcursor).start;
+    if(pcm_active())pcm_stop();ArSong b;if(!mshot(&b))return;midi_playing=0;uint32_t at=(uint32_t)mposition(mcursor).start;
     int ok=remove?ar_song_meter_remove(&song,at):ar_song_meter_cycle(&song,mcursor);
     mdone(&b,ok,remove?"Meter point removed.":"Time signature changed at bar start (Undo available).");
 }
@@ -334,17 +334,17 @@ static int mmouse(int x,int y,int press,int release,int left,int dbl){
         else if(x>=70&&x<113)mnew();
         else if(x>=117&&x<165)mopen(0);else if(x>=169&&x<217)prompt(8,midiproject);
         else if(x>=221&&x<285)mopen(1);else if(x>=289&&x<359)mexport_prompt(1);else if(x>=363&&x<431)prompt(11,"song.wav");
-        else if(x>=435&&x<487)mhistory(0);else if(x>=491&&x<543)mhistory(1);else if(x>=547&&x<609)mtransport();else if(x>=613&&x<667)midi_loop=!midi_loop;
+        else if(x>=435&&x<487)mhistory(0);else if(x>=491&&x<543)mhistory(1);else if(x>=547&&x<609)mtransport();else if(x>=613&&x<667){if(pcm_active())pcm_stop();midi_loop=!midi_loop;}
         else if(x>=671&&x<787)midi_tempo_edit(x<727?-1:1,0);
         return 1;
     }
     midi_confirm=0;
     if(!piano){
         if(y>=101&&y<124){if(x<84)mpart_op(1);else if(x<158)mpiano();else if(x<232)mpart_op(2);else if(x<301)mpart_op(3);else if(x<357)mpart_op(4);else if(x<413)mpart_op(5);else if(x<472)mpart_op(7);else if(x<531)mpart_op(6);else if(x<602&&track_top)track_top--;else if(x<673&&track_top+MROWS<AR_MIDI_TRACKS)track_top++;else if(x<729&&mstep<96)mstep*=2;else if(x<787&&mstep>1)mstep/=2;return 1;}
-        if(y>=133&&y<158&&x>=MX&&x<MX+MW){mcursor=mtime(x,0);return 1;}
+        if(y>=133&&y<158&&x>=MX&&x<MX+MW){if(pcm_active())pcm_stop();mcursor=mtime(x,0);return 1;}
         if(y>=MTY&&y<MTY+MROWS*MTH){unsigned tr=track_top+(unsigned)(y-MTY)/MTH;if(tr>=AR_MIDI_TRACKS)return 1;mtrack=tr;
             if(x>=54&&x<118){ArSong b;if(mshot(&b)){if(x<87)song.mute^=1u<<tr;else song.solo^=1u<<tr;mdone(&b,1,"Track routing updated.");}return 1;}
-            if(x>=MX&&x<MX+MW){mcursor=mtime(x,0);mpart=0;for(size_t i=0;i<song.count;i++){ArPart *p=song.parts+i;if(p->track==tr&&mcursor>=p->start&&mcursor-p->start<p->length){mpart=p->id;if(dbl)mpiano();else if(left){mdrag=1;mdrag_x=x;mdrag_y=y;int edge=ar_timeview_pixel(mview(0),(uint64_t)p->start+p->length);mdrag_resize=edge-x>=0&&edge-x<=6;}break;}}return 1;}
+            if(x>=MX&&x<MX+MW){if(pcm_active())pcm_stop();mcursor=mtime(x,0);mpart=0;for(size_t i=0;i<song.count;i++){ArPart *p=song.parts+i;if(p->track==tr&&mcursor>=p->start&&mcursor-p->start<p->length){mpart=p->id;if(dbl)mpiano();else if(left){mdrag=1;mdrag_x=x;mdrag_y=y;int edge=ar_timeview_pixel(mview(0),(uint64_t)p->start+p->length);mdrag_resize=edge-x>=0&&edge-x<=6;}break;}}return 1;}
         }
     }else if(piano==2){
         if(y>=101&&y<124){
@@ -382,7 +382,7 @@ static int mmouse(int x,int y,int press,int release,int left,int dbl){
 }
 static int mkey(unsigned long k){
     if(k&255)return 0;confirm=0;unsigned ch=(k>>8)&255,scan=(k>>16)&255;
-    if(scan==1){midi_confirm=0;midi_playing=0;if(piano==3){mselect_toggle();return 1;}if(piano)piano=0;return 1;}
+    if(scan==1){midi_confirm=0;pcm_stop();if(piano==3){mselect_toggle();return 1;}if(piano)piano=0;return 1;}
     if(piano==2&&scan==28){mstep_toggle();return 1;}
     if(ch==' '){mtransport();return 1;}if(scan==65){mhistory(0);return 1;}if(scan==66){mhistory(1);return 1;}
     if(piano==2){
@@ -402,7 +402,7 @@ static int mkey(unsigned long k){
     return 0;
 }
 static void mcontrol_open(void){
-    playing=midi_playing=0;mdrag=0;modal=16;snprintf(input,sizeof input,"CC 7 100");msg("Enter a MIDI control event at playhead; F2 clears.");
+    pcm_stop();mdrag=0;modal=16;snprintf(input,sizeof input,"CC 7 100");msg("Enter a MIDI control event at playhead; F2 clears.");
 }
 static void mcontrol_draw(void){
     rect(50,90,700,410,INK);rect(52,92,696,406,WHITE);rect(52,92,696,25,PANEL);

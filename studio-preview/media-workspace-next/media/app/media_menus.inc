@@ -11,7 +11,7 @@ enum {
     MM_GAIN_UP,MM_GAIN_DOWN,MM_PAN_LEFT,MM_PAN_RIGHT,MM_FADE,MM_MUTE,MM_SOLO,
     MM_ADD_PART,MM_PIANO,MM_DUP_PART,MM_QUANTIZE,MM_VEL_UP,MM_VEL_DOWN,
     MM_INSPECT,MM_RANGE_A,MM_RANGE_B,MM_RANGE_ALL,MM_SOURCE_OUT,MM_GRAY,MM_BRIGHT,MM_CONTRAST,MM_INVERT,MM_FLIP,MM_UNDO_FX,MM_CLEAR_FX,
-    MM_DELETE_CLIP,MM_BENCH,MM_SOUNDFONTS,MM_LUA_MACRO,MM_EXPORT_SMF0,MM_MIDI_CONTROL,MM_LINK_COPY,MM_UNLINK,MM_MULTI_SELECT,MM_UNAVAILABLE
+    MM_DELETE_CLIP,MM_BENCH,MM_SOUNDFONTS,MM_LUA_MACRO,MM_EXPORT_SMF0,MM_MIDI_CONTROL,MM_LINK_COPY,MM_UNLINK,MM_MULTI_SELECT,MM_AUDIO_DEVICE,MM_UNAVAILABLE
 };
 #define MM_ITEM(s,c) {s,MM_##c}
 #define MM_SEP {NULL,0}
@@ -42,7 +42,7 @@ static const ArMenuItem mm_clip[]={
 static const ArMenuItem mm_audio[]={
     MM_ITEM("Open mixer",MIXER),MM_ITEM("Import audio...",IMPORT_AUDIO),MM_ITEM("Export WAV mix...",WAV),MM_SEP,
     MM_ITEM("Increase clip gain",GAIN_UP),MM_ITEM("Decrease clip gain",GAIN_DOWN),MM_ITEM("Pan clip left",PAN_LEFT),MM_ITEM("Pan clip right",PAN_RIGHT),MM_ITEM("Toggle clip fades",FADE),MM_SEP,
-    MM_ITEM("Mute selected track",MUTE),MM_ITEM("Solo selected track",SOLO),MM_ITEM("Audio device settings",UNAVAILABLE),MM_ITEM("VST3 plug-ins",UNAVAILABLE)
+    MM_ITEM("Mute selected track",MUTE),MM_ITEM("Solo selected track",SOLO),MM_ITEM("Audio device settings",AUDIO_DEVICE),MM_ITEM("VST3 plug-ins",UNAVAILABLE)
 };
 static const ArMenuItem mm_video[]={
     MM_ITEM("Import video...",IMPORT_VIDEO),MM_ITEM("Export AVI...",AVI),MM_SEP,MM_ITEM("Inspect selected source",INSPECT),
@@ -95,6 +95,7 @@ static int media_menu_enabled(int action){
     int video_source=source_view()&&kit_info.kind==AR_VIDEO;
     switch(action){
     case MM_UNAVAILABLE:return 0;
+    case MM_AUDIO_DEVICE:return pcm_supported();
 #ifdef ARD_LINUX_LUA
     case MM_LUA_MACRO:return tv||mv||unified_mode==4||video_source;
 #endif
@@ -116,8 +117,8 @@ static int media_menu_enabled(int action){
     case MM_GAIN_UP:case MM_GAIN_DOWN:case MM_PAN_LEFT:case MM_PAN_RIGHT:case MM_FADE:
         return tv&&c&&c->kind==AR_AUDIO;
     case MM_ZOOM_IN:case MM_ZOOM_OUT:return tv||(mv&&!piano);
-    case MM_PLAY:return mv?ar_song_duration(&song)>0:(tv||unified_mode==4)&&session_end()>0;
-    case MM_STOP:return playing||midi_playing;
+    case MM_PLAY:return pcm_active()||(mv?(pcm_supported()?session_end()>0:ar_song_duration(&song)>0):(tv||unified_mode==4)&&session_end()>0);
+    case MM_STOP:return pcm_active()||playing||midi_playing;
     case MM_START:case MM_END:return tv||mv||unified_mode==4;
     case MM_BACK_FRAME:case MM_NEXT_FRAME:return tv;
     case MM_LOOP:return mv;
@@ -215,12 +216,13 @@ static void media_menu_action(int a){
     case MM_ZOOM_IN:if(midi_mode){if(mstep>1)mstep/=2;}else zoom(1);break;
     case MM_ZOOM_OUT:if(midi_mode){if(mstep<96)mstep*=2;}else zoom(0);break;
     case MM_PLAY:if(midi_mode)mtransport();else transport();break;
-    case MM_STOP:playing=midi_playing=0;msg("Preview stopped.");break;
-    case MM_START:if(midi_mode)mcursor=mscroll=0;else cursor=scroll=0;break;
-    case MM_END:if(midi_mode){mcursor=ar_song_duration(&song);mscroll=(uint32_t)ar_timeview_reveal(mview(0),mcursor);}else{cursor=session_end();reveal();}break;
+    case MM_STOP:pcm_stop();msg("Playback stopped.");break;
+    case MM_AUDIO_DEVICE:pcm_config_open();break;
+    case MM_START:if(pcm_active())pcm_stop();if(midi_mode)mcursor=mscroll=0;else cursor=scroll=0;break;
+    case MM_END:if(pcm_active())pcm_stop();if(midi_mode){mcursor=ar_song_duration(&song);mscroll=(uint32_t)ar_timeview_reveal(mview(0),mcursor);}else{cursor=session_end();reveal();}break;
     case MM_BACK_FRAME:cursor=cursor>=AR_VSTEP?cursor-AR_VSTEP:0;reveal();break;
     case MM_NEXT_FRAME:if(cursor<=UINT64_MAX-AR_VSTEP)cursor+=AR_VSTEP;reveal();break;
-    case MM_LOOP:midi_loop=!midi_loop;msg(midi_loop?"MIDI loop enabled.":"MIDI loop disabled.");break;
+    case MM_LOOP:if(pcm_active())pcm_stop();midi_loop=!midi_loop;msg(midi_loop?"MIDI loop enabled.":"MIDI loop disabled.");break;
     case MM_GAIN_UP:change(4);break;
     case MM_GAIN_DOWN:change(3);break;
     case MM_PAN_LEFT:change(5);break;
@@ -256,9 +258,9 @@ static void media_menu_action(int a){
  * in the same session. Current solo semantics are local to each bus.
  * The master meter reads the same mixed PCM as WAV/AVI export. */
 static void mixer_draw(void){
-    button(12,37,85,playing?"Stop":"Preview",playing);
+    button(12,37,85,playing?"Stop":pcm_supported()?"Play":"Preview",playing);
     button(104,37,100,"Export WAV",1);button(211,37,105,"Save project",0);
-    button(324,37,118,"Benchmark",0);txt(455,42,MUTED,"Mixed PCM + MIDI | offline");
+    button(324,37,118,"Benchmark",0);txt(455,42,MUTED,pcm_supported()?"Mixed PCM + MIDI | ALSA":"Mixed PCM + MIDI | offline");
     txt(12,74,INK,"AUDIO / VIDEO TRACKS");
     for(unsigned i=0;i<AR_TRACKS;i++){
         int x=12+(int)i*97,y=94;char b[32];unsigned clips=0;
@@ -281,7 +283,7 @@ static void mixer_draw(void){
     }
     txt(12,399,INK,"MASTER OUTPUT");
     ArAudioStats stats;ar_audio_stats_init(&stats);ArMedia m;
-    if(open_combined(&m)){int16_t samples[AR_BLOCK*2];if(ar_mix(&m,cursor,AR_BLOCK,samples))ar_audio_stats_push(&stats,samples,AR_BLOCK);ar_media_close(&m);}
+    if(!pcm_peaks(stats.peak)&&open_combined(&m)){int16_t samples[AR_BLOCK*2];if(ar_mix(&m,cursor,AR_BLOCK,samples))ar_audio_stats_push(&stats,samples,AR_BLOCK);ar_media_close(&m);}
     for(unsigned i=0;i<2;i++){int y=423+(int)i*22;txt(12,y,INK,i?"R":"L");rect(32,y,520,16,PANEL);rect(32,y,(int)(stats.peak[i]*520u/32768u),16,stats.peak[i]>=32767?WARNING:ACCENT);}
     char b[64];posstr(b,sizeof b,cursor);txt(578,423,INK,b);
     txt(12,488,MUTED,"M = mute, S = solo within bus. Click track for clips; channel for MIDI / Piano Roll.");

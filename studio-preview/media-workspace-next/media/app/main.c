@@ -59,7 +59,7 @@ static int wave[256],wave_ok;static uint32_t wave_id;
 static uint64_t wave_in,wave_len;
 static int left_was,drag,drag_x;static uint64_t drag_start;
 static const char *const name= AR_UNIFIED?"Arderius Media Workspace 0.03":AR_VIDEO_APP?"Arderius Video 0.01 - timeline":"Arderius DAW 0.01 - audio montage";
-static void msg(const char *s){snprintf(status,sizeof status,"%s",s);}
+static void msg(const char *s){snprintf(status,sizeof status,"%.*s",(int)sizeof status-1,s);}
 static void rect(int x,int y,int w,int h,unsigned c){if(x<0||y+YOFF<0||w<=0||h<=0)return;_ksys4(SF_DRAW_RECT,((unsigned long)x<<16)|(unsigned)(w-1),((unsigned long)(y+YOFF)<<16)|(unsigned)(h-1),c,0);}
 static void text(int x,int y,unsigned c,const char *s,size_t limit){size_t n=strlen(s);if(n>limit)n=limit;if(n)_ksys5(SF_DRAW_TEXT,((unsigned long)x<<16)|(unsigned)(y+YOFF),0x10000000UL|c,(unsigned long)s,0,n);}
 static void txt(int x,int y,unsigned c,const char *s){text(x,y,c,s,90);}
@@ -69,6 +69,8 @@ static ArToolDisplay media_display={0,2,0};
 static void media_display_apply(void){char pt[8];snprintf(pt,sizeof pt,"%u",ar_display_points[media_display.point]);setenv("ARDERIUS_UI_FONT",ar_display_families[media_display.family],1);setenv("ARDERIUS_UI_POINT",pt,1);}
 #endif
 static int session_synth_stale=1;
+static int pcm_active(void),pcm_supported(void),pcm_toggle(int midi),pcm_poll(void),pcm_peaks(unsigned peak[2]);
+static void pcm_stop(void),pcm_view(void),pcm_init(void),pcm_config_open(void),pcm_config_apply(void),pcm_config_draw(void);
 #include "midi_workspace.inc"
 static void picrun(void *unused,int x,int y,int w,const unsigned char *p){(void)unused;_ksys3(SF_PUT_IMAGE,(unsigned long)p,((unsigned long)w<<16)|1,((unsigned long)x<<16)|(unsigned)(y+YOFF));}
 static ArTimeView viewport(void){ArTimeView v={0};ar_timeview_init(&v,TX,TW,step,scroll);return v;}
@@ -85,14 +87,15 @@ static void samplewave(void){ArClip *c=sel();if(!c||c->kind!=AR_AUDIO){wave_ok=0
  ar_source_close(&s);wave_id=c->id;wave_in=c->in;wave_len=c->len;wave_ok=ok;}
 static void reset(void);
 #include "session_workspace.inc"
+#include "pcm_workspace.inc"
 static void preview(void){
- rect(12,75,342,201,0x16262C);ArClip *c=sel();char b[100];ArMedia media;int ok=open_combined(&media);
+ rect(12,75,342,201,0x16262C);ArClip *c=sel();char b[100];ArMedia media;int ok=(!pcm_active()||VIDEO_MODE)&&open_combined(&media);
  if(VIDEO_MODE){if(ok&&ar_frame(&media,cursor,frame)){ArImage im={AR_VW,AR_VH,frame};ar_raster_image(&im,(ArTransform){{23,85,320,180},0,0},(ArRect){23,85,320,180},picrun,NULL);}else txt(35,162,WHITE,"Missing media source");}
  else {samplewave();if(wave_ok){rect(36,174,256,1,0x536A77);for(int i=0;i<256;i++){int p=wave[i]*73/32768;rect(36+i,174-p,1,2*p+1,0x78CABB);}txt(23,85,WHITE,"Selected source waveform");}else txt(40,150,WHITE,"Select an imported audio clip");}
- int16_t mix[2*AR_BLOCK];ArAudioStats meter;ar_audio_stats_init(&meter);if(ok&&ar_mix(&media,cursor,AR_BLOCK,mix))ar_audio_stats_push(&meter,mix,AR_BLOCK);if(ok)ar_media_close(&media);
+ int16_t mix[2*AR_BLOCK];ArAudioStats meter;ar_audio_stats_init(&meter);if(!pcm_peaks(meter.peak)&&ok&&ar_mix(&media,cursor,AR_BLOCK,mix))ar_audio_stats_push(&meter,mix,AR_BLOCK);if(ok)ar_media_close(&media);
  unsigned *peak=meter.peak;
  rect(366,75,421,201,WHITE);txt(379,83,INK,"TRANSPORT / CLIP");
- posstr(b,sizeof b,cursor);txt(379,105,ACCENT,b);txt(485,105,MUTED,playing?"Preview clock (silent)":AR_UNIFIED?"Shared MIDI + PCM":"Stopped");
+ posstr(b,sizeof b,cursor);txt(379,105,ACCENT,b);txt(485,105,MUTED,playing?(pcm_supported()?"ALSA PCM playing":"Preview clock (silent)"):AR_UNIFIED?"Shared MIDI + PCM":"Stopped");
  for(int i=0;i<2;i++){txt(379,130+16*i,MUTED,i?"R":"L");rect(395,131+16*i,206,11,PANEL);rect(395,131+16*i,peak[i]*206/32768,11,peak[i]>=32767?WARNING:ACCENT);}
  if(c){text(379,163,INK,c->path,49);char a[32],d[32];posstr(a,sizeof a,c->in);posstr(d,sizeof d,c->len);snprintf(b,sizeof b,"In %s   Len %s",a,d);txt(379,184,MUTED,b);snprintf(b,sizeof b,"Gain %d%%  Pan %+d  Fades %lums/%lums",c->gain,c->pan,(unsigned long)(c->fadein/48),(unsigned long)(c->fadeout/48));text(379,205,INK,b,49);}
  else txt(379,181,MUTED,"Click a clip to edit it.");
@@ -136,7 +139,7 @@ static void draw(void){
 #if defined(AR_MEDIA_MENUS) && AR_UNIFIED
  media_menu_draw();
 #endif
- if(modal==16)mcontrol_draw();else if(modal){
+ if(modal==16)mcontrol_draw();else if(modal==17)pcm_config_draw();else if(modal){
   rect(50,90,700,410,INK);rect(52,92,696,406,WHITE);rect(52,92,696,25,PANEL);
   const char *title=modal==15?"Run Lua Macro":modal==1?"Import 48 kHz PCM16 WAV":modal==2?"Import ARV video":modal==3?"Open timeline project":modal==4?"Save timeline project":modal==5?"Export WAV":modal==6?"Export AVI":modal==7?"Open MIDI project":modal==8?"Save MIDI project":modal==9?"Import SMF0/1 notes / tempo / meter":modal==10?(mexport_format?"Export MIDI SMF1":"Export MIDI SMF0"):modal==11?"Render WAV":modal==12?"Open shared media project":modal==13?"Save shared media project":"Export source range";
   txt(63,96,INK,title);button(62,123,46,"Up",0);button(112,123,56,"Disks",0);button(172,123,56,"Home",0);button(644,123,45,"Prev",0);button(693,123,45,"Next",0);text(236,128,MUTED,browser.folder,50);
@@ -150,14 +153,14 @@ static void draw(void){
 }
 static int save_action(int m){return m==4||m==5||m==6||m==8||m==10||m==11||m==13||m==14;}
 static const char *filter(int m){if(m==15)return ".lua";if(m==12||m==13)return ".arm";if(m==14)return kit_info.kind==AR_VIDEO?".avi":".wav";return m==1||m==5||m==11?".wav":m==2?".arv":m==6?".avi":m==7||m==8?".ams":m==9||m==10?".mid":".atl";}
-static void prompt(int which,const char *def){playing=midi_playing=0;mdrag=0;modal=which;approved[0]=0;snprintf(input,sizeof input,"%s",def);confirm=0;
+static void prompt(int which,const char *def){pcm_stop();mdrag=0;modal=which;approved[0]=0;snprintf(input,sizeof input,"%s",def);confirm=0;
  char folder[AR_FILE_PATH];snprintf(folder,sizeof folder,"%s",browser.folder[0]?browser.folder:home);
  if(!ar_file_scan(&browser,folder,filter(which))&&!ar_file_scan(&browser,"/",filter(which))){msg("Cannot list directories.");modal=0;return;}msg("Select a file or enter name; F2 clears. Enter confirms.");
 }
-static void reset(void){ar_timeline_free(&tl);ar_history_clear(&history);cursor=scroll=0;selected=0;track=0;dirty=0;wave_ok=0;}
+static void reset(void){pcm_stop();ar_timeline_free(&tl);ar_history_clear(&history);cursor=scroll=0;selected=0;track=0;dirty=0;wave_ok=0;}
 static void openprompt(void){if(dirty&&confirm!=2){confirm=2;msg("Unsaved edits. Open again to discard, or Save.");return;}prompt(3,project);}
 static void newproject(void){if(dirty&&confirm!=1){confirm=1;msg("Unsaved edits. New again to discard, or Save.");return;}reset();confirm=0;msg("New timeline.");}
-static void modal_apply(void){int action=modal;if(action==16){mcontrol_apply();return;}char path[AR_PATH];if(!ar_file_resolve(&browser,input,save_action(action),path,sizeof path)){msg(ar_io_error());return;}
+static void modal_apply(void){int action=modal;if(action==16){mcontrol_apply();return;}if(action==17){pcm_config_apply();return;}char path[AR_PATH];if(!ar_file_resolve(&browser,input,save_action(action),path,sizeof path)){msg(ar_io_error());return;}
 #ifdef ARD_LINUX_LUA
  if(action==15){char note[512];int changed=0;ArFrameFx *fx=unified_mode==3?&kit_fx:NULL;int ok=midi_mode?ar_midi_macro(&song,&mh,mpart,path,note,sizeof note,&changed):ar_media_macro(&tl,&history,fx,fx?kit_selected:selected,fx?kit_cursor:cursor,path,note,sizeof note,&changed);if(!ok){msg(note);return;}if(changed&&!fx){if(midi_mode){midi_dirty=1;session_synth_stale=1;ar_note_selection_clear(&mselection);mnote=SIZE_MAX;}else{dirty=1;wave_ok=0;}}modal=0;msg(note[0]?note:changed?"Lua macro applied.":"Lua macro completed.");return;}
 #endif
@@ -172,7 +175,7 @@ static void modal_apply(void){int action=modal;if(action==16){mcontrol_apply();r
  modal=0;approved[0]=0;}
 static int picker_click(int x,int y,int press,int dbl){
  if(!press)return 0;
- if(modal==16){if(y>=442&&y<465){if(x>=62&&x<172)mcontrol_apply();else if(x>=178&&x<278){modal=0;msg("Cancelled.");}}return 1;}
+ if(modal==16||modal==17){if(y>=442&&y<465){if(x>=62&&x<172){if(modal==17)pcm_config_apply();else mcontrol_apply();}else if(x>=178&&x<278){modal=0;msg("Cancelled.");}}return 1;}
  if(y>=123&&y<146){int ok=1;if(x>=62&&x<108)ok=ar_file_up(&browser);else if(x>=112&&x<168)ok=ar_file_scan(&browser,"/",filter(modal));else if(x>=172&&x<228)ok=ar_file_scan(&browser,home,filter(modal));else if(x>=644&&x<689)browser.first=browser.first>10?browser.first-10:0;else if(x>=693&&x<738&&browser.first+10<browser.count)browser.first+=10;if(!ok)msg("Cannot open folder.");return 1;}
  if(x>=62&&x<738&&y>=158&&y<368){size_t i=browser.first+(unsigned)(y-158)/21;if(i<browser.count){ArFileEntry *e=browser.items+i;approved[0]=0;if(e->dir){if(!ar_file_enter(&browser,i))msg("Cannot open folder.");else if(!save_action(modal))input[0]=0;}else if(strlen(e->name)<sizeof input){browser.selected=(int)i;strcpy(input,e->name);if(dbl&&!save_action(modal))modal_apply();}else msg("Filename too long.");}return 1;}
  if(y>=442&&y<465){if(x>=62&&x<162)modal_apply();else if(x>=168&&x<268){modal=0;msg("Cancelled.");}}return 1;
@@ -188,9 +191,9 @@ static void change(int op){
  case 10:ok=ar_move(&tl,selected,c->track,c->start>=AR_VSTEP?c->start-AR_VSTEP:0);break;case 11:ok=ar_move(&tl,selected,c->track,c->start+AR_VSTEP);break;
  case 12:ok=c->track>0&&ar_move(&tl,selected,c->track-1,c->start);if(ok)track=c->track;break;case 13:ok=c->track+1<AR_TRACKS&&ar_move(&tl,selected,c->track+1,c->start);if(ok)track=c->track;break;default:ok=0;}
  done(&b,ok,op==1?"Clip split non-destructively.":op==2?"Clip removed. Source unchanged.":"Clip updated.");}
-static void transport(void){if(playing){playing=0;msg("Preview stopped.");}else if(session_end()){if(cursor>=session_end())cursor=0;last_tick=(uint32_t)_ksys1(26,9);playing=1;msg("Silent timeline preview; audio export available.");}else msg("Import media first.");}
+static void transport(void){if(pcm_toggle(0))return;if(playing){playing=0;msg("Preview stopped.");}else if(session_end()){if(cursor>=session_end())cursor=0;last_tick=(uint32_t)_ksys1(26,9);playing=1;msg("Silent timeline preview; audio export available.");}else msg("Import media first.");}
 static void zoom(int in){if(in&&step>120)step/=2;if(!in&&step<AR_RATE*2)step*=2;scroll=cursor/(span()/2)*(span()/2);reveal();}
-static void exit_action(void){playing=midi_playing=0;if((dirty||midi_dirty)&&confirm!=3){confirm=midi_confirm=3;msg("Unsaved edits. Close again to discard, or Save.");}else quit=1;}
+static void exit_action(void){pcm_stop();if((dirty||midi_dirty)&&confirm!=3){confirm=midi_confirm=3;msg("Unsaved edits. Close again to discard, or Save.");}else quit=1;}
 #if defined(AR_MEDIA_MENUS) && AR_UNIFIED
 #include "media_menus.inc"
 #endif
@@ -204,12 +207,12 @@ if(k&255)return 0;unsigned ch=(k>>8)&255,scan=(k>>16)&255;
  media_menu_init();int command=0;
  if(ar_menu_key(&media_menu,scan,ch,media_menu_enabled,&command)){if(command)media_menu_action(command);return 1;}
  if(unified_mode==5||unified_mode==6)return 0;
- if(unified_mode==4){if(ch==' '){transport();return 1;}if(scan==1){playing=0;msg("Stopped.");return 1;}return 0;}
+ if(unified_mode==4){if(ch==' '){transport();return 1;}if(scan==1){pcm_stop();msg("Stopped.");return 1;}return 0;}
 #endif
  if(AR_UNIFIED)session_confirm=0;
  if(AR_UNIFIED&&unified_mode==3)return 0;
  if(midi_mode)return mkey(k);
- if(scan==1){confirm=0;playing=0;msg("Stopped.");return 1;}confirm=0;
+ if(scan==1){confirm=0;pcm_stop();msg("Stopped.");return 1;}confirm=0;
  if(ch==' ')transport();else if(scan==65)undo(0);else if(scan==66)undo(1);else if(scan==83)change(2);else if(ch=='s'||ch=='S')change(1);
  else if(ch=='j')change(10);else if(ch=='l')change(11);else if(ch=='i')change(12);else if(ch=='k')change(13);
  else if(scan==75){cursor=cursor>=AR_VSTEP?cursor-AR_VSTEP:0;reveal();}else if(scan==77){cursor+=AR_VSTEP;reveal();}else if(scan==71){cursor=scroll=0;}else if(scan==79){cursor=session_end();reveal();}else return 0;return 1;}
@@ -251,17 +254,18 @@ static int mouse(void){unsigned long pos=_ksys1(SF_MOUSE_GET,SSF_WINDOW_POSITION
  if(y>=235&&y<258){if(x>=379&&x<434)change(3);else if(x>=438&&x<493)change(4);else if(x>=498&&x<545)change(5);else if(x>=549&&x<596)change(6);else if(x>=600&&x<647)change(7);else if(x>=651&&x<714)change(8);else if(x>=718&&x<782)change(9);return 1;}
  if(y>=286&&y<TY&&x>=TX){cursor=timeat(x);return 1;}
  if(AR_UNIFIED&&y>=TY+TH*AR_TRACKS&&y<525&&x>=TX&&x<TX+TW){cursor=timeat(x);session_cursor(2);return 1;}
- if(y>=TY&&y<TY+TH*AR_TRACKS){track=(unsigned)(y-TY)/TH;if(x>=49&&x<112){ArTimeline b;if(snapshot(&b)){if(x<81)tl.mute^=1u<<track;else tl.solo^=1u<<track;done(&b,1,"Track routing changed.");}return 1;}if(x>=TX&&x<TX+TW){cursor=timeat(x);selected=0;for(size_t j=tl.count;j>0;j--){ArClip *c=tl.clips+j-1;if(c->track==track&&cursor>=c->start&&cursor-c->start<c->len){selected=c->id;drag=left;drag_x=x;drag_start=c->start;break;}}wave_ok=0;return 1;}}return 0;}
+ if(y>=TY&&y<TY+TH*AR_TRACKS){track=(unsigned)(y-TY)/TH;if(x>=49&&x<112){ArTimeline b;if(snapshot(&b)){if(x<81)tl.mute^=1u<<track;else tl.solo^=1u<<track;done(&b,1,"Track routing changed.");}return 1;}if(x>=TX&&x<TX+TW){if(pcm_active())pcm_stop();cursor=timeat(x);selected=0;for(size_t j=tl.count;j>0;j--){ArClip *c=tl.clips+j-1;if(c->track==track&&cursor>=c->start&&cursor-c->start<c->len){selected=c->id;drag=left;drag_x=x;drag_start=c->start;break;}}wave_ok=0;return 1;}}return 0;}
 int main(void){ArResourceProfile profile=AR_RESOURCE_BALANCED;
 #ifdef AR_HOST_TEST
  profile=ar_resource_profile(getenv("ARDERIUS_RESOURCE_PROFILE"));
 #endif
- ar_synth_init(&session_synth);unified_mode=AR_UNIFIED?2:(AR_VIDEO_APP?1:0);ar_song_init(&song);ar_history_init(&mh,ar_resource_history_budget(profile,1024u*1024));midi_mode=AR_UNIFIED||!VIDEO_MODE;ar_file_init(&browser);ar_file_home(home,sizeof home,AR_UNIFIED?"media-work.kex":VIDEO_MODE?"video.kex":"daw-midi.kex");ar_timeline_init(&tl);ar_history_init(&history,ar_resource_history_budget(profile,4u*1024*1024));snprintf(project,sizeof project,"%s",VIDEO_MODE?"video.atl":"audio.atl");_ksys2(66,1,0);_ksys1(SF_SET_EVENTS_MASK,0xC0000027UL);draw();
- while(!quit){unsigned long ev=(playing||midi_playing)?_ksys1(23,5):_ksys0(SF_WAIT_EVENT);int redraw=0;if(ev==1)redraw=1;else if(ev==2)redraw=key(_ksys0(SF_GET_KEY));else if(ev==3&&((_ksys0(SF_GET_BUTTON)>>8)==1)){if(modal)modal=0;else exit_action();redraw=1;}else if(ev==6)redraw=mouse();
- if(playing){uint32_t now=(uint32_t)_ksys1(26,9),delta=now-last_tick;if(delta>=5){last_tick=now;uint64_t end=session_end(),advance=(uint64_t)delta*480;if(cursor>=end||advance>=end-cursor){cursor=end;playing=0;}else cursor+=advance;reveal();redraw=1;}}
- if(midi_mode&&madvance())redraw=1;
+ pcm_init();ar_synth_init(&session_synth);unified_mode=AR_UNIFIED?2:(AR_VIDEO_APP?1:0);ar_song_init(&song);ar_history_init(&mh,ar_resource_history_budget(profile,1024u*1024));midi_mode=AR_UNIFIED||!VIDEO_MODE;ar_file_init(&browser);ar_file_home(home,sizeof home,AR_UNIFIED?"media-work.kex":VIDEO_MODE?"video.kex":"daw-midi.kex");ar_timeline_init(&tl);ar_history_init(&history,ar_resource_history_budget(profile,4u*1024*1024));snprintf(project,sizeof project,"%s",VIDEO_MODE?"video.atl":"audio.atl");_ksys2(66,1,0);_ksys1(SF_SET_EVENTS_MASK,0xC0000027UL);draw();
+ while(!quit){unsigned long ev=(playing||midi_playing||pcm_active())?_ksys1(23,5):_ksys0(SF_WAIT_EVENT);int redraw=0;if(ev==1)redraw=1;else if(ev==2)redraw=key(_ksys0(SF_GET_KEY));else if(ev==3&&((_ksys0(SF_GET_BUTTON)>>8)==1)){if(modal)modal=0;else exit_action();redraw=1;}else if(ev==6)redraw=mouse();
+ if(pcm_poll())redraw=1;
+ if(!pcm_supported()&&playing){uint32_t now=(uint32_t)_ksys1(26,9),delta=now-last_tick;if(delta>=5){last_tick=now;uint64_t end=session_end(),advance=(uint64_t)delta*480;if(cursor>=end||advance>=end-cursor){cursor=end;playing=0;}else cursor+=advance;reveal();redraw=1;}}
+ if(!pcm_supported()&&midi_mode&&madvance())redraw=1;
  if(redraw&&!quit)draw();}
 #if defined(AR_MEDIA_MENUS) && AR_UNIFIED && defined(AR_LINUX_SOUNDFONTS)
  ar_soundfonts_free(&system_fonts);
 #endif
- ar_file_free(&browser);ar_history_clear(&history);ar_timeline_free(&tl);ar_history_clear(&mh);ar_note_selection_free(&mselection);ar_song_free(&song);ar_synth_free(&session_synth);return 0;}
+ pcm_stop();ar_file_free(&browser);ar_history_clear(&history);ar_timeline_free(&tl);ar_history_clear(&mh);ar_note_selection_free(&mselection);ar_song_free(&song);ar_synth_free(&session_synth);return 0;}

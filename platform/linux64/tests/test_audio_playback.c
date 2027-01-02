@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/stat.h>
 static ArPlaybackStatus await(ArPlayback *p){
     ArPlaybackStatus st={0};
     for(unsigned i=0;i<500;i++){
@@ -42,6 +43,23 @@ int main(void){
     assert(!fclose(raw)&&!memcmp(out,ref,sizeof out));
     puts("PASS: real ALSA file PCM, bit-exact shared mixer, asynchronous snapshot isolation and negotiated latency");
     assert(ar_add(&t,AR_AUDIO,0,0,2400,"test.wav"));
+    assert(!ar_play_start_range(&t,&s,600,700,1800,1,"capture",40));
+    assert(!ar_play_start_range(&t,&s,600,0,2401,0,"capture",40));
+    assert(!unlink("captured.raw"));
+    p=ar_play_start_range(&t,&s,600,0,1800,0,"capture",40);assert(p);st=await(p);
+    assert(st.state==AR_PLAY_FINISHED&&st.position==1800&&st.submitted==1800&&st.end==1800);ar_play_free(p);
+    raw=fopen("captured.raw","rb");assert(raw);assert(fread(out,4,1200,raw)==1200&&fgetc(raw)==EOF&&!fclose(raw));
+    assert(!memcmp(out,ref+600*2,1200*4));
+    assert(!unlink("captured.raw"));
+    p=ar_play_start_range(&t,&s,630,600,900,1,"capture",40);assert(p);
+    for(unsigned n=0;n<500;n++){
+        struct stat sb;if(stat("captured.raw",&sb)==0&&sb.st_size>=870*4)break;
+        const struct timespec ts={0,1000000};nanosleep(&ts,NULL);
+    }
+    ar_play_stop(p);st=await(p);assert(st.state==AR_PLAY_STOPPED&&st.position>=600&&st.position<900);ar_play_free(p);
+    raw=fopen("captured.raw","rb");assert(raw&&fread(out,4,870,raw)==870&&!fclose(raw));
+    assert(!memcmp(out,ref+630*2,270*4)&&!memcmp(out+270*2,ref+600*2,300*4)&&!memcmp(out+570*2,ref+600*2,300*4));
+    puts("PASS: bounded sample range and exact repeating PCM across loop boundaries");
     p=ar_play_start(&t,&s,0,"ard-nonexistent-pcm",40);assert(p);st=await(p);
     assert(st.state==AR_PLAY_ERROR&&st.error[0]);ar_play_free(p);
     assert(!ar_play_start(&t,&s,2400,"null",40));

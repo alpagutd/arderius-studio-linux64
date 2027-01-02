@@ -56,11 +56,17 @@ static int synth_mix(const ArSynth *s,int channel,uint64_t at,unsigned n,double 
   uint64_t start=v->start>at?v->start:at,end=v->end<until?v->end:until;
   const ArSynthChannel *c=&s->channels[v->channel];size_t ci=control_index(c,start);
   ArSynthControl state=c->count?c->points[ci]:(ArSynthControl){0,0,1,1,1};
-  double phase=(c->count?control_integral(c,start)-control_integral(c,v->start):(double)(start-v->start))*v->increment;phase-=floor(phase);
+  /* Derive phase from the absolute voice age and current controller segment.
+   * Iterative phase increments depend on block partition and can change a
+   * PCM truncation by one LSB at zero crossings. A device period and offline
+   * render block must produce the same samples, including after a seek. */
+  double voice_integral=c->count?control_integral(c,v->start):0;
   for(uint64_t j=start;j<end;j++){uint64_t age=j-v->start,left=v->end-j-1;double env=age<ramp?(double)age/ramp:1.0;if(left<ramp&&(double)left/ramp<env)env=(double)left/ramp;
    while(ci+1<c->count&&c->points[ci+1].at<=j)state=c->points[++ci];
+   double elapsed=state.at<=v->start?(double)age*state.ratio:state.integral-voice_integral+(double)(j-state.at)*state.ratio;
+   double phase=elapsed*v->increment;phase-=floor(phase);
    double inc=v->increment*state.ratio,q=inc<.5?sin(6.283185307179586*phase)*env*v->amplitude:0;
-   size_t index=(size_t)(j-at)*2;out[index]+=q*state.left;out[index+1]+=q*state.right;phase+=inc;phase-=floor(phase);}
+   size_t index=(size_t)(j-at)*2;out[index]+=q*state.left;out[index+1]+=q*state.right;}
  }return 1;
 }
 int ar_synth_mix_channel(const ArSynth *s,unsigned channel,uint64_t at,unsigned n,double *out){

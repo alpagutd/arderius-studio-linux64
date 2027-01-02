@@ -22,6 +22,11 @@ ArPlayback *ar_play_start(const ArTimeline *,const ArSong *,uint64_t start,
 ArPlayback *ar_play_start_insert(const ArTimeline *,const ArSong *,uint64_t start,
                                  const char *device,unsigned latency_ms,void *ctx,
                                  void (*prepare)(void *),ArInsertProcess process);
+/* Half-open sample range [begin,end). Start can be inside the range;
+   loops restart at begin. Non-loop playback ignores begin after validation. */
+ArPlayback *ar_play_start_range(const ArTimeline *,const ArSong *,uint64_t start,
+                                uint64_t begin,uint64_t end,int loop,
+                                const char *device,unsigned latency_ms);
 void ar_play_update(ArPlayback *,const ArTimeline *,const ArSong *);
 void ar_play_status(ArPlayback *,ArPlaybackStatus *);
 void ar_play_stop(ArPlayback *);

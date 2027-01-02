@@ -12,10 +12,10 @@ static int kit_wave[320],kit_wave_ok;
 static ArKitInfo kit_info;
 static uint64_t kit_cursor,kit_a,kit_b;
 static void session_cursor(int next){
- playing=midi_playing=0;drag=mdrag=0;confirm=midi_confirm=session_confirm=0;
- if(midi_mode){uint64_t sample;if(ar_session_sample(&song,mcursor,&sample))cursor=sample;}
+ if(pcm_active()&&(next==3||next>=5))pcm_stop();playing=midi_playing=0;drag=mdrag=0;confirm=midi_confirm=session_confirm=0;
+ if(midi_mode&&!pcm_active()){uint64_t sample;if(ar_session_sample(&song,mcursor,&sample))cursor=sample;}
  if(next==2){mcursor=ar_session_tick(&song,cursor);uint64_t q=ar_timeview_reveal(mview(0),mcursor);mscroll=q>UINT32_MAX?UINT32_MAX:(uint32_t)q;}
- unified_mode=next;midi_mode=next==2;reveal();msg(next==0?"Audio | shared project":next==1?"Video | shared project":next==2?"MIDI | shared project":next==4?"Mixer | shared audio and MIDI routing":next==5?"Performance | measured offline render":next==6?"SoundFonts | system discovery":"Media Kit | project assets");
+ unified_mode=next;midi_mode=next==2;pcm_view();reveal();msg(next==0?"Audio | shared project":next==1?"Video | shared project":next==2?"MIDI | shared project":next==4?"Mixer | shared audio and MIDI routing":next==5?"Performance | measured offline render":next==6?"SoundFonts | system discovery":"Media Kit | project assets");
 }
 static void session_reset(void){
  reset();midi_reset();session_synth_stale=1;session_bound=session_confirm=0;kit_selected=0;kit_first=0;kit_wave_ok=0;kit_info.kind=0;kit_fx.count=0;snprintf(session_path,sizeof session_path,"media.arm");
@@ -24,7 +24,7 @@ static void session_new(void){if((dirty||midi_dirty)&&session_confirm!=1){sessio
 static void session_open(void){if((dirty||midi_dirty)&&session_confirm!=2){session_confirm=2;msg("Unsaved shared project. Open again discards; Save preserves all modes.");return;}prompt(12,"");}
 static int session_file(int action,const char *path){
  if(action==12){
-  if(!ar_session_load(&tl,&song,path)){msg(ar_io_error());return 0;}
+  pcm_stop();if(!ar_session_load(&tl,&song,path)){msg(ar_io_error());return 0;}
   ar_history_clear(&history);ar_history_clear(&mh);ar_note_selection_free(&mselection);dirty=midi_dirty=confirm=midi_confirm=session_confirm=0;selected=mpart=0;cursor=scroll=mcursor=mscroll=mroll_scroll=0;mtrack=track=track_top=0;piano=wave_ok=0;mnote=SIZE_MAX;session_synth_stale=1;
   kit_selected=0;kit_first=0;kit_info.kind=0;kit_wave_ok=0;kit_fx.count=0;
   snprintf(session_path,sizeof session_path,"%s",path);session_bound=1;msg("Shared project loaded: audio, video and MIDI.");return 1;

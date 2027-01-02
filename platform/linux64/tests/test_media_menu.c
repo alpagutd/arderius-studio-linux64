@@ -131,6 +131,28 @@ int main(void){
     assert(ar_part(&song,mpart)->pattern->notes.notes[0].velocity==85);
     ar_note_selection_free(&mselection);
     puts("PASS: marked-note pointer selection, timing, velocity, untouched third note and undo/redo");
+#ifdef ARD_LINUX_PCM
+    /* Headless X11 event adapter plus the real ALSA file plugin. */
+    session_reset();session_cursor(2);pcm_init();
+    assert(ar_add(&tl,AR_AUDIO,0,0,24000,"fixture.wav"));
+    mpart=ar_song_add(&song,0,0,480);assert(mpart&&ar_song_note(&song,mpart,(AmNote){0,240,69,80,0}));
+    FILE *cfg=fopen("alsa-adapter.conf","w");assert(cfg&&fputs("pcm.null { type null }\npcm.capture { type file slave.pcm \"null\" file \"adapter.raw\" format \"raw\" }\n",cfg)>=0&&!fclose(cfg));
+    char conf[AR_PATH];assert(snprintf(conf,sizeof conf,"%s/alsa-adapter.conf",home)>0&&!setenv("ALSA_CONFIG_PATH",conf,1));
+    command(5,MM_AUDIO_DEVICE);assert(modal==17);
+    strcpy(input,"capture 99999999999999999999");modal_apply();assert(modal==17);
+    strcpy(input,"capture 40");modal_apply();assert(!modal&&!strcmp(pcm_device,"capture")&&pcm_latency==40);
+    cursor=mcursor=0;command(3,MM_PLAY);assert(pcm_active()&&midi_playing);
+    session_cursor(4);assert(pcm_active()&&playing&&!midi_playing);
+    for(unsigned i=0;i<500&&pcm_active();i++){pcm_poll();const struct timespec ts={0,10000000};nanosleep(&ts,NULL);}
+    assert(!pcm_active()&&!playing&&!midi_playing&&cursor==24000&&!strncmp(status,"Playback complete",17));
+    FILE *raw=fopen("adapter.raw","rb");assert(raw);
+    ArMedia rendered={0};ArSynth sy;ar_synth_init(&sy);assert(ar_session_media_audio(&rendered,&sy,&tl,&song));
+    for(unsigned at=0;at<24000;){unsigned n=24000-at<AR_BLOCK?24000-at:AR_BLOCK;int16_t got[AR_BLOCK*2],ref[AR_BLOCK*2];
+        assert(ar_mix(&rendered,at,n,ref)&&fread(got,4,n,raw)==n&&!memcmp(got,ref,n*4));at+=n;
+    }
+    assert(fgetc(raw)==EOF&&!fclose(raw));ar_media_close(&rendered);ar_synth_free(&sy);
+    puts("PASS: native PCM workspace adapter, device input, cross-mode playback, exact real ALSA output and completion");
+#endif
     ar_soundfonts_free(&system_fonts);ar_file_free(&browser);ar_history_clear(&history);ar_history_clear(&mh);
     ar_timeline_free(&tl);ar_song_free(&song);ar_synth_free(&session_synth);
     puts("PASS: nine shared dropdown groups, disabled items, keyboard, edit dispatch, common mixer routing, Piano Roll, measured benchmark and saved session");
