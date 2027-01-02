@@ -1,0 +1,53 @@
+# Shared Toolbox, Palette and Window management
+
+Arderius targets native X11 and Turbo Vision terminals without requiring GTK or
+Qt. This study describes mechanisms to adapt, not other applications' UI layouts
+or source to copy. The implementation is original and Apache-2.0 compatible.
+
+## Reference mechanisms
+
+| Reference | Mechanism worth adapting |
+| --- | --- |
+| [Scribus README](https://fossies.org/linux/scribus/README) | Left/right dockable, context-sensitive properties; independent persistent palettes. |
+| [Xara LX Tool class](https://downloads.xara.com/opensource/doxygen/html/classTool.html) | A registered active tool has activation/deactivation state, separate from one-shot commands. The selected tool determines the relevant properties and pointer behavior. |
+| [Gnumeric action definitions](https://mail.gnome.org/archives/commits-list/2015-December/msg01393.html) | Central action metadata binds names, icons, keyboard shortcuts and command callbacks; derive enabled and checked state from the current selection. |
+| [AbiWord toolbar manual](https://globec.whoi.edu/data/usr-share/AbiSuite-2.0/AbiWord/help/en-US/interface/toolbarstandard.html) | Disable impossible save/undo/redo operations; keep active document state and toolbar synchronized. |
+| [Turbo Vision nonmodal views](https://github.com/magiblot/tvision/discussions/119) | Insert a modeless window or dialog in the desktop; reserve modal execution for decisions that block the document. |
+
+Xara LX is an incomplete historical Linux port; its original tool and bar
+architecture is a design reference, not a guarantee that all original desktop
+behaviors work in that port. See also the [layer study](DTP-LAYER-STUDY.md).
+
+## Phase WM1: view state and real commands
+
+- Shared `core/workspace.h` stores visible pane bits, preferred and default
+  sizes, and a temporary focus override. It has no dependency on the UI toolkit
+  or document files. Size constraints always reserve working space; small
+  terminals can automatically suppress panels without forgetting preferences.
+- X11/native Office: Word and story editor, Sheet, and DTP each have independent
+  workspace state. Window menu toggles the right pane, provides Focus Mode and
+  Reset Workspace. The DTP left Toolbox is opt-in and uses the existing select,
+  frame placement and image import commands. Hiding a pane returns its space
+  to the document; clipping and mouse mapping use the same geometry.
+- Terminal IDE: the Window menu hides/shows or resizes the bottom pane, provides
+  Focus Mode and reset. Explicit pane selection via View/F6 restores the pane.
+- Terminal DTP: the Window menu toggles, resizes and resets the existing object
+  palette. Terminal DAW arrangement: compact track IDs and mute/solo indicators
+  remain visible even when the track names pane is compacted.
+- View state is in-session only for this phase. Focus mode is not a document
+  modification, does not edit layers, and does not change exported content.
+
+## Next integration stages
+
+| Stage | Target |
+| --- | --- |
+| WM2 | One action registry (stable command ID, label, icon, key, callback, enabled/checked predicates); reuse through menus, toolbars, toolboxes and Lua bridge. |
+| WM3 | Dock manager for left/right/bottom, splitter drag and keyboard sizing, stacked tabs; migrate existing IDE RAD inspector, Media/Video and remaining Office terminal workspaces. |
+| WM4 | Tool mode manager and context inspector: begin/finish/cancel gestures, selection-aware properties, multi-selection common values; layer and object tree as independent panels. |
+| WM5 | Persist per-application user workspace layout and named presets; validate sizes and restore safe defaults on invalid data. Do not store layout in document files. |
+| WM6 | Real modeless utility windows, document windows, activation order, close/minimize/maximize, tile/cascade and keyboard switching. Use Turbo Vision desktop views or native X11 windows, not toolkit emulation. |
+
+Recommended presets: IDE (Project, Editor, Properties, Debug/Output);
+Word (Document, Navigation, Styles); Sheet (Grid, Formula, SQL/Pivot/Chart);
+DTP (Toolbox, Canvas, Layers, Object Properties); DAW (Tracks, Arrangement,
+Mixer, Effects); Video (Media Bin, Preview, Timeline, Properties).

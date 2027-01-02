@@ -43,3 +43,5 @@ they do not change source code or media content.
 
 The design is original, with conventional desktop action groups rather
 than a reproduction of another application.
+
+See [shared Toolbox, Palette and Window management](WORKSPACE-MANAGEMENT.md) for the common workspace architecture and integration roadmap.

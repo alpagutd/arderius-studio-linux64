@@ -12,6 +12,11 @@ with tempfile.TemporaryDirectory(prefix="ard-dtp-pty-") as tmp:
     subprocess.run([str(fixture),"--fixture",str(doc)],check=True)
     with Terminal(binary,doc,tmp) as t:
         t.wait_for(b"DTP")
+        t.send(b"\x1bw") # Alt+W opens the Window menu.
+        t.pump(.3)
+        t.wait_for(b"Object palette hidden",t.send(b"t"))
+        t.send(b"\x1bw");t.pump(.3)
+        t.wait_for(b"Object palette enabled",t.send(b"t"))
         t.send(b"\x14") # Ctrl+T adds text frame
         t.pump(.3)
         t.send(b"\x1b[C") # move selected frame by 8 units

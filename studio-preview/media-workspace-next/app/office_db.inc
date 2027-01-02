@@ -30,7 +30,7 @@ static char *pivot_field(int f,size_t *cap){
  }
 }
 static void office_db_pivot_run(void){office_db_pivot_ready=ard_workspace_pivot(&office_db,&office_pivot,&office_pivot_table);office_db_note();}
-static void office_db_toggle(void){if(!commit())return;office_db_panel=!office_db_panel;message(office_db_panel?"Database palette: SQL and Pivot":"Table layout palette");}
+static void office_db_toggle(void){if(!commit())return;if(!office_db_panel||ar_ws_visible(&office_sheet_ws,AR_WS_RIGHT))office_db_panel=!office_db_panel;ar_ws_show(&office_sheet_ws,AR_WS_RIGHT);message(office_db_panel?"Database palette: SQL and Pivot":"Table layout palette");}
 static int office_db_import(int pivot){
  if(!commit())return 0;
  if(pivot&&!office_db_pivot_ready){message("Build a pivot first");return 0;}

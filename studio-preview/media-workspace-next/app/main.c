@@ -20,6 +20,7 @@
 #include "../core/dropmenu.h"
 #include "../core/story.h"
 #include "../core/toolbar.h"
+#include "../core/workspace.h"
 #ifdef ARD_LINUX_OFFICE_LIBS
 #include "office_libraries.h"
 #define IMAGE_FILTER ".bmp|.png|.jpg|.jpeg"
@@ -55,7 +56,11 @@
 #define W 799
 #define H 559
 static int win_w=W+1,win_h=H+1;
-#define CHART_X (win_w-(model.mode==AR_MODE_SHEET?222:sheet_chart_visible()?262:10))
+static ArWorkspace office_word_ws=AR_WORKSPACE_INIT(AR_WS_RIGHT,0,222,0);
+static ArWorkspace office_sheet_ws=AR_WORKSPACE_INIT(AR_WS_RIGHT,0,222,0);
+static ArWorkspace office_dtp_ws=AR_WORKSPACE_INIT(AR_WS_RIGHT,52,222,0);
+static int office_right(const ArWorkspace *w){return ar_ws_extent(w,AR_WS_RIGHT,win_w,320,222);}
+#define CHART_X (win_w-(model.mode==AR_MODE_SHEET?(office_right(&office_sheet_ws)?office_right(&office_sheet_ws):10):sheet_chart_visible()?262:10))
 #define COLS ((unsigned)((CHART_X-GX-10)/CW))
 #define ROWS ((unsigned)((win_h-48-GY-RH)/RH))
 #define STATUS_Y (win_h-48)
@@ -226,7 +231,7 @@ button(719,76,"Database",office_db_panel);
 #else
 button(719,64,"Clear",0);
 #endif
-label(CHART_X+8,78,MUTED,"SPREADSHEET");}
+if(office_right(&office_sheet_ws))label(CHART_X+8,78,MUTED,"SPREADSHEET");}
  sheet_column(col,cl,sizeof cl);snprintf(b,sizeof b,"%s%u",cl,row+1);rect(8,77,92,28,PAPER);label(15,85,INK,b);int formula_right=CHART_X-12;
 #ifdef ARD_LINUX_TYPOGRAPHY
  if(model.mode==AR_MODE_SHEET){formula_right-=176;ArSheetFont sf=page_sheet_font(&model,row,col);char pts[16];snprintf(pts,sizeof pts,"%u pt",sf.point?sf.point:13);ar_tool_field(rect,cliptext,formula_right+4,78,110,26,sf.font?sf.font:"Sans",0);ar_tool_field(rect,cliptext,formula_right+118,78,62,26,pts,0);}
@@ -239,7 +244,7 @@ label(CHART_X+8,78,MUTED,"SPREADSHEET");}
  if(model.mode!=AR_MODE_SHEET||!ar_type_cell_font(ar_linux_cairo_context(),cell,x+4,y,CW-8,RH-1,(ArTextStyle){cell[0]=='#'?WARN:INK,1,0,0},sf.font,sf.point?sf.point:13))
 #endif
  cliptext(x+4,y+(RH-14)/2,cell[0]=='#'?WARN:INK,cell,(size_t)(CW-8)/8);if(selected){rect(x,y,CW-1,1,ACCENT);rect(x,y+RH-2,CW-1,1,ACCENT);rect(x,y,1,RH-1,ACCENT);rect(x+CW-2,y,1,RH-1,ACCENT);}}}
- if(model.mode==AR_MODE_SHEET)sheet_panel();else if(sheet_chart_visible())draw_chart();rect(8,STATUS_Y,win_w-20,1,EDGE);cliptext(12,STATUS_Y+9,pending?WARN:MUTED,status,(size_t)(win_w-40)/8);label(12,win_h-20,INK,"Shift+arrows select | Ctrl+C / V | Ctrl+G go to | F2 edit");if(dirty)label(win_w-96,win_h-20,WARN,"Modified");ui_overlay();_ksys1(SF_REDRAW,SSF_END_DRAW);}
+ if(model.mode==AR_MODE_SHEET){if(office_right(&office_sheet_ws))sheet_panel();}else if(sheet_chart_visible())draw_chart();rect(8,STATUS_Y,win_w-20,1,EDGE);cliptext(12,STATUS_Y+9,pending?WARN:MUTED,status,(size_t)(win_w-40)/8);label(12,win_h-20,INK,"Shift+arrows select | Ctrl+C / V | Ctrl+G go to | F2 edit");if(dirty)label(win_w-96,win_h-20,WARN,"Modified");ui_overlay();_ksys1(SF_REDRAW,SSF_END_DRAW);}
 static void reset_selection(void){
 #ifdef ARD_LINUX_DATABASE
  office_db_reset();
@@ -288,14 +293,14 @@ static int mouse(void){if(TOO_SMALL)return 0;unsigned long pos=ui_pos,e=ui_event
  sheet_drag=0;
  if(y>=52&&y<78){if(x>=12&&x<76)action(1);else if(x>=81&&x<145)action(2);else if(x>=150&&x<214)action(3);else if(x>=219&&x<283)action(4);
  else if(model.mode==AR_MODE_DTP){if(x>=288&&x<400)action(5);else if(x>=417&&x<517&&commit()){page_mode=1;pending=0;message("Page view: select or add an object.");}else if(x>=525&&x<650)action(7);}
- else if(commit()){if(x>=288&&x<340)history_action(0);else if(x>=345&&x<397)history_action(1);else if(x>=403&&x<455)sheet_calc("SUM");else if(x>=460&&x<512)sheet_calc("AVERAGE");else if(x>=517&&x<569){sheet_multi=0;begin(1);}else if(x>=574&&x<643)sheet_chart=!sheet_chart;else if(x>=648&&x<714)picker_open(4);else if(x>=719&&x<795){
+ else if(commit()){if(x>=288&&x<340)history_action(0);else if(x>=345&&x<397)history_action(1);else if(x>=403&&x<455)sheet_calc("SUM");else if(x>=460&&x<512)sheet_calc("AVERAGE");else if(x>=517&&x<569){sheet_multi=0;begin(1);}else if(x>=574&&x<643){sheet_chart=!sheet_chart;ar_ws_show(&office_sheet_ws,AR_WS_RIGHT);}else if(x>=648&&x<714)picker_open(4);else if(x>=719&&x<795){
 #ifdef ARD_LINUX_DATABASE
  office_db_toggle();
 #else
  if(x<783)sheet_cmd(3);
 #endif
 }}return 1;}
- if(model.mode==AR_MODE_SHEET&&x>=CHART_X&&y>=94&&y<STATUS_Y)return sheet_panel_click(x,y);
+ if(model.mode==AR_MODE_SHEET&&office_right(&office_sheet_ws)&&x>=CHART_X&&y>=94&&y<STATUS_Y)return sheet_panel_click(x,y);
  pending=0;if(y>=77&&y<105&&x>=8&&x<100&&model.mode==AR_MODE_SHEET){if(commit()){tool_address[0]=0;pro_open(2);}return 1;}
  #ifdef ARD_LINUX_TYPOGRAPHY
  if(model.mode==AR_MODE_SHEET&&y>=78&&y<104&&x>=CHART_X-184&&x<CHART_X-4){if(commit()){if(x<CHART_X-72)font_picker_open();else if(ar_type_available())word_size_open();else message("Point size needs Linux typography.");}return 1;}

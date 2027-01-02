@@ -5,8 +5,9 @@ class DtpView : public TView {
     Box canvas{};
     bool guides=true;
     int sidebar=0;
+    ArWorkspace &workspace;
     void geometry(){
-        sidebar=size.x>=84?26:0;
+        sidebar=ar_ws_extent(&workspace,AR_WS_RIGHT,size.x,58,26);
         int aw=std::max(1,size.x-sidebar-5),ah=std::max(1,size.y-6);
         int w=std::max(1,std::min(aw,ah*page_canvas_width(&doc.doc)*2/page_canvas_height(&doc.doc)));
         int h=std::max(1,std::min(ah,w*page_canvas_height(&doc.doc)/(page_canvas_width(&doc.doc)*2)));
@@ -64,7 +65,7 @@ class DtpView : public TView {
 public:
     ArOfficeSession &doc;
     std::string status="Ready";
-    DtpView(const TRect &r,ArOfficeSession &d):TView(r),doc(d){options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;hideCursor();}
+    DtpView(const TRect &r,ArOfficeSession &d,ArWorkspace &w):TView(r),workspace(w),doc(d){options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;hideCursor();}
     void toggleGuides(){guides=!guides;drawView();}
     void draw() override{
         hideCursor();if(size.x<28||size.y<10){line(0,"Enlarge terminal",bar);return;}

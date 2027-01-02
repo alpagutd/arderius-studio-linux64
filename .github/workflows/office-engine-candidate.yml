@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install native Office build and test libraries
-        run: sudo apt-get update && sudo apt-get install -y build-essential cmake git curl pkg-config libncurses-dev libdrm-dev libsqlite3-dev liblapack3 libpangocairo-1.0-0 fonts-dejavu-core poppler-utils python3-pyte libx11-dev libcairo2-dev xvfb xauth ffmpeg xdotool fp-compiler gdb lua5.4 liblua5.4-dev libgdk-pixbuf-2.0-0 libenchant-2-2 hunspell-en-us
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake git curl pkg-config libncurses-dev libdrm-dev libsqlite3-dev liblapack3 libpangocairo-1.0-0 fonts-dejavu-core poppler-utils python3-pyte libx11-dev libcairo2-dev xvfb xauth ffmpeg xdotool fp-compiler gdb lua5.4 liblua5.4-dev libgdk-pixbuf-2.0-0 libenchant-2-2 hunspell-en-us libasound2t64
       - name: Shared host Office regression
         run: bash studio-preview/media-workspace-next/build-host.sh
       - name: Shared SQLite, formula and Lua tests
@@ -24,6 +24,10 @@ jobs:
         run: bash platform/linux64/tests/typography.sh
       - name: Actual terminal Office acceptance
         run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_REQUIRE_TYPOGRAPHY=1 ARDERIUS_REQUIRE_LAPACK=1 ARDERIUS_REQUIRE_DRM=1 ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-office-build.sh --test
+      - name: Terminal IDE and DAW workspace acceptance
+        run: |
+          env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-build.sh --test
+          env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_REQUIRE_TUI_SCREEN=1 ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-daw-build.sh --test
       - name: Generate IDE Wizard acceptance fixtures
         run: bash platform/linux64/ide-build.sh --test
       - name: Native X11 build and smoke

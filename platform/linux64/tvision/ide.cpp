@@ -40,7 +40,7 @@ enum : ushort {
     cOutput,cMemoryRead,cReport,cMeasure,cChecks,cValgrind,cCoverage,cProfile,cSuite,
     cLuaTrace,cHelp,cProjectPane,cProjectNew,cProjectOpen,cProjectSave,cProjectSaveAs,
     cProjectAdd,cProjectAddCurrent,cProjectOpenSelected,cProjectMain,cProjectRemove,cProjectClose,
-    cGitStatus,cGitBranches,cGitDiff,cGitStaged,cGitHistory,cQuit
+    cGitStatus,cGitBranches,cGitDiff,cGitStaged,cGitHistory,cTogglePanel,cPanelLarger,cPanelSmaller,cFocusWorkspace,cResetWorkspace,cQuit
 };
 const char *const langs[]={"Pascal","C","Lua"};
 const char *const panes[]={"Locals","Watch","Stack","Breakpoints","Trace","Memory","Registers","Threads","Output","Project Explorer","Team Git"};
@@ -50,6 +50,7 @@ public:
     ArTuiSession &s;
     size_t top=0,left=0,first=0;
     int pane=0; bool panelFocus=false;
+    ArWorkspace panesLayout=AR_WORKSPACE_INIT(AR_WS_BOTTOM,0,0,0);
     std::string notice;
     ArGitResult gitResult{};
     std::string gitOperation;
@@ -58,15 +59,33 @@ public:
         showCursor();
     }
     ~Workspace(){ar_git_free(&gitResult);}
-    int sourceHeight() const {return std::max(0,size.y-std::max(4,size.y/3)-3);}
-    int panelHeight() const {return std::max(0,size.y-sourceHeight()-3);}
+    int panelHeight() const {
+        ArWorkspace layout=panesLayout;
+        if(!layout.preferred[2])layout.preferred[2]=std::max(4,size.y/3);
+        return ar_ws_extent(&layout,AR_WS_BOTTOM,std::max(0,size.y-3),4,4);
+    }
+    int sourceHeight() const {int h=panelHeight();return std::max(0,size.y-(h?h+3:2));}
+    void windowAction(ushort c){
+        switch(c){
+        case cTogglePanel:ar_ws_toggle(&panesLayout,AR_WS_BOTTOM);break;
+        case cFocusWorkspace:ar_ws_focus(&panesLayout);break;
+        case cResetWorkspace:ar_ws_reset(&panesLayout);break;
+        case cPanelLarger:case cPanelSmaller:
+            ar_ws_show(&panesLayout,AR_WS_BOTTOM);
+            if(!panesLayout.preferred[2])panesLayout.preferred[2]=std::max(4,size.y/3);
+            ar_ws_resize(&panesLayout,AR_WS_BOTTOM,c==cPanelLarger?2:-2,4,40);break;
+        }
+        if(!panelHeight())panelFocus=false;
+        notice=panesLayout.focus?"Focus mode":panelHeight()?"Workspace panel visible":"Workspace panel hidden or screen too small";
+        ensure();drawView();
+    }
     size_t row() const {return editor_current_line(&s.editor);}
     size_t widthTo(size_t at) const {
         size_t start=editor_line_start(&s.editor,row());
         return TText::width(tv(clean(s.editor.data+start,at-start)));
     }
     void reset(){top=left=first=0;panelFocus=false;}
-    void setPane(int p){pane=p;first=0;panelFocus=true;drawView();}
+    void setPane(int p){pane=p;first=0;ar_ws_show(&panesLayout,AR_WS_BOTTOM);panelFocus=panelHeight()>0;drawView();}
     void gitView(const char *op){
         ar_git_free(&gitResult);ar_git_view(op,&gitResult);
         gitOperation=std::string("Git ")+op+(gitResult.code?" (failed)":"")+(gitResult.truncated?" (truncated)":"");
@@ -102,6 +121,7 @@ public:
     }
     void draw() override{
         if(size.x<20||size.y<10){line(0,"Enlarge terminal",heading);hideCursor();return;}
+        if(!panelHeight())panelFocus=false;
         ensure();
         std::string title="Arderius IDE | "+std::string(langs[s.language])+" | "+(s.path[0]?safe(s.path):"Untitled");
         if(s.dirty)title+=" *";
@@ -137,6 +157,7 @@ public:
             }
             writeLine(0,y+1,size.x,1,b);
         }
+        if(panelHeight()>0){
         std::string state=m->state==ARD_DBG_PAUSED?"Paused":ard_ide_running()?"Running":"Idle";
         line(sourceHeight()+1,std::string(panelFocus?"[":" ")+panes[pane]+(panelFocus?"] ":"  ")+state+"  "+safe(m->reason)+"  (F6 next pane, Ctrl-Tab focus)",heading);
         const int rows=panelHeight();
@@ -180,6 +201,7 @@ public:
             const char *p=log.data();
             for(int i=0;i<rows;i++){size_t n=strcspn(p,"\n");line(sourceHeight()+2+i,clean(p,n),normal);p+=n;if(*p)++p;}
         }
+        }
         std::string bottom=notice.empty()?safe(ard_ide_build_message()):notice;
         line(size.y-1,"Ln "+std::to_string(current+1)+" Col "+std::to_string(widthTo(s.editor.cursor)+1)+" | "+bottom,heading);
         cursorUpdate();
@@ -219,7 +241,7 @@ public:
                 auto str=clean(s.editor.data+a,end-a);
                 s.editor.cursor=a+TText::scroll(tv(str),static_cast<int>(left)+std::max(0,p.x-8),False);
                 if(p.x<7&&s.path[0]&&!s.dirty)ar_tui_breakpoint(&s,row()+1);
-            }else if(p.y>sourceHeight()+1){panelFocus=true;
+            }else if(panelHeight()>0&&p.y>sourceHeight()+1&&p.y<size.y-1){panelFocus=true;
                 if(pane==9){size_t i=first+p.y-sourceHeight()-2;
                     if(i<s.files.count){s.project_selected=i;if(e.mouse.eventFlags&meDoubleClick)sendCommand(cProjectOpenSelected);}}
                 if(pane==2){size_t i=first+p.y-sourceHeight()-2;const auto *l=list();
@@ -229,7 +251,7 @@ public:
         if(e.what!=evKeyDown){TView::handleEvent(e);return;}
         auto &b=s.editor;ushort key=e.keyDown.keyCode;
         if(key==kbF6){setPane((pane+1)%11);clearEvent(e);return;}
-        if(key==kbCtrlTab){panelFocus=!panelFocus;drawView();clearEvent(e);return;}
+        if(key==kbCtrlTab){if(!panelHeight())ar_ws_show(&panesLayout,AR_WS_BOTTOM);panelFocus=panelHeight()>0&&!panelFocus;drawView();clearEvent(e);return;}
         if(panelFocus&&key==kbTab){panelFocus=false;drawView();clearEvent(e);return;}
         if(panelFocus&&panelKey(key)){drawView();clearEvent(e);return;}
         if(panelFocus){TView::handleEvent(e);return;}
@@ -398,6 +420,7 @@ class IdeApp : public TApplication {
             const char *ops[]={"status","branches","diff","staged-diff","history"};
             work->gitView(ops[c-cGitStatus]);break;
         }
+        case cTogglePanel:case cPanelLarger:case cPanelSmaller:case cFocusWorkspace:case cResetWorkspace:work->windowAction(c);break;
         case cHelp:messageBox("F2 Save, F3 Open, F5 Breakpoint, F7 Step, F8 Next, F9 Debug/Continue.\nF4 Project Explorer, F6 cycles panels; Ctrl-Tab changes focus. Click source gutter to toggle breakpoint.\nUses shared editor, file I/O, GDB and Lua runtime.",mfInformation|mfOKButton);break;
         }
         if(c!=cSave&&c!=cSaveAs&&c!=cReport&&c!=cBuild&&c!=cRun&&c!=cDebug&&c<cMeasure)work->notice.clear();
@@ -431,6 +454,7 @@ public:
               *new TMenuItem("Add Watch...",cWatch,kbNoKey)+*new TMenuItem("Clear Watches",cClearWatch,kbNoKey)+*new TMenuItem("Read Native Memory...",cMemoryRead,kbNoKey)+
             *new TSubMenu("~V~iew",kbAltV)+*new TMenuItem("Locals",cLocals,kbNoKey)+*new TMenuItem("Watches",cWatches,kbNoKey)+*new TMenuItem("Stack",cStack,kbNoKey)+*new TMenuItem("Breakpoints",cBreaks,kbNoKey)+*new TMenuItem("Stop Trace",cTrace,kbNoKey)+*new TMenuItem("Memory",cMemory,kbNoKey)+*new TMenuItem("Registers",cRegs,kbNoKey)+*new TMenuItem("Threads",cThreads,kbNoKey)+*new TMenuItem("Output",cOutput,kbNoKey)+
             *new TSubMenu("Ve~r~ify",kbAltR)+*new TMenuItem("Benchmark",cMeasure,kbNoKey)+*new TMenuItem("Runtime Checks",cChecks,kbNoKey)+*new TMenuItem("Valgrind",cValgrind,kbNoKey)+*new TMenuItem("Coverage",cCoverage,kbNoKey)+*new TMenuItem("Profile",cProfile,kbNoKey)+*new TMenuItem("Lua Line Trace",cLuaTrace,kbNoKey)+*new TMenuItem("Regression Suite...",cSuite,kbNoKey)+*new TMenuItem("Export Debug Report...",cReport,kbNoKey)+
+            *new TSubMenu("~W~indow",kbAltW)+*new TMenuItem("~T~oggle Panel",cTogglePanel,kbNoKey)+*new TMenuItem("Larger Panel",cPanelLarger,kbNoKey)+*new TMenuItem("Smaller Panel",cPanelSmaller,kbNoKey)+*new TMenuItem("Focus Mode",cFocusWorkspace,kbNoKey)+*new TMenuItem("Reset Workspace",cResetWorkspace,kbNoKey)+
             *new TSubMenu("~H~elp",kbAltH)+*new TMenuItem("Keys...",cHelp,kbF1));
     }
     static TStatusLine *initStatusLine(TRect r){

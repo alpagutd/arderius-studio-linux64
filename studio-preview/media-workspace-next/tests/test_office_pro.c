@@ -1,3 +1,4 @@
+#include "../core/workspace.h"
 #include "../app/office_tools.h"
 #include "../app/export.h"
 #include "../core/dropmenu.h"
@@ -122,6 +123,17 @@ static void integrated_dtp(void){
 }
 
 int main(void){
+ ArWorkspace ws=AR_WORKSPACE_INIT(AR_WS_LEFT|AR_WS_RIGHT,52,222,8);
+ assert(ar_ws_extent(&ws,AR_WS_LEFT,300,100,52)==52);
+ assert(ar_ws_extent(&ws,AR_WS_RIGHT,300,100,120)==200);
+ assert(!ar_ws_extent(&ws,AR_WS_RIGHT,200,100,120));
+ ar_ws_resize(&ws,AR_WS_RIGHT,40,80,250);assert(ws.preferred[1]==250);
+ ar_ws_toggle(&ws,AR_WS_LEFT);assert(!ar_ws_visible(&ws,AR_WS_LEFT));
+ ar_ws_focus(&ws);assert(!ar_ws_visible(&ws,AR_WS_RIGHT));
+ ar_ws_focus(&ws);assert(ar_ws_visible(&ws,AR_WS_RIGHT)&&!ar_ws_visible(&ws,AR_WS_LEFT)&&ws.preferred[1]==250);
+ ar_ws_focus(&ws);ar_ws_show(&ws,AR_WS_BOTTOM);assert(ar_ws_visible(&ws,AR_WS_BOTTOM)&&ar_ws_visible(&ws,AR_WS_RIGHT));
+ ar_ws_reset(&ws);assert(ar_ws_visible(&ws,AR_WS_LEFT)&&ar_ws_visible(&ws,AR_WS_RIGHT)&&!ar_ws_visible(&ws,AR_WS_BOTTOM)&&ws.preferred[1]==222);
+
  dependencies();pieces();layers();integrated_dtp();
  const ArMenuItem a[]={{"Open",1},{"Save",2},{"Exit",3}},b[]={{"Find",4}};const ArMenuGroup groups[]={{"File",a,3},{"Edit",b,1}};ArMenu menu;ar_menu_init(&menu,groups,2);int cmd;assert(ar_menu_key(&menu,68,0,enabled,&cmd)&&menu.hover==0);assert(ar_menu_key(&menu,80,0,enabled,&cmd)&&menu.hover==2);assert(ar_menu_key(&menu,77,0,enabled,&cmd)&&menu.open==1&&menu.hover==0);assert(ar_menu_key(&menu,28,13,enabled,&cmd)&&cmd==4&&menu.open<0);
  size_t at,n;ArWordStats st=ar_word_stats("Stock stock\n\nStockroom, ten.\n");assert(st.words==4&&st.paragraphs==2&&st.lines==4);

@@ -14,6 +14,11 @@ with tempfile.TemporaryDirectory(prefix="ard-daw-pty-") as tmp:
     original = doc.read_bytes()
     with Terminal(binary,doc,tmp) as t:
         t.wait_for(b"Arrangement")
+        t.send(b"\x1bw") # Alt+W opens the Window menu.
+        t.pump(.3)
+        t.wait_for(b"Compact track pane",t.send(b"t"))
+        t.send(b"\x1bw");t.pump(.3)
+        t.wait_for(b"Track pane visible",t.send(b"t"))
         t.send(b"\x1b[1;5B") # Ctrl+Down, audio track moves below MIDI track.
         t.pump(.3)
         t.send(b"\x1a") # Undo.

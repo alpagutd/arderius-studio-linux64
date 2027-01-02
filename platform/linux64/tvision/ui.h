@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <string>
+#include "../../../studio-preview/media-workspace-next/core/workspace.h"
 namespace ard_tv {
 inline std::string clean(const char *p,size_t n)
 {

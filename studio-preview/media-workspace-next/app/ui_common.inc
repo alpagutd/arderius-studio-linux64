@@ -1,6 +1,6 @@
 /* Application binding for shared directory browser and dropdown geometry. */
 enum{M_NEW=1,M_OPEN,M_SAVE,M_SAVE_AS,M_PDF,M_EXIT,M_UNDO,M_REDO,M_EDIT_TEXT,M_DELETE,
- M_PAGE,M_SHEET,M_TEXT,M_DRAW_TEXT,M_TABLE,M_CHART,M_IMAGE,M_RECT,M_ELLIPSE,M_FRONT,M_BACK,M_LINK,M_PREV,M_NEXT,M_ADD_PAGE,M_WIZARD,M_DEMO,M_IMPORT_SHEET,M_ABOUT,M_WORD_NEW,M_SHEET_NEW,M_DTP_NEW,M_WORD_BOLD,M_WORD_SMALLER,M_WORD_LARGER,M_WORD_ALIGN,M_SELECT_ALL,M_CHART_TOGGLE,M_BIND_CHART,M_EDIT_CELL,M_FIND,M_REPLACE,M_FIND_NEXT,M_WORD_CUT,M_WORD_COPY,M_WORD_PASTE,M_WORD_COLOR,M_WORD_LEFT,M_WORD_CENTER,M_WORD_RIGHT,M_WORD_PORTRAIT,M_WORD_LANDSCAPE,M_WORD_MARGIN_LESS,M_WORD_MARGIN_MORE,M_SHEET_COPY,M_SHEET_PASTE,M_SHEET_CLEAR,M_SHEET_FILL_DOWN,M_SHEET_FILL_RIGHT,M_SHEET_GO,M_SHEET_SUM,M_SHEET_AVG,M_SHEET_MIN,M_SHEET_MAX,M_SHEET_COUNT,M_OPEN_TEXT,M_EXPORT_TEXT,M_OPEN_CSV,M_EXPORT_CSV,M_DATABASE,M_WORD_SPELL,M_WORD_SPELL_REPLACE,M_SHEET_VAR,M_SHEET_STDEV,M_SHEET_DET,M_WORD_ITALIC,M_WORD_UNDER,M_WORD_JUSTIFY,M_WORD_FONT0,M_WORD_FONT1,M_WORD_FONT2,M_WORD_FONT3,M_WORD_FONT4,M_WORD_FONT5,M_WORD_CLEAR,M_WORD_INDENT_LESS,M_WORD_INDENT_MORE,M_WORD_SPACE_LESS,M_WORD_SPACE_MORE,M_WORD_AFTER_LESS,M_WORD_AFTER_MORE,M_WORD_HEADING,M_WORD_BODY,M_WORD_PARA_CLEAR,M_STORY_BACK,M_WORD_FONT_FIND,M_WORD_FONT_IMPORT,M_WORD_FONT_FOLDER,M_WORD_FONT_REFRESH,M_LUA_MACRO,M_PAPER_SETUP,M_ZOOM_SETUP,M_FIT_PAGE,M_FIT_WIDTH,M_STYLE_BODY,M_STYLE_TITLE,M_STYLE_H1,M_STYLE_H2,M_STYLE_QUOTE,M_STYLE_CAPTION,M_ARRANGE,M_NAMED_LAYERS};
+ M_PAGE,M_SHEET,M_TEXT,M_DRAW_TEXT,M_TABLE,M_CHART,M_IMAGE,M_RECT,M_ELLIPSE,M_FRONT,M_BACK,M_LINK,M_PREV,M_NEXT,M_ADD_PAGE,M_WIZARD,M_DEMO,M_IMPORT_SHEET,M_ABOUT,M_WORD_NEW,M_SHEET_NEW,M_DTP_NEW,M_WORD_BOLD,M_WORD_SMALLER,M_WORD_LARGER,M_WORD_ALIGN,M_SELECT_ALL,M_CHART_TOGGLE,M_BIND_CHART,M_EDIT_CELL,M_FIND,M_REPLACE,M_FIND_NEXT,M_WORD_CUT,M_WORD_COPY,M_WORD_PASTE,M_WORD_COLOR,M_WORD_LEFT,M_WORD_CENTER,M_WORD_RIGHT,M_WORD_PORTRAIT,M_WORD_LANDSCAPE,M_WORD_MARGIN_LESS,M_WORD_MARGIN_MORE,M_SHEET_COPY,M_SHEET_PASTE,M_SHEET_CLEAR,M_SHEET_FILL_DOWN,M_SHEET_FILL_RIGHT,M_SHEET_GO,M_SHEET_SUM,M_SHEET_AVG,M_SHEET_MIN,M_SHEET_MAX,M_SHEET_COUNT,M_OPEN_TEXT,M_EXPORT_TEXT,M_OPEN_CSV,M_EXPORT_CSV,M_DATABASE,M_WORD_SPELL,M_WORD_SPELL_REPLACE,M_SHEET_VAR,M_SHEET_STDEV,M_SHEET_DET,M_WORD_ITALIC,M_WORD_UNDER,M_WORD_JUSTIFY,M_WORD_FONT0,M_WORD_FONT1,M_WORD_FONT2,M_WORD_FONT3,M_WORD_FONT4,M_WORD_FONT5,M_WORD_CLEAR,M_WORD_INDENT_LESS,M_WORD_INDENT_MORE,M_WORD_SPACE_LESS,M_WORD_SPACE_MORE,M_WORD_AFTER_LESS,M_WORD_AFTER_MORE,M_WORD_HEADING,M_WORD_BODY,M_WORD_PARA_CLEAR,M_STORY_BACK,M_WORD_FONT_FIND,M_WORD_FONT_IMPORT,M_WORD_FONT_FOLDER,M_WORD_FONT_REFRESH,M_LUA_MACRO,M_PAPER_SETUP,M_ZOOM_SETUP,M_FIT_PAGE,M_FIT_WIDTH,M_STYLE_BODY,M_STYLE_TITLE,M_STYLE_H1,M_STYLE_H2,M_STYLE_QUOTE,M_STYLE_CAPTION,M_ARRANGE,M_NAMED_LAYERS,M_WINDOW_PALETTE,M_WINDOW_TOOLBOX,M_WINDOW_FOCUS,M_WINDOW_RESET};
 #define MI(l,c) {l,c}
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 static const ArMenuItem fm[]={MI("New",M_NEW),MI("Open...",M_OPEN),MI("Save",M_SAVE),MI("Save As...",M_SAVE_AS),MI("Export PDF...",M_PDF),MI("Exit",M_EXIT)};
@@ -49,18 +49,20 @@ static const ArMenuItem sheet_tools[]={MI("Load Spreadsheet Demo",M_DEMO)
 #endif
 };
 static const ArMenuItem home_file[]={MI("Open Document...",M_OPEN),MI("Load DTP Demo",M_DEMO),MI("Exit",M_EXIT)};
-static const ArMenuGroup groups[]={{"File",fm,COUNT(fm)},{"Edit",em,COUNT(em)},{"View",vm,COUNT(vm)},{"Insert",im,COUNT(im)},{"Object",om,COUNT(om)},{"Page",pm,COUNT(pm)},{"Tools",tm,COUNT(tm)},{"Workspace",wm,COUNT(wm)},{"Help",hm,COUNT(hm)}};
+static const ArMenuItem window_items[]={MI("Toggle Properties Palette",M_WINDOW_PALETTE),MI("Toggle Toolbox",M_WINDOW_TOOLBOX),MI("Focus Mode",M_WINDOW_FOCUS),MI("Reset Workspace",M_WINDOW_RESET)};
+static ArWorkspace *office_workspace(void){return is_word_view()?&office_word_ws:model.mode==AR_MODE_SHEET?&office_sheet_ws:&office_dtp_ws;}
+static const ArMenuGroup groups[]={{"File",fm,COUNT(fm)},{"Edit",em,COUNT(em)},{"View",vm,COUNT(vm)},{"Insert",im,COUNT(im)},{"Object",om,COUNT(om)},{"Page",pm,COUNT(pm)},{"Tools",tm,COUNT(tm)},{"Workspace",wm,COUNT(wm)},{"Window",window_items,COUNT(window_items)},{"Help",hm,COUNT(hm)}};
 static const ArMenuGroup word_groups[]={{"File",word_file,COUNT(word_file)},{"Edit",word_edit,COUNT(word_edit)},{"Format",word_format,COUNT(word_format)},{"Font",word_fonts,COUNT(word_fonts)},{"Workspace",wm,COUNT(wm)},{"Layout",word_layout_menu,COUNT(word_layout_menu)},{"Paragraph",word_para,COUNT(word_para)},
 #ifdef ARD_LINUX_OFFICE_LIBS
 {"Tools",word_tools,COUNT(word_tools)},
 #endif
-{"Help",hm,COUNT(hm)}};
-static const ArMenuGroup story_groups[]={{"File",story_file,COUNT(story_file)},{"Edit",word_edit,COUNT(word_edit)},{"Format",word_format,COUNT(word_format)},{"Font",word_fonts,COUNT(word_fonts)},{"Paragraph",word_para,COUNT(word_para)}
+{"Window",window_items,COUNT(window_items)},{"Help",hm,COUNT(hm)}};
+static const ArMenuGroup story_groups[]={{"File",story_file,COUNT(story_file)},{"Edit",word_edit,COUNT(word_edit)},{"Format",word_format,COUNT(word_format)},{"Font",word_fonts,COUNT(word_fonts)},{"Paragraph",word_para,COUNT(word_para)},{"Window",window_items,COUNT(window_items)}
 #ifdef ARD_LINUX_OFFICE_LIBS
 ,{"Tools",word_tools,COUNT(word_tools)}
 #endif
 };
-static const ArMenuGroup sheet_groups[]={{"File",sheet_file,COUNT(sheet_file)},{"Edit",sheet_edit,COUNT(sheet_edit)},{"View",sheet_view,COUNT(sheet_view)},{"Data",sheet_data,COUNT(sheet_data)},{"Tools",sheet_tools,COUNT(sheet_tools)},{"Workspace",wm,COUNT(wm)},{"Formula",sheet_formula,COUNT(sheet_formula)},{"Help",hm,COUNT(hm)}};
+static const ArMenuGroup sheet_groups[]={{"File",sheet_file,COUNT(sheet_file)},{"Edit",sheet_edit,COUNT(sheet_edit)},{"View",sheet_view,COUNT(sheet_view)},{"Data",sheet_data,COUNT(sheet_data)},{"Tools",sheet_tools,COUNT(sheet_tools)},{"Workspace",wm,COUNT(wm)},{"Formula",sheet_formula,COUNT(sheet_formula)},{"Window",window_items,COUNT(window_items)},{"Help",hm,COUNT(hm)}};
 static const ArMenuGroup home_groups[]={{"File",home_file,COUNT(home_file)},{"Workspace",wm,COUNT(wm)},{"Help",hm,COUNT(hm)}};
 static void mode_refresh(void){
  if(!has_doc)ar_menu_init(&menu,home_groups,COUNT(home_groups));
@@ -89,7 +91,7 @@ case M_WORD_ITALIC:case M_WORD_UNDER:case M_WORD_JUSTIFY:case M_WORD_FONT0:case 
 #else
  return 0;
 #endif
- case M_NAMED_LAYERS:case M_ARRANGE:return model.mode==AR_MODE_DTP&&page_mode;case M_EDIT_TEXT:case M_LINK:return page_mode&&f&&f->kind==F_TEXT;case M_EDIT_CELL:return model.mode==AR_MODE_SHEET||(page_mode&&f&&f->kind==F_TABLE);case M_DELETE:case M_FRONT:case M_BACK:return page_mode&&f;case M_PREV:return current_page>0;case M_NEXT:return current_page+1<model.page_count;case M_UNDO:return history.cursor>0;case M_REDO:return history.cursor<history.count;default:return 1;}}
+ case M_WINDOW_TOOLBOX:return has_doc&&model.mode==AR_MODE_DTP&&page_mode&&!story_edit_id;case M_WINDOW_PALETTE:case M_WINDOW_FOCUS:case M_WINDOW_RESET:return has_doc&&(model.mode!=AR_MODE_DTP||page_mode||story_edit_id);case M_NAMED_LAYERS:case M_ARRANGE:return model.mode==AR_MODE_DTP&&page_mode;case M_EDIT_TEXT:case M_LINK:return page_mode&&f&&f->kind==F_TEXT;case M_EDIT_CELL:return model.mode==AR_MODE_SHEET||(page_mode&&f&&f->kind==F_TABLE);case M_DELETE:case M_FRONT:case M_BACK:return page_mode&&f;case M_PREV:return current_page>0;case M_NEXT:return current_page+1<model.page_count;case M_UNDO:return history.cursor>0;case M_REDO:return history.cursor<history.count;default:return 1;}}
 static void run_menu(int a){inline_edit=0;place_kind=placing=0;if(!commit())return;Frame *f=page_find(&model,selected);switch(a){
 #ifdef ARD_LINUX_LUA
  case M_LUA_MACRO:picker_open(12);break;
@@ -122,9 +124,13 @@ static void run_menu(int a){inline_edit=0;place_kind=placing=0;if(!commit())retu
  #ifdef ARD_LINUX_DATABASE
  case M_DATABASE:office_db_toggle();break;
 #endif
- case M_CHART_TOGGLE:sheet_chart=!sheet_chart;visible();break;case M_BIND_CHART:action(5);break;
+ case M_CHART_TOGGLE:sheet_chart=!sheet_chart;ar_ws_show(&office_sheet_ws,AR_WS_RIGHT);visible();break;case M_BIND_CHART:action(5);break;
  case M_PAGE:table_focus=0;page_mode=1;break;case M_SHEET:table_focus=0;page_mode=0;visible();break;
  case M_TEXT:page_mode=1;add_frame(F_TEXT);break;case M_DRAW_TEXT:page_mode=1;draw_tool(F_TEXT);break;case M_TABLE:page_mode=1;add_frame(F_TABLE);break;case M_CHART:page_mode=1;add_frame(F_CHART);break;case M_IMAGE:page_mode=1;add_frame(F_IMAGE);break;case M_RECT:page_mode=1;add_frame(F_RECT);break;case M_ELLIPSE:page_mode=1;add_frame(F_ELLIPSE);break;
+ case M_WINDOW_PALETTE:ar_ws_toggle(office_workspace(),AR_WS_RIGHT);message(ar_ws_visible(office_workspace(),AR_WS_RIGHT)?"Properties palette shown.":"Properties palette hidden.");break;
+ case M_WINDOW_TOOLBOX:ar_ws_toggle(office_workspace(),AR_WS_LEFT);message(ar_ws_visible(office_workspace(),AR_WS_LEFT)?"Toolbox shown.":"Toolbox hidden.");break;
+ case M_WINDOW_FOCUS:ar_ws_focus(office_workspace());message(office_workspace()->focus?"Focus mode: palettes temporarily hidden.":"Workspace restored.");break;
+ case M_WINDOW_RESET:ar_ws_reset(office_workspace());message("Default workspace restored.");break;
  case M_NAMED_LAYERS:tool_address[0]=0;pro_open(8);break;
  case M_ARRANGE:snprintf(tool_address,sizeof tool_address,"left%s",f?" ":"");if(f)snprintf(tool_address,sizeof tool_address,"left %u",f->id);pro_open(7);break;
  case M_FRONT:case M_BACK:if(f){barrier();page_layer(&model,selected,a==M_FRONT);dirty=1;}break;case M_LINK:if(f){link_from=selected;message("Choose an empty text frame to continue the story.");}break;

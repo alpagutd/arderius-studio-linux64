@@ -23,7 +23,7 @@ for established professional suites. Contributions and independent testing are
 very welcome.
 
 [Binary footprint](#measured-binary-footprint) · [Quick start](#quick-start) · [Screenshots](#screenshots) ·
-[Roadmap](docs/ROADMAP.md) · [Contributor guide](CONTRIBUTING.md) ·
+[Roadmap](docs/ROADMAP.md) · [Workspace management](docs/WORKSPACE-MANAGEMENT.md) · [Contributor guide](CONTRIBUTING.md) ·
 [Good first issues](https://github.com/alpagutd/arderius-studio-linux64/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
 
 ## Measured binary footprint

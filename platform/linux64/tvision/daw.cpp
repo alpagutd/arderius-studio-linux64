@@ -37,7 +37,7 @@ extern "C" {
 #include <unistd.h>
 namespace {
 using namespace ard_tv;
-enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad };
+enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset };
 struct Session {
     ArTimeline timeline;ArSong song;ard_vst3::Rack rack;ArHistory history;ArSessionTarget target{&timeline,&song};
     std::string path,transport;bool dirty=false,transportActive=false;uint64_t transportSample=0;
@@ -83,7 +83,13 @@ class Arrangement : public TView {
     Session &s;
     unsigned first=0;uint64_t origin=0;uint32_t cursor=0;
     unsigned scale=4;
-    int gutter()const{return std::min(28,std::max(15,size.x/3));}
+    ArWorkspace trackWorkspace=AR_WORKSPACE_INIT(AR_WS_LEFT,0,0,0);
+    int gutter()const{
+        ArWorkspace layout=trackWorkspace;
+        if(!layout.preferred[0])layout.preferred[0]=std::min(28,std::max(15,size.x/3));
+        int w=ar_ws_extent(&layout,AR_WS_LEFT,size.x,16,8);
+        return w?w:std::min(6,std::max(1,size.x));
+    }
     int rows()const{return std::max(1,size.y-4);}
     uint64_t step()const{
         return std::max<uint64_t>(1,s.song.ppqn/scale);
@@ -112,6 +118,18 @@ public:
     unsigned id=1;
     std::string status="Up/Down select | Ctrl+Up/Down or drag track name to reorder";
     Arrangement(const TRect &r,Session &ss):TView(r),s(ss){options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;}
+    void windowAction(ushort c){
+        if(c==cTrackPanel)ar_ws_toggle(&trackWorkspace,AR_WS_LEFT);
+        else if(c==cTrackFocus)ar_ws_focus(&trackWorkspace);
+        else if(c==cTrackReset)ar_ws_reset(&trackWorkspace);
+        else {
+            ar_ws_show(&trackWorkspace,AR_WS_LEFT);
+            if(!trackWorkspace.preferred[0])trackWorkspace.preferred[0]=std::min(28,std::max(15,size.x/3));
+            ar_ws_resize(&trackWorkspace,AR_WS_LEFT,c==cTrackGrow?4:-4,8,48);
+        }
+        status=gutter()<=6?"Compact track pane | Timeline focus":"Track pane visible";
+        ensure();drawView();
+    }
     uint32_t timeCursor()const{return cursor;}
     void selectLane(unsigned n){if(ar_track_position(&s.timeline.layout,n)>=0){id=n;ensure();}}
     void reset(){id=s.timeline.layout.order[0];first=0;origin=0;cursor=0;drawView();}
@@ -358,6 +376,7 @@ class DawApp:public TApplication{
         redraw();
     }
     void updateMenus(){
+        for(ushort c=cTrackPanel;c<=cTrackReset;c++){if(editing())disableCommand(c);else enableCommand(c);}
         for(ushort c=cPartAdd;c<=cPartLonger;c++){if(editing())disableCommand(c);else enableCommand(c);}
         for(ushort c=cNoteAdd;c<=cGrid32;c++){if(piano)enableCommand(c);else disableCommand(c);}
         for(ushort c=cRename;c<=cMoveDown;c++){if(editing())disableCommand(c);else enableCommand(c);}
@@ -468,6 +487,7 @@ public:
             *new TMenuItem("Grid 1/4",cGrid4,kbNoKey)+*new TMenuItem("Grid 1/8",cGrid8,kbNoKey)+*new TMenuItem("Grid 1/16",cGrid16,kbNoKey)+*new TMenuItem("Grid 1/32",cGrid32,kbNoKey)+
             *new TSubMenu("~E~dit",kbAltE)+*new TMenuItem("Undo",cUndo,kbCtrlZ)+*new TMenuItem("Redo",cRedo,kbCtrlY)+
             *new TSubMenu("~V~iew",kbAltV)+*new TMenuItem("Zoom In",cZoomIn,kbNoKey)+*new TMenuItem("Zoom Out",cZoomOut,kbNoKey)+
+            *new TSubMenu("~W~indow",kbAltW)+*new TMenuItem("~T~oggle Track Names",cTrackPanel,kbNoKey)+*new TMenuItem("Wider Track Pane",cTrackGrow,kbNoKey)+*new TMenuItem("Narrower Track Pane",cTrackShrink,kbNoKey)+*new TMenuItem("Focus Timeline",cTrackFocus,kbNoKey)+*new TMenuItem("Reset Workspace",cTrackReset,kbNoKey)+
             *new TSubMenu("~H~elp",kbAltH)+*new TMenuItem("Keys...",cHelp,kbF1));
     }
     static TStatusLine *initStatusLine(TRect r){
@@ -502,6 +522,7 @@ public:
         case cAudioImport:if(!editing())view->importAudio();break;
         case cAudioSplit:if(wave)wave->split();break;case cAudioTrim:if(wave)wave->trim();break;case cAudioControls:if(wave)wave->controls();break;
         case cVstList:showVst3();break;
+        case cTrackPanel:case cTrackFocus:case cTrackGrow:case cTrackShrink:case cTrackReset:if(!editing())view->windowAction(e.message.command);break;
         case cFxAdd:case cFxList:case cFxParam:case cFxBypass:case cFxRemove:case cFxUp:case cFxDown:case cFxSave:case cFxLoad:effects(e.message.command);break;
         case cPartAdd:if(!editing())view->addPart();break;case cPartDelete:if(!editing())view->removePart();break;case cPartDuplicate:if(!editing())view->duplicatePart();break;
         case cPartLeft:if(!editing())view->movePart(-1,false);break;case cPartRight:if(!editing())view->movePart(1,false);break;
