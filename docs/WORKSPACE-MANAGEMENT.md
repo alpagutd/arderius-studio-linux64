@@ -69,3 +69,5 @@ panel migration are still planned. Terminal acceptance tests now interpret
 ANSI differential updates using `pyte` (install python3-pyte for these tests).
 
 Related reference: [Engineering lessons from CadZinho](CAD-ENGINE-STUDY.md) for improving existing Studio engines. No CAD product is planned.
+
+The command registry (WM2) and tool/property integration belong to the [Unified Engine project](UNIFIED-ENGINE-PROJECT.md); existing panel work continues in parallel.

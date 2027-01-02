@@ -20,6 +20,8 @@ features, dependencies and restrictions.
 
 ## In development
 
+- [Arderius Unified Engine research and implementation plan](UNIFIED-ENGINE-PROJECT.md): semantic commands, deterministic internal macros, change-driven computation, local constraints and resource budgets. Begin with a DTP Arrange vertical slice; the proposal is not implemented as a unified engine yet.
+
 - Improve terminal navigation, keyboard handling, visual clarity and accessibility.
 - Job Server debugger and model-neutral JSON Lines bridge
   ([development PR #2](https://github.com/alpagutd/arderius-studio-linux64/pull/2)).
