@@ -39,6 +39,13 @@ int main(int argc,char **argv){
         uint32_t id=ar_song_add(&s,0,0,960);assert(id);
         assert(ar_song_note(&s,id,(AmNote){113,60,79,80,0})&&ar_song_note(&s,id,(AmNote){247,60,81,90,0})&&ar_song_note(&s,id,(AmNote){367,60,83,70,0}));
         assert(ar_session_save(&t,&s,argv[2],0));
+    }else if(argc==3&&!strcmp(argv[1],"--check-auto")){
+        assert(ar_session_load(&t,&s,argv[2])&&t.automation.count==2);
+        assert(ar_auto_count(&t.automation,AR_MIX_MASTER,AR_AUTO_GAIN)==2);
+        assert(ar_auto_value(&t.automation,AR_MIX_MASTER,AR_AUTO_GAIN,0,100)==0);
+        assert(ar_auto_value(&t.automation,AR_MIX_MASTER,AR_AUTO_GAIN,6000,100)==50);
+        assert(ar_auto_value(&t.automation,AR_MIX_MASTER,AR_AUTO_GAIN,12000,100)==100);
+        puts("PASS: native master automation points, interpolation and ARM04 readback");
     }else if(argc==3&&!strcmp(argv[1],"--check-marks")){
         assert(ar_session_load(&t,&s,argv[2])&&t.count==0&&s.count==1);
         AmMidi *m=&s.parts[0].pattern->notes;assert(m->count==3);

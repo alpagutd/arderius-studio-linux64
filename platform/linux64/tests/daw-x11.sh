@@ -86,6 +86,22 @@ xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/marks-result.arm";xd
 for i in {1..100};do [[ -s marks-result.arm ]]&&break;sleep .1;done
 "$B/test-tvision-daw" --check-marks "$W/marks-result.arm"
 
+click 578 74 # Mixer
+click 500 99 # Automation cursor
+xdotool key F2;xdotool type --clearmodifiers "0";xdotool key Return
+click 740 458 # Master automation
+xdotool key F2;xdotool type --clearmodifiers "G 0 L";xdotool key Return
+click 500 99
+xdotool key F2;xdotool type --clearmodifiers "12000";xdotool key Return
+click 740 458
+xdotool key F2;xdotool type --clearmodifiers "G 100 S";xdotool key Return
+xdotool key F7 F8
+click 260 99
+xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/automation.arm";xdotool key Return
+for i in {1..100};do [[ -s automation.arm ]]&&break;sleep .1;done
+"$B/test-tvision-daw" --check-auto "$W/automation.arm"
+
+
 
 
 "$B/test-x11" --close 'Arderius Media Workspace'

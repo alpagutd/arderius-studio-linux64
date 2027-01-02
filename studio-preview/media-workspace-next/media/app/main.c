@@ -94,6 +94,7 @@ static void samplewave(void){ArClip *c=sel();if(!c||c->kind!=AR_AUDIO){wave_ok=0
 static void reset(void);
 #include "session_workspace.inc"
 #include "pcm_workspace.inc"
+#include "automation_workspace.inc"
 static void preview(void){
  rect(12,75,342,201,0x16262C);ArClip *c=sel();char b[100];ArMedia media;int ok=(!pcm_active()||VIDEO_MODE)&&open_combined(&media);
  if(VIDEO_MODE){if(ok&&ar_frame(&media,cursor,frame)){ArImage im={AR_VW,AR_VH,frame};ar_raster_image(&im,(ArTransform){{23,85,320,180},0,0},(ArRect){23,85,320,180},picrun,NULL);}else txt(35,162,WHITE,"Missing media source");}
@@ -149,7 +150,7 @@ static void draw(void){
 #if defined(AR_MEDIA_MENUS) && AR_UNIFIED
  media_menu_draw();
 #endif
- if(modal==16)mcontrol_draw();else if(modal==17)pcm_config_draw();else if(modal){
+ if(modal==16)mcontrol_draw();else if(modal==17)pcm_config_draw();else if(modal==18||modal==19)automation_draw();else if(modal){
   rect(50,90,700,410,INK);rect(52,92,696,406,WHITE);rect(52,92,696,25,PANEL);
   const char *title=modal==15?"Run Lua Macro":modal==1?"Import 48 kHz PCM16 WAV":modal==2?"Import ARV video":modal==3?"Open timeline project":modal==4?"Save timeline project":modal==5?"Export WAV":modal==6?"Export AVI":modal==7?"Open MIDI project":modal==8?"Save MIDI project":modal==9?"Import SMF0/1 notes / tempo / meter":modal==10?(mexport_format?"Export MIDI SMF1":"Export MIDI SMF0"):modal==11?"Render WAV":modal==12?"Open shared media project":modal==13?"Save shared media project":"Export source range";
   txt(63,96,INK,title);button(62,123,46,"Up",0);button(112,123,56,"Disks",0);button(172,123,56,"Home",0);button(644,123,45,"Prev",0);button(693,123,45,"Next",0);text(236,128,MUTED,browser.folder,50);
@@ -170,7 +171,7 @@ static void prompt(int which,const char *def){pcm_stop();mdrag=0;modal=which;app
 static void reset(void){pcm_stop();ar_timeline_free(&tl);ar_history_clear(&history);cursor=scroll=0;selected=0;track=0;dirty=0;wave_ok=0;}
 static void openprompt(void){if(dirty&&confirm!=2){confirm=2;msg("Unsaved edits. Open again to discard, or Save.");return;}prompt(3,project);}
 static void newproject(void){if(dirty&&confirm!=1){confirm=1;msg("Unsaved edits. New again to discard, or Save.");return;}reset();confirm=0;msg("New timeline.");}
-static void modal_apply(void){int action=modal;if(action==16){mcontrol_apply();return;}if(action==17){pcm_config_apply();return;}char path[AR_PATH];if(!ar_file_resolve(&browser,input,save_action(action),path,sizeof path)){msg(ar_io_error());return;}
+static void modal_apply(void){int action=modal;if(action==16){mcontrol_apply();return;}if(action==17){pcm_config_apply();return;}if(action==18||action==19){automation_apply();return;}char path[AR_PATH];if(!ar_file_resolve(&browser,input,save_action(action),path,sizeof path)){msg(ar_io_error());return;}
 #ifdef ARD_LINUX_LUA
  if(action==15){char note[512];int changed=0;ArFrameFx *fx=unified_mode==3?&kit_fx:NULL;int ok=midi_mode?ar_midi_macro(&song,&mh,mpart,path,note,sizeof note,&changed):ar_media_macro(&tl,&history,fx,fx?kit_selected:selected,fx?kit_cursor:cursor,path,note,sizeof note,&changed);if(!ok){msg(note);return;}if(changed&&!fx){if(midi_mode){midi_dirty=1;session_synth_stale=1;ar_note_selection_clear(&mselection);mnote=SIZE_MAX;}else{dirty=1;wave_ok=0;}}modal=0;msg(note[0]?note:changed?"Lua macro applied.":"Lua macro completed.");return;}
 #endif
@@ -185,7 +186,7 @@ static void modal_apply(void){int action=modal;if(action==16){mcontrol_apply();r
  modal=0;approved[0]=0;}
 static int picker_click(int x,int y,int press,int dbl){
  if(!press)return 0;
- if(modal==16||modal==17){if(y>=442&&y<465){if(x>=62&&x<172){if(modal==17)pcm_config_apply();else mcontrol_apply();}else if(x>=178&&x<278){modal=0;msg("Cancelled.");}}return 1;}
+ if(modal>=16&&modal<=19){if(y>=442&&y<465){if(x>=62&&x<172){if(modal==17)pcm_config_apply();else if(modal==18||modal==19)automation_apply();else mcontrol_apply();}else if(x>=178&&x<278){modal=0;msg("Cancelled.");}}return 1;}
  if(y>=123&&y<146){int ok=1;if(x>=62&&x<108)ok=ar_file_up(&browser);else if(x>=112&&x<168)ok=ar_file_scan(&browser,"/",filter(modal));else if(x>=172&&x<228)ok=ar_file_scan(&browser,home,filter(modal));else if(x>=644&&x<689)browser.first=browser.first>10?browser.first-10:0;else if(x>=693&&x<738&&browser.first+10<browser.count)browser.first+=10;if(!ok)msg("Cannot open folder.");return 1;}
  if(x>=62&&x<738&&y>=158&&y<368){size_t i=browser.first+(unsigned)(y-158)/21;if(i<browser.count){ArFileEntry *e=browser.items+i;approved[0]=0;if(e->dir){if(!ar_file_enter(&browser,i))msg("Cannot open folder.");else if(!save_action(modal))input[0]=0;}else if(strlen(e->name)<sizeof input){browser.selected=(int)i;strcpy(input,e->name);if(dbl&&!save_action(modal))modal_apply();}else msg("Filename too long.");}return 1;}
  if(y>=442&&y<465){if(x>=62&&x<162)modal_apply();else if(x>=168&&x<268){modal=0;msg("Cancelled.");}}return 1;
@@ -217,7 +218,7 @@ if(k&255)return 0;unsigned ch=(k>>8)&255,scan=(k>>16)&255;
  media_menu_init();int command=0;
  if(ar_menu_key(&media_menu,scan,ch,media_menu_enabled,&command)){if(command)media_menu_action(command);return 1;}
  if(unified_mode==5||unified_mode==6)return 0;
- if(unified_mode==4){if(ch==' '){transport();return 1;}if(scan==1){pcm_stop();msg("Stopped.");return 1;}return 0;}
+ if(unified_mode==4){if(scan==65){undo(0);return 1;}if(scan==66){undo(1);return 1;}if(ch=='a'){automation_open(auto_strip);return 1;}if(ch=='c'){automation_cursor_open();return 1;}if(ch==' '){transport();return 1;}if(scan==1){pcm_stop();msg("Stopped.");return 1;}return 0;}
 #endif
  if(AR_UNIFIED)session_confirm=0;
  if(AR_UNIFIED&&unified_mode==3)return 0;

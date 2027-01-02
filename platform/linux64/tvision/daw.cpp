@@ -39,7 +39,7 @@ extern "C" {
 #include <unistd.h>
 namespace {
 using namespace ard_tv;
-enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset,cToolPanel,cAllPitchUp,cAllPitchDown,cAllVelocityUp,cAllVelocityDown,cTempoUp,cTempoDown,cTempoRemove,cTempoSet,cMeterCycle,cMeterRemove,cMeterSet,cMidiImport,cMidiExport1,cMidiExport0,cMidiControl,cStepGrid,cLinkCopy,cUnlink,cSelectNotes,cClearMarks,cQuantizeMarks,cSwingMarks,cMarkVelUp,cMarkVelDown,cMarkPitchUp,cMarkPitchDown,cLoopAsset,cLoopWhole,cLoopA,cLoopB,cLoopOff };
+enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset,cToolPanel,cAllPitchUp,cAllPitchDown,cAllVelocityUp,cAllVelocityDown,cTempoUp,cTempoDown,cTempoRemove,cTempoSet,cMeterCycle,cMeterRemove,cMeterSet,cMidiImport,cMidiExport1,cMidiExport0,cMidiControl,cStepGrid,cLinkCopy,cUnlink,cSelectNotes,cClearMarks,cQuantizeMarks,cSwingMarks,cMarkVelUp,cMarkVelDown,cMarkPitchUp,cMarkPitchDown,cLoopAsset,cLoopWhole,cLoopA,cLoopB,cLoopOff,cMixAuto,cMixAutoCursor };
 struct Session {
     ArTimeline timeline;ArSong song;ard_vst3::Rack rack;ArHistory history;ArSessionTarget target{&timeline,&song};
     std::string path,transport;bool dirty=false,transportActive=false;uint64_t transportSample=0;ArLoopSpec loop{};
@@ -500,6 +500,7 @@ class DawApp:public TApplication{
         for(ushort c=cTempoUp;c<=cMidiControl;c++){if(editing())disableCommand(c);else enableCommand(c);}
         for(ushort c=cAudioSplit;c<=cAudioControls;c++){if(wave)enableCommand(c);else disableCommand(c);}
         for(ushort c=cMixMeasure;c<=cMixSolo;c++){if(mixer)enableCommand(c);else disableCommand(c);}
+        if(mixer){enableCommand(cMixAuto);enableCommand(cMixAutoCursor);}else{disableCommand(cMixAuto);disableCommand(cMixAutoCursor);}
     }
     void redraw(){if(piano)piano->drawView();else if(wave)wave->drawView();else if(mixer)mixer->drawView();else view->drawView();}
     void closePiano(){
@@ -611,7 +612,7 @@ public:
             *new TMenuItem("Set loop ~B~ at cursor",cLoopB,kbNoKey)+*new TMenuItem("Loop ~O~ff",cLoopOff,kbNoKey)+
             *new TSubMenu("~M~ixer",kbAltM)+*new TMenuItem("Mixer / Arrangement",cMixer,kbF7)+
             *new TMenuItem("Measure PCM Peak",cMixMeasure,kbF8)+*new TMenuItem("Channel Controls...",cMixControls,kbNoKey)+
-            *new TMenuItem("Mute Channel",cMixMute,kbNoKey)+*new TMenuItem("Solo Channel",cMixSolo,kbNoKey)+*new TMenuItem("Export Mix WAV...",cMixExport,kbNoKey)+
+            *new TMenuItem("~A~utomation point...",cMixAuto,kbNoKey)+*new TMenuItem("Automation ~c~ursor sample...",cMixAutoCursor,kbNoKey)+*new TMenuItem("Mute Channel",cMixMute,kbNoKey)+*new TMenuItem("Solo Channel",cMixSolo,kbNoKey)+*new TMenuItem("Export Mix WAV...",cMixExport,kbNoKey)+
             *new TSubMenu("~I~nserts",kbAltI)+*new TMenuItem("~A~dd VST3 Effect...",cFxAdd,kbNoKey)+*new TMenuItem("Channel Inserts...",cFxList,kbF9)+
             *new TMenuItem("Edit Parameter...",cFxParam,kbNoKey)+*new TMenuItem("Toggle Bypass...",cFxBypass,kbNoKey)+*new TMenuItem("Remove Insert...",cFxRemove,kbNoKey)+
             *new TMenuItem("Move Insert Up...",cFxUp,kbNoKey)+*new TMenuItem("Move Insert Down...",cFxDown,kbNoKey)+newLine()+
@@ -662,7 +663,7 @@ public:
         case cLoopAsset:case cLoopWhole:case cLoopA:case cLoopB:case cLoopOff:setLoop(e.message.command);break;
         case cTransport:togglePlayback();break;case cStop:if(playback)ar_play_stop(playback);break;case cAudioSetup:audioSetup();break;
         case cMixMeasure:if(mixer&&!s.transportActive)mixer->measure();break;case cMixExport:if(mixer)mixer->exportWav();break;
-        case cMixControls:if(mixer)mixer->controls();break;case cMixMute:if(mixer)mixer->toggle(false);break;case cMixSolo:if(mixer)mixer->toggle(true);break;
+        case cMixControls:if(mixer)mixer->controls();break;case cMixAuto:if(mixer)mixer->automationEdit();break;case cMixAutoCursor:if(mixer)mixer->automationCursor();break;case cMixMute:if(mixer)mixer->toggle(false);break;case cMixSolo:if(mixer)mixer->toggle(true);break;
         case cTempoUp:case cTempoDown:case cTempoRemove:case cTempoSet:if(!editing()){if(playback){notice("Stop playback before editing tempo");redraw();}else view->tempoEdit(e.message.command);}break;
         case cMeterCycle:case cMeterRemove:case cMeterSet:if(!editing()){if(playback){notice("Stop playback before editing meter");redraw();}else view->meterEdit(e.message.command);}break;
         case cMidiImport:case cMidiExport1:case cMidiExport0:if(!editing())midiFile(e.message.command);break;

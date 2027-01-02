@@ -159,6 +159,17 @@ int main(void){
     puts("PASS: X11 shared A/B loop menu and invalid range protection");
 
 #endif
+    session_reset();session_cursor(4);assert(ar_add(&tl,AR_AUDIO,0,0,24000,"fixture.wav"));
+    click_at(500,45+YOFF);assert(modal==19);strcpy(input,"0");modal_apply();assert(!modal);
+    click_at(740,404+YOFF);assert(modal==18&&auto_strip==AR_MIX_MASTER);strcpy(input,"G 0 L");modal_apply();assert(!modal);
+    click_at(500,45+YOFF);assert(modal==19);strcpy(input,"12000");modal_apply();assert(!modal&&cursor==12000);
+    click_at(740,404+YOFF);assert(modal==18);strcpy(input,"G 100 S");modal_apply();assert(!modal);
+    command(1,MM_UNDO);assert(tl.automation.count==1);command(1,MM_REDO);assert(tl.automation.count==2);
+    assert(ar_auto_value(&tl.automation,AR_MIX_MASTER,AR_AUTO_GAIN,6000,100)==50);
+    command(0,MM_SAVE);strcpy(input,"automation.arm");modal_apply();assert(!modal);
+    ar_timeline_init(&t);ar_song_init(&s);assert(ar_session_load(&t,&s,"automation.arm")&&t.automation.count==2);
+    ar_timeline_free(&t);ar_song_free(&s);
+    puts("PASS: X11 mixer master automation, exact cursor, Undo/Redo and project readback");
     ar_soundfonts_free(&system_fonts);ar_file_free(&browser);ar_history_clear(&history);ar_history_clear(&mh);
     ar_timeline_free(&tl);ar_song_free(&song);ar_synth_free(&session_synth);
     puts("PASS: nine shared dropdown groups, disabled items, keyboard, edit dispatch, common mixer routing, Piano Roll, measured benchmark and saved session");

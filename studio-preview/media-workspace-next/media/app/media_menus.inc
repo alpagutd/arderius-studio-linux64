@@ -11,7 +11,7 @@ enum {
     MM_GAIN_UP,MM_GAIN_DOWN,MM_PAN_LEFT,MM_PAN_RIGHT,MM_FADE,MM_MUTE,MM_SOLO,
     MM_ADD_PART,MM_PIANO,MM_DUP_PART,MM_QUANTIZE,MM_VEL_UP,MM_VEL_DOWN,
     MM_INSPECT,MM_RANGE_A,MM_RANGE_B,MM_RANGE_ALL,MM_SOURCE_OUT,MM_GRAY,MM_BRIGHT,MM_CONTRAST,MM_INVERT,MM_FLIP,MM_UNDO_FX,MM_CLEAR_FX,
-    MM_DELETE_CLIP,MM_BENCH,MM_SOUNDFONTS,MM_LUA_MACRO,MM_EXPORT_SMF0,MM_MIDI_CONTROL,MM_LINK_COPY,MM_UNLINK,MM_MULTI_SELECT,MM_AUDIO_DEVICE,MM_LOOP_ASSET,MM_LOOP_WHOLE,MM_LOOP_A,MM_LOOP_B,MM_LOOP_OFF,MM_UNAVAILABLE
+    MM_DELETE_CLIP,MM_BENCH,MM_SOUNDFONTS,MM_LUA_MACRO,MM_EXPORT_SMF0,MM_MIDI_CONTROL,MM_LINK_COPY,MM_UNLINK,MM_MULTI_SELECT,MM_AUDIO_DEVICE,MM_LOOP_ASSET,MM_LOOP_WHOLE,MM_LOOP_A,MM_LOOP_B,MM_LOOP_OFF,MM_AUTO_POINT,MM_AUTO_CURSOR,MM_UNAVAILABLE
 };
 #define MM_ITEM(s,c) {s,MM_##c}
 #define MM_SEP {NULL,0}
@@ -42,7 +42,7 @@ static const ArMenuItem mm_clip[]={
 static const ArMenuItem mm_audio[]={
     MM_ITEM("Open mixer",MIXER),MM_ITEM("Import audio...",IMPORT_AUDIO),MM_ITEM("Export WAV mix...",WAV),MM_SEP,
     MM_ITEM("Increase clip gain",GAIN_UP),MM_ITEM("Decrease clip gain",GAIN_DOWN),MM_ITEM("Pan clip left",PAN_LEFT),MM_ITEM("Pan clip right",PAN_RIGHT),MM_ITEM("Toggle clip fades",FADE),MM_SEP,
-    MM_ITEM("Mute selected track",MUTE),MM_ITEM("Solo selected track",SOLO),MM_ITEM("Audio device settings",AUDIO_DEVICE),MM_ITEM("VST3 plug-ins",UNAVAILABLE)
+    MM_ITEM("Mute selected track",MUTE),MM_ITEM("Solo selected track",SOLO),MM_ITEM("Audio device settings",AUDIO_DEVICE),MM_ITEM("Automation point (Mixer)",AUTO_POINT),MM_ITEM("Automation cursor sample...",AUTO_CURSOR),MM_ITEM("VST3 plug-ins",UNAVAILABLE)
 };
 static const ArMenuItem mm_video[]={
     MM_ITEM("Import video...",IMPORT_VIDEO),MM_ITEM("Export AVI...",AVI),MM_SEP,MM_ITEM("Inspect selected source",INSPECT),
@@ -96,6 +96,7 @@ static int media_menu_enabled(int action){
     switch(action){
     case MM_UNAVAILABLE:return 0;
     case MM_AUDIO_DEVICE:return pcm_supported();
+    case MM_AUTO_POINT:case MM_AUTO_CURSOR:return unified_mode==4;
 #ifdef ARD_LINUX_LUA
     case MM_LUA_MACRO:return tv||mv||unified_mode==4||video_source;
 #endif
@@ -105,8 +106,8 @@ static int media_menu_enabled(int action){
 #else
         return 0;
 #endif
-    case MM_UNDO:return mv?mh.cursor>0:tv&&history.cursor>0;
-    case MM_REDO:return mv?mh.cursor<mh.count:tv&&history.cursor<history.count;
+    case MM_UNDO:return mv?mh.cursor>0:(tv||unified_mode==4)&&history.cursor>0;
+    case MM_REDO:return mv?mh.cursor<mh.count:(tv||unified_mode==4)&&history.cursor<history.count;
     case MM_DELETE:return mv?(p&&(!piano||mnote<p->pattern->notes.count)):tv&&c;
     case MM_DELETE_CLIP:return tv&&c;
     case MM_SPLIT:return tv&&c&&cursor>c->start&&cursor-c->start<c->len;
@@ -221,6 +222,7 @@ static void media_menu_action(int a){
     case MM_PLAY:if(midi_mode)mtransport();else transport();break;
     case MM_STOP:pcm_stop();msg("Playback stopped.");break;
     case MM_AUDIO_DEVICE:pcm_config_open();break;
+    case MM_AUTO_POINT:automation_open(auto_strip);break;case MM_AUTO_CURSOR:automation_cursor_open();break;
     case MM_START:if(pcm_active())pcm_stop();if(midi_mode)mcursor=mscroll=0;else cursor=scroll=0;break;
     case MM_END:if(pcm_active())pcm_stop();if(midi_mode){mcursor=ar_song_duration(&song);mscroll=(uint32_t)ar_timeview_reveal(mview(0),mcursor);}else{cursor=session_end();reveal();}break;
     case MM_BACK_FRAME:cursor=cursor>=AR_VSTEP?cursor-AR_VSTEP:0;reveal();break;
@@ -268,14 +270,14 @@ static void media_menu_action(int a){
 static void mixer_draw(void){
     button(12,37,85,playing?"Stop":pcm_supported()?"Play":"Preview",playing);
     button(104,37,100,"Export WAV",1);button(211,37,105,"Save project",0);
-    button(324,37,118,"Benchmark",0);txt(455,42,MUTED,pcm_supported()?"Mixed PCM + MIDI | ALSA":"Mixed PCM + MIDI | offline");
+    button(324,37,118,"Benchmark",0);button(447,37,112,"Auto cursor",0);button(564,37,110,"Automation",0);
     txt(12,74,INK,"AUDIO / VIDEO TRACKS");
     for(unsigned i=0;i<AR_TRACKS;i++){
         int x=12+(int)i*97,y=94;char b[32];unsigned clips=0;
         for(size_t j=0;j<tl.count;j++)if(tl.clips[j].track==i)clips++;
         rect(x,y,93,89,i==track?0xD5E6E4:WHITE);
         snprintf(b,sizeof b,"T%u",i+1);txt(x+5,y+5,INK,b);
-        snprintf(b,sizeof b,"%u clips",clips);txt(x+5,y+24,MUTED,b);
+        snprintf(b,sizeof b,"%u clips",clips);txt(x+5,y+24,MUTED,b);button(x+64,y+22,25,"A",automation_points(i+1)>0);
         button(x+4,y+53,39,"M",!!(tl.mute&(1u<<i)));
         button(x+48,y+53,39,"S",!!(tl.solo&(1u<<i)));
     }
@@ -285,16 +287,16 @@ static void mixer_draw(void){
         for(size_t j=0;j<song.count;j++)if(song.parts[j].track==i)parts++;
         rect(x,y,93,82,i==mtrack?0xD5E6E4:WHITE);
         snprintf(b,sizeof b,"CH%02u",i+1);txt(x+5,y+5,INK,b);
-        snprintf(b,sizeof b,"%u parts",parts);txt(x+5,y+23,MUTED,b);
+        snprintf(b,sizeof b,"%u parts",parts);txt(x+5,y+23,MUTED,b);button(x+64,y+22,25,"A",automation_points(AR_TRACKS+i+1)>0);
         button(x+4,y+48,39,"M",!!(song.mute&(1u<<i)));
         button(x+48,y+48,39,"S",!!(song.solo&(1u<<i)));
     }
-    txt(12,399,INK,"MASTER OUTPUT");
+    txt(12,399,INK,"MASTER OUTPUT");button(600,395,90,"AUX auto",automation_points(AR_MIX_RETURN)>0);button(694,395,90,"Master A",automation_points(AR_MIX_MASTER)>0);
     ArAudioStats stats;ar_audio_stats_init(&stats);ArMedia m;
     if(!pcm_peaks(stats.peak)&&open_combined(&m)){int16_t samples[AR_BLOCK*2];if(ar_mix(&m,cursor,AR_BLOCK,samples))ar_audio_stats_push(&stats,samples,AR_BLOCK);ar_media_close(&m);}
     for(unsigned i=0;i<2;i++){int y=423+(int)i*22;txt(12,y,INK,i?"R":"L");rect(32,y,520,16,PANEL);rect(32,y,(int)(stats.peak[i]*520u/32768u),16,stats.peak[i]>=32767?WARNING:ACCENT);}
     char b[64];posstr(b,sizeof b,cursor);txt(578,423,INK,b);
-    txt(12,488,MUTED,"M = mute, S = solo within bus. Click track for clips; channel for MIDI / Piano Roll.");
+    txt(12,488,MUTED,"M mute | S solo | A automation | F7/F8 Undo/Redo | Auto cursor sets sample");
     rect(12,526,775,1,EDGE);text(14,534,WARNING,status,86);
     if(dirty||midi_dirty)txt(713,534,WARNING,"Modified");
 }
@@ -305,13 +307,16 @@ static int mixer_mouse(int x,int y,int press){
         else if(x>=104&&x<204&&session_end())prompt(5,"mix.wav");
         else if(x>=211&&x<316)prompt(13,session_path);
         else if(x>=324&&x<442)benchmark_open();
+        else if(x>=447&&x<559)automation_cursor_open();else if(x>=564&&x<674)automation_open(auto_strip);
         return 1;
     }
+    if(y>=395&&y<418){if(x>=600&&x<690)automation_open(AR_MIX_RETURN);else if(x>=694&&x<784)automation_open(AR_MIX_MASTER);return 1;}
     if(x<12||x>=788)return 0;
     unsigned col=(unsigned)(x-12)/97;int local=(x-12)%97;
     if(col>=8||local>=93)return 0;
     if(y>=94&&y<183){
         if(y>=147&&y<170){if(local>=4&&local<43)media_route(0,0,col);else if(local>=48&&local<87)media_route(1,0,col);}
+        else if(y>=116&&y<139&&local>=64&&local<89)automation_open(col+1);
         else{session_cursor(0);track=col;}
         return 1;
     }
@@ -319,6 +324,7 @@ static int mixer_mouse(int x,int y,int press){
         unsigned row=(unsigned)(y-218)/86,ch=row*8+col;int local_y=(y-218)%86;
         if(ch>=AR_MIDI_TRACKS||local_y>=82)return 0;
         if(local_y>=48&&local_y<71){if(local>=4&&local<43)media_route(0,1,ch);else if(local>=48&&local<87)media_route(1,1,ch);}
+        else if(local_y>=22&&local_y<45&&local>=64&&local<89)automation_open(AR_TRACKS+ch+1);
         else{session_cursor(2);mtrack=ch;track_top=ch>=MROWS?ch-MROWS+1:0;mpart=0;piano=0;ar_note_selection_clear(&mselection);mnote=SIZE_MAX;
             for(size_t i=0;i<song.count;i++)if(song.parts[i].track==ch){mpart=song.parts[i].id;mpiano();break;}}
         return 1;

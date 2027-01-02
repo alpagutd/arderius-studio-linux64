@@ -184,6 +184,36 @@ int main(void){
  assert(ar_song_step_toggle(&s,id,42,16,3,111)&&ar_song_valid(&s));
  assert(ar_session_save(&t,&s,"steps.arm",0)&&ar_session_load(&u,&v,"steps.arm")&&ar_song_step_state(&v,id,42,16,3)==AR_STEP_ON);
  puts("PASS: non-destructive step grid, uneven tick division, undo/redo and ARM roundtrip");
+ /* Mixer automation: stable IDs, exact sample interpolation and no
+    partition-dependent output. Old projects stay valid with empty curves. */
+ ar_timeline_free(&t);ar_timeline_free(&u);ar_song_free(&s);ar_song_free(&v);
+ assert(ar_add(&t,AR_AUDIO,0,0,1200,"test.wav"));
+ assert(ar_auto_edit_text(&t.automation,1,300,"G 100 S")&&ar_auto_edit_text(&t.automation,1,100,"G 0 L"));
+ assert(ar_auto_set(&t.automation,1,AR_AUTO_PAN,0,-100,AR_AUTO_STEP)&&ar_auto_set(&t.automation,1,AR_AUTO_PAN,300,0,AR_AUTO_STEP));
+ assert(ar_auto_set(&t.automation,1,AR_AUTO_SEND,400,50,AR_AUTO_STEP)&&ar_auto_set(&t.automation,AR_MIX_MASTER,AR_AUTO_GAIN,500,50,AR_AUTO_STEP));
+ assert(!ar_auto_set(&t.automation,AR_MIX_MASTER,AR_AUTO_SEND,100,50,AR_AUTO_STEP)&&!ar_auto_edit_text(&t.automation,1,1,"G 999999999 L"));
+ assert(ar_auto_valid(&t.automation)&&t.automation.count==6);
+ assert(ar_auto_value(&t.automation,1,AR_AUTO_GAIN,0,100)==100&&ar_auto_value(&t.automation,1,AR_AUTO_GAIN,100,100)==0&&ar_auto_value(&t.automation,1,AR_AUTO_GAIN,200,100)==50&&ar_auto_value(&t.automation,1,AR_AUTO_GAIN,301,100)==100);
+ assert(ar_session_media_audio(&m,&synth,&t,&s));int16_t full[1024*2],sliced[1024*2];
+ assert(ar_mix(&m,0,1024,full)&&ar_mix(&m,0,137,sliced)&&ar_mix(&m,137,401,sliced+274)&&ar_mix(&m,538,486,sliced+1076));
+ assert(!memcmp(full,sliced,sizeof full));ar_media_close(&m);
+ assert(full[0]==1000&&full[1]==0&&full[200]==0&&full[400]==500&&full[401]==0&&full[600]==1000&&full[601]==1000&&full[800]==1500&&full[1000]==750);
+ assert(ar_track_reorder(&t.layout,1,3)&&ar_auto_value(&t.automation,1,AR_AUTO_GAIN,200,100)==50);
+ assert(ar_session_save(&t,&s,"auto.arm",0)&&ar_session_load(&u,&v,"auto.arm")&&u.automation.count==6);
+ assert(ar_auto_value(&u.automation,AR_MIX_MASTER,AR_AUTO_GAIN,500,100)==50);
+ /* Reject corrupted mode in a newer project, retaining loaded data. */
+ FILE *src_auto=fopen("auto.arm","rb"),*bad_auto=fopen("bad-auto.arm","wb");assert(src_auto&&bad_auto);
+ unsigned char bytes_auto[4096];size_t auto_n=fread(bytes_auto,1,sizeof bytes_auto,src_auto);assert(feof(src_auto)&&auto_n>4&&!fclose(src_auto));
+ bytes_auto[auto_n-4]=2;assert(fwrite(bytes_auto,1,auto_n,bad_auto)==auto_n&&!fclose(bad_auto));
+ assert(!ar_session_load(&u,&v,"bad-auto.arm")&&u.automation.count==6);
+ ArTimeline before_t;ar_timeline_init(&before_t);ar_history_init(&h,1024*1024);
+ ArSessionTarget target={&t,&s};assert(ar_timeline_clone(&before_t,&t)&&ar_auto_edit_text(&t.automation,1,100,"DEL G")&&ar_session_record_timeline(&h,&target,&before_t));
+ assert(ar_auto_count(&t.automation,1,AR_AUTO_GAIN)==1&&ar_history_undo(&h,&target)&&ar_auto_count(&t.automation,1,AR_AUTO_GAIN)==2);
+ assert(ar_history_redo(&h,&target)&&ar_auto_count(&t.automation,1,AR_AUTO_GAIN)==1&&ar_auto_clear(&t.automation,1,AR_AUTO_GAIN));
+ ar_history_clear(&h);ar_timeline_free(&before_t);
+ assert(!ar_save(&u,"auto-loss.atl"));
+ uint64_t sample=0;assert(ar_auto_parse_sample("12000",&sample)&&sample==12000&&!ar_auto_parse_sample("999999999999999999999",&sample));
+ puts("PASS: sample-accurate gain/pan/send/master automation, partition parity, stable strip IDs, ARM04, undo/redo and range guards");
  ar_timeline_free(&t);ar_timeline_free(&u);ar_song_free(&s);ar_song_free(&v);ar_synth_free(&synth);
  puts("PASS: single atomic session file, legacy format compatibility, corrupted-file isolation, sample/tick conversion, direct MIDI+PCM mix in WAV/AVI, no intermediate WAV and MIDI mute");
  return 0;

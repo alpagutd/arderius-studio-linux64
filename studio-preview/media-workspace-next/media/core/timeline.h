@@ -18,6 +18,27 @@ typedef struct {ArMixStrip strip[AR_MIX_STRIPS];} ArMixer;
 void ar_mixer_init(ArMixer *m);
 int ar_mixer_valid(const ArMixer *m);
 int ar_mixer_set(ArMixer *m,unsigned id,int gain,int pan,int send);
+typedef enum {AR_AUTO_GAIN=0,AR_AUTO_PAN=1,AR_AUTO_SEND=2} ArAutoParam;
+typedef enum {AR_AUTO_STEP=0,AR_AUTO_LINEAR=1} ArAutoMode;
+#define AR_AUTO_LIMIT 16384u
+typedef struct {uint64_t at;int16_t value;uint8_t strip,param,mode;} ArAutoPoint;
+typedef struct {ArAutoPoint *points;size_t count,cap;} ArAutomation;
+/* Sparse lanes sorted by (stable strip ID, parameter, absolute PCM sample).
+   Outgoing interpolation is defined by each point. Before first key: manual
+   value. After last key: hold. Empty lane falls back to manual. */
+typedef struct {const ArAutoPoint *points;size_t count,next;double manual;} ArAutoCursor;
+int ar_auto_valid(const ArAutomation *a);
+int ar_auto_set(ArAutomation *a,unsigned strip,ArAutoParam param,uint64_t at,int value,ArAutoMode mode);
+int ar_auto_remove(ArAutomation *a,unsigned strip,ArAutoParam param,uint64_t at);
+int ar_auto_clear(ArAutomation *a,unsigned strip,ArAutoParam param);
+size_t ar_auto_count(const ArAutomation *a,unsigned strip,ArAutoParam param);
+void ar_auto_cursor(ArAutoCursor *c,const ArAutomation *a,unsigned strip,ArAutoParam param,uint64_t at,double manual);
+double ar_auto_next(ArAutoCursor *c,uint64_t at);
+double ar_auto_value(const ArAutomation *a,unsigned strip,ArAutoParam param,uint64_t at,double manual);
+int ar_auto_edit_text(ArAutomation *a,unsigned strip,uint64_t at,const char *text);
+int ar_auto_parse_sample(const char *text,uint64_t *out);
+int ar_auto_write(const ArAutomation *a,ArFile *f);
+int ar_auto_read(ArAutomation *a,ArFile *f);
 /* Persistent IDs do not change with display order. Slots retain their old routing. */
 typedef enum {AR_LANE_AUDIO=1, AR_LANE_MIDI=2} ArLaneKind;
 typedef struct {
@@ -28,7 +49,7 @@ typedef struct {
 /* All times use 48 kHz integer ticks. Assets are disk references, not copies. */
 typedef enum {AR_AUDIO=1,AR_VIDEO=2} ArKind;
 typedef struct {uint32_t id,kind,track; uint64_t start,in,len; int gain,pan; uint64_t fadein,fadeout; char path[AR_PATH];} ArClip;
-typedef struct {ArClip *clips; size_t count,cap; uint32_t next; unsigned mute,solo; ArTrackLayout layout;ArMixer mixer;} ArTimeline;
+typedef struct {ArClip *clips; size_t count,cap; uint32_t next; unsigned mute,solo; ArTrackLayout layout;ArMixer mixer;ArAutomation automation;} ArTimeline;
 void ar_tracks_init(ArTrackLayout *layout);
 int ar_tracks_valid(const ArTrackLayout *layout);
 unsigned ar_track_id(ArLaneKind kind,unsigned slot);
@@ -39,6 +60,7 @@ int ar_track_rename(ArTrackLayout *layout,unsigned id,const char *name);
 void ar_timeline_init(ArTimeline *t);
 void ar_timeline_free(ArTimeline *t);
 int ar_timeline_clone(ArTimeline *out,const ArTimeline *t);
+size_t ar_timeline_memory(const ArTimeline *t);
 ArClip *ar_clip(ArTimeline *t,uint32_t id);
 int ar_timeline_valid(const ArTimeline *t);
 uint32_t ar_add(ArTimeline *t,unsigned kind,unsigned track,uint64_t start,uint64_t len,const char *path);

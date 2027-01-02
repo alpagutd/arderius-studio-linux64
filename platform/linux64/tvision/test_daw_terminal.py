@@ -337,6 +337,25 @@ with tempfile.TemporaryDirectory(prefix="ard-loop-pty-") as tmp:
             t.exit()
 print("PASS: terminal A/B loop, reversed boundary rejection, exact repeated ALSA PCM and clean stop")
 
+with tempfile.TemporaryDirectory(prefix="ard-auto-pty-") as tmp:
+    doc=Path(tmp)/"session.arm"
+    subprocess.run([str(fixture),"--fixture-marks",str(doc)],check=True)
+    original=doc.read_bytes()
+    with Terminal(binary,doc,tmp,rows=32,cols=110) as t:
+        t.wait_screen("Arrangement");t.send(b"\x1b[18~");t.wait_screen("Mixer")
+        t.send(b"\x1b[F");t.pump(.2);t.send(b"a");t.wait_screen("Automation MASTER")
+        t.send(b"\x1b[F"+b"\x7f"*16+b"G 0 L");t.pump(.2);t.send(b"\t");t.pump(.15);t.send(b"\r");t.wait_screen("Automation updated")
+        t.send(b"c");t.wait_screen("Automation cursor")
+        t.send(b"\x1b[F"+b"\x7f"*16+b"12000");t.pump(.2);t.send(b"\t");t.pump(.15);t.send(b"\r");t.wait_screen("Automation cursor set")
+        t.send(b"a");t.wait_screen("Automation MASTER")
+        t.send(b"\x1b[F"+b"\x7f"*16+b"G 100 S");t.pump(.2);t.send(b"\t");t.pump(.15);t.send(b"\r");t.wait_screen("Automation updated")
+        t.send(b"\x1a");t.pump(.2);t.send(b"\x19");t.pump(.2)
+        t.send(b"\x1bOQ");t.wait_until(lambda:doc.read_bytes()!=original,"automation saved")
+        subprocess.run([str(fixture),"--check-auto",str(doc)],check=True)
+        t.exit()
+print("PASS: real terminal mixer automation, exact cursor, Undo/Redo and ARM04")
+
+
 
 # Actual terminal menu rack load and effect processing, enabled by optional SDK CI.
 if os.environ.get("ARDERIUS_VST3_TEST_MODULE"):

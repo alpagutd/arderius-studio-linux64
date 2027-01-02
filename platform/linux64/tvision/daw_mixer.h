@@ -1,7 +1,7 @@
 // Readable, resize-aware mixer. Faders and measured PCM peaks are distinct.
 class MixerView : public TView {
     Session &s;
-    uint32_t tick;
+    uint32_t tick;uint64_t autoSample=0;bool exactSample=false;
     unsigned first=0;
     ArMixMeters meters{};
     bool measured=false,live=false;
@@ -34,6 +34,14 @@ class MixerView : public TView {
         return "ON";
     }
     const ArMixStrip &strip(unsigned n)const{return s.timeline.mixer.strip[n-1];}
+    uint64_t automationAt()const{uint64_t pos=0;if(exactSample)return autoSample;ar_session_sample(&s.song,tick,&pos);return pos;}
+    size_t pointCount(unsigned n)const{return ar_auto_count(&s.timeline.automation,n,AR_AUTO_GAIN)+ar_auto_count(&s.timeline.automation,n,AR_AUTO_PAN)+ar_auto_count(&s.timeline.automation,n,AR_AUTO_SEND);}
+    ArMixStrip shown(unsigned n)const{
+        ArMixStrip c=strip(n);uint64_t at=s.transportActive?s.transportSample:automationAt();const auto *a=&s.timeline.automation;
+        c.gain=(uint8_t)std::lround(ar_auto_value(a,n,AR_AUTO_GAIN,at,c.gain));
+        c.pan=(int8_t)std::lround(ar_auto_value(a,n,AR_AUTO_PAN,at,c.pan));
+        c.send=(uint8_t)std::lround(ar_auto_value(a,n,AR_AUTO_SEND,at,c.send));return c;
+    }
     static std::string panLabel(int pan){return pan==0?"C":std::string(pan<0?"L":"R")+std::to_string(std::abs(pan));}
     double peak(unsigned n,unsigned ch)const{return meters.peak[n-1][ch];}
     static double db(double p){return p>0?20*std::log10(p/32768.0):-120;}
@@ -51,7 +59,7 @@ class MixerView : public TView {
         ArMixStrip old=strip(id);
         if(gain==old.gain&&pan==old.pan&&send==old.send)return;
         bool ok=s.editTimeline([&]{return ar_mixer_set(&s.timeline.mixer,id,gain,pan,send)!=0;});
-        if(ok){measured=false;status="Channel controls updated; F8 refreshes measured peaks";}
+        if(ok){measured=false;status=pointCount(id)?"Manual controls updated; automation overrides active lanes":"Channel controls updated; F8 refreshes measured peaks";}
         else status="Invalid mixer controls";
         drawView();
     }
@@ -63,15 +71,16 @@ class MixerView : public TView {
         unsigned count=std::min(slots(),static_cast<unsigned>(AR_LANES)-first);
         int right=size.x-sw*2-1;
         int ftop=6,fbottom=size.y-8,fh=std::max(1,fbottom-ftop);
+        ArMixStrip effective[AR_MIX_STRIPS];for(unsigned lane=1;lane<=AR_MIX_STRIPS;lane++)effective[lane-1]=shown(lane);
         for(int y=2;y<size.y-3;y++){
             TDrawBuffer b;b.moveChar(0,' ',field,size.x);
             for(unsigned k=0;k<count+2;k++){
                 unsigned lane=k<count?at(first+k):k==count?AR_MIX_RETURN:AR_MIX_MASTER;
                 int x=k<count?1+static_cast<int>(k)*sw:right+static_cast<int>(k-count)*sw;
                 if(x<0||x+sw>size.x)continue;
-                auto c=strip(lane);auto color=channelColor(lane);char buf[32]={};
+                auto c=effective[lane-1];auto color=channelColor(lane);char buf[32]={};
                 if(y==2){b.moveChar(x,' ',color,sw-1);b.moveStr(x,tv(name(lane)),color,sw-1);}
-                else if(y==3){unsigned count=0;for(const auto &fx:s.rack.slots)if(fx.bus==lane&&!fx.bypass)count++;if(count)std::snprintf(buf,sizeof buf,"%s FX%u",kind(lane),count);else std::snprintf(buf,sizeof buf,"%s",kind(lane));b.moveStr(x,tv(buf),color,sw-1);}
+                else if(y==3){unsigned count=0;for(const auto &fx:s.rack.slots)if(fx.bus==lane&&!fx.bypass)count++;if(count)std::snprintf(buf,sizeof buf,"%s FX%u%s",kind(lane),count,pointCount(lane)?" A":"");else std::snprintf(buf,sizeof buf,"%s%s",kind(lane),pointCount(lane)?" A":"");b.moveStr(x,tv(buf),color,sw-1);}
                 else if(y==4){b.moveStr(x,tv(flags(lane)),mask(lane,false)?muted:color,sw-1);}
                 else if(y==5)b.moveStr(x,tv(" F  L R"),field,sw-1);
                 else if(y>=ftop&&y<=fbottom){
@@ -100,7 +109,7 @@ class MixerView : public TView {
         for(int y=2;y<size.y-3;y++){
             unsigned row=static_cast<unsigned>(y-2),lane=row<count?at(first+row):row==count?AR_MIX_RETURN:row==count+1?AR_MIX_MASTER:0;
             if(!lane){line(y,"",field);continue;}
-            const auto c=strip(lane);char buf[128];
+            const auto c=shown(lane);char buf[128];
             std::snprintf(buf,sizeof buf,"%c%c %-11.11s %3u%% %4s %3u %4s %s",lane==id?'>':' ',lane==AR_MIX_MASTER?'X':lane==AR_MIX_RETURN?'R':lane<=AR_TRACKS?'A':'M',name(lane).c_str(),c.gain,panLabel(c.pan).c_str(),c.send,flags(lane).c_str(),peakLabel(lane).c_str());
             line(y,buf,channelColor(lane));
         }
@@ -114,6 +123,23 @@ public:
     void liveTransport(const ArMixMeters &m){meters=m;measured=true;live=true;}
     void endTransport(){live=false;measured=false;}
     void invalidate(){measured=false;ensure();drawView();}
+    void automationCursor(){
+        if(s.transportActive){status="Stop playback before editing automation";drawView();return;}
+        char value[32];std::snprintf(value,sizeof value,"%llu",(unsigned long long)automationAt());
+        if(!ask("Automation cursor","Absolute sample at 48 kHz",value,sizeof value))return;
+        uint64_t at;if(!ar_auto_parse_sample(value,&at)||at>ar_session_duration(&s.timeline,&s.song)){status="Automation cursor outside session";drawView();return;}
+        exactSample=true;autoSample=at;status="Automation cursor set";drawView();
+    }
+    void automationEdit(){
+        if(s.transportActive){status="Stop playback before editing automation";drawView();return;}
+        uint64_t at=automationAt();if(at>ar_session_duration(&s.timeline,&s.song)){status="Automation cursor outside session";drawView();return;}
+        auto c=shown(id);char input[80],title[100];std::snprintf(input,sizeof input,"G %u L",c.gain);
+        std::snprintf(title,sizeof title,"Automation %s @ %llu",name(id).c_str(),(unsigned long long)at);
+        if(!ask(title,"G/P/S value L(linear)/S(step) | DEL G | CLEAR G",input,sizeof input))return;
+        bool ok=s.editTimeline([&]{return ar_auto_edit_text(&s.timeline.automation,id,at,input)!=0;});
+        if(ok){measured=false;status="Automation updated (Undo available)";}else status="Invalid automation point / nothing to remove";
+        drawView();
+    }
     void controls(){
         auto c=strip(id);char text[80];std::snprintf(text,sizeof text,"%u %d %u",c.gain,c.pan,c.send);
         if(!ask("Mixer channel","Gain 0..200 % | Pan -100..100 | Send 0..100 %",text,sizeof text))return;
@@ -138,7 +164,7 @@ public:
     }
     void measure(){
         ArMedia media{};ArSynth synth;ar_synth_init(&synth);uint64_t atSample=0;int16_t pcm[AR_BLOCK*2];
-        bool ok=ar_session_sample(&s.song,tick,&atSample)&&ar_session_media_audio(&media,&synth,&s.timeline,&s.song);
+        atSample=automationAt();bool ok=ar_session_media_audio(&media,&synth,&s.timeline,&s.song);
         ard_vst3::Runtime inserts(s.rack);if(ok){inserts.prepare();ar_media_insert(&media,&inserts,ard_vst3::Runtime::insert);ok=ar_mix_levels(&media,atSample,AR_BLOCK,pcm,&meters);}
         ar_media_close(&media);ar_synth_free(&synth);measured=ok;
         status=ok?"Measured one PCM block at arrangement cursor (not live playback)":"Cannot measure: check audio sources";if(inserts.faults())status="Measured PCM | failed VST3 inserts bypassed";drawView();
@@ -155,9 +181,9 @@ public:
         ensure();line(0,"Arderius DAW | Mixer | "+name(id)+(s.dirty?" *":"")+" | Tick "+std::to_string(tick)+(measured?(live?" | LIVE peaks":" | PCM snapshot"):" | meters idle"),bar);
         line(1,wide()?"F = gain fader | L/R = measured peak | AUX and MASTER pinned":"Channel (A=Audio M=MIDI) | Gain Pan Send State Peak",field);
         if(wide())drawStrips();else drawList();
-        char summary[128];auto c=strip(id);std::snprintf(summary,sizeof summary,"%s | Gain %u%% | Pan %s | Send %u%% | %s",kind(id),c.gain,panLabel(c.pan).c_str(),c.send,flags(id).c_str());
+        char summary[128];auto c=shown(id);std::snprintf(summary,sizeof summary,"%s | Gain %u%% | Pan %s | Send %u%% | %s",kind(id),c.gain,panLabel(c.pan).c_str(),c.send,flags(id).c_str());
         unsigned total=0,on=0;for(const auto &fx:s.rack.slots)if(fx.bus==id){total++;if(!fx.bypass)on++;}
-        line(size.y-3,std::string(summary)+" | FX "+std::to_string(on)+"/"+std::to_string(total),bar);line(size.y-2,"M mute  S solo  [/] pan  J/K send  Ctrl+Left/Right reorder  F8 peak",field);line(size.y-1,s.transportActive?s.transport:status,bar);
+        line(size.y-3,std::string(summary)+" | FX "+std::to_string(on)+"/"+std::to_string(total)+" | A "+std::to_string(pointCount(id))+" @"+std::to_string(automationAt()),bar);line(size.y-2,"M mute S solo [/] pan J/K send A auto C cursor F8 peak",field);line(size.y-1,s.transportActive?s.transport:status,bar);
     }
     void handleEvent(TEvent &e)override{
         if(e.what==evMouseDown){
@@ -186,7 +212,7 @@ public:
                 switch(e.keyDown.text[0]){
                 case 'm':case 'M':toggle(false);break;case 's':case 'S':toggle(true);break;
                 case '[':adjustPan(-10);break;case ']':adjustPan(10);break;
-                case 'j':case 'J':adjustSend(-5);break;case 'k':case 'K':adjustSend(5);break;
+                case 'j':case 'J':adjustSend(-5);break;case 'k':case 'K':adjustSend(5);break;case 'a':case 'A':automationEdit();break;case 'c':case 'C':automationCursor();break;
                 default:TView::handleEvent(e);return;
                 }
             }else{TView::handleEvent(e);return;}

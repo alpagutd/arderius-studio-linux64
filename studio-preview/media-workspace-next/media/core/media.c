@@ -101,9 +101,17 @@ static int audio_channel(ArMedia *m,unsigned track,uint64_t at,unsigned n,double
  }
  return 1;
 }
-static void bus_gain(double *lane,unsigned n,ArMixStrip c){
- double l=c.gain/100.0*(c.pan>0?(100-c.pan)/100.0:1),r=c.gain/100.0*(c.pan<0?(100+c.pan)/100.0:1);
- for(unsigned i=0;i<n;i++){lane[i*2]*=l;lane[i*2+1]*=r;}
+static void bus_gain(double *lane,unsigned n,const ArTimeline *t,unsigned id,uint64_t at){
+ ArMixStrip c=t->mixer.strip[id-1];ArAutoCursor gain,pan;
+ ar_auto_cursor(&gain,&t->automation,id,AR_AUTO_GAIN,at,c.gain);ar_auto_cursor(&pan,&t->automation,id,AR_AUTO_PAN,at,c.pan);
+ if(!gain.count&&!pan.count){
+  double l=c.gain/100.0*(c.pan>0?(100-c.pan)/100.0:1),r=c.gain/100.0*(c.pan<0?(100+c.pan)/100.0:1);
+  for(unsigned i=0;i<n;i++){lane[i*2]*=l;lane[i*2+1]*=r;}return;
+ }
+ for(unsigned i=0;i<n;i++){
+  double g=ar_auto_next(&gain,at+i)/100.0,p=ar_auto_next(&pan,at+i);
+  lane[i*2]*=g*(p>0?(100-p)/100.0:1);lane[i*2+1]*=g*(p<0?(100+p)/100.0:1);
+ }
 }
 static void bus_meter(ArMixMeters *meters,unsigned id,const double *lane,unsigned n){
  if(!meters)return;
@@ -119,7 +127,7 @@ int ar_mix_levels(ArMedia *m,uint64_t at,unsigned n,int16_t *out,ArMixMeters *me
  if(!m||!m->timeline||!out||n>AR_BLOCK||UINT64_MAX-at<n)return 0;
  if(meters)memset(meters,0,sizeof *meters);
  double master[AR_BLOCK*2]={0},aux[AR_BLOCK*2]={0},lane[AR_BLOCK*2];
- const ArTimeline *t=m->timeline;const ArMixer *mix=&t->mixer;
+ const ArTimeline *t=m->timeline;
  int anySolo=t->solo||(m->midi_mix&&m->midi_solo);
  for(unsigned id=1;id<=AR_LANES;id++){
   ArLaneKind kind;unsigned slot;if(!ar_track_route(id,&kind,&slot))return 0;
@@ -128,15 +136,17 @@ int ar_mix_levels(ArMedia *m,uint64_t at,unsigned n,int16_t *out,ArMixMeters *me
   memset(lane,0,n*2*sizeof *lane);
   if(audio?!audio_channel(m,slot,at,n,lane):!m->midi_mix(m->midi_ctx,slot,at,n,lane))return 0;
   if(!insert(m,id,at,n,lane))return 0;
-  ArMixStrip c=mix->strip[id-1];bus_gain(lane,n,c);bus_meter(meters,id,lane,n);
-  for(unsigned k=0;k<n*2;k++){master[k]+=lane[k];aux[k]+=lane[k]*(c.send/100.0);}
+  bus_gain(lane,n,t,id,at);bus_meter(meters,id,lane,n);
+  ArAutoCursor send;unsigned manual=t->mixer.strip[id-1].send;ar_auto_cursor(&send,&t->automation,id,AR_AUTO_SEND,at,manual);
+  if(!send.count){double v=manual/100.0;for(unsigned k=0;k<n*2;k++){master[k]+=lane[k];aux[k]+=lane[k]*v;}}
+  else for(unsigned i=0;i<n;i++){double v=ar_auto_next(&send,at+i)/100.0;for(unsigned j=0;j<2;j++){unsigned k=2*i+j;master[k]+=lane[k];aux[k]+=lane[k]*v;}}
  }
  if(!insert(m,AR_MIX_RETURN,at,n,aux))return 0;
- bus_gain(aux,n,mix->strip[AR_MIX_RETURN-1]);bus_meter(meters,AR_MIX_RETURN,aux,n);
+ bus_gain(aux,n,t,AR_MIX_RETURN,at);bus_meter(meters,AR_MIX_RETURN,aux,n);
  for(unsigned k=0;k<n*2;k++)master[k]+=aux[k];
  if(m->extra_mix&&!m->extra_mix(m->extra,at,n,master))return 0;
  if(!insert(m,AR_MIX_MASTER,at,n,master))return 0;
- bus_gain(master,n,mix->strip[AR_MIX_MASTER-1]);bus_meter(meters,AR_MIX_MASTER,master,n);
+ bus_gain(master,n,t,AR_MIX_MASTER,at);bus_meter(meters,AR_MIX_MASTER,master,n);
  for(unsigned i=0;i<n*2;i++)out[i]=clamp(master[i]);return 1;
 }
 int ar_mix(ArMedia *m,uint64_t at,unsigned n,int16_t *out){return ar_mix_levels(m,at,n,out,NULL);}

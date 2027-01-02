@@ -98,6 +98,14 @@ int main(void){
         const struct timespec ts={0,2000000};nanosleep(&ts,NULL);
         ar_play_stop(p);st=await(p);assert(st.state==AR_PLAY_STOPPED);ar_play_free(p);
     }
+    assert(!unlink("captured.raw"));
+    assert(ar_auto_set(&t.automation,1,AR_AUTO_GAIN,0,0,AR_AUTO_LINEAR)&&ar_auto_set(&t.automation,1,AR_AUTO_GAIN,1200,100,AR_AUTO_STEP));
+    assert(ar_session_media_audio(&m,&synth,&t,&s));
+    for(unsigned off=0;off<2400;){unsigned n=2400-off>AR_BLOCK?AR_BLOCK:2400-off;assert(ar_mix(&m,off,n,ref+off*2));off+=n;}
+    ar_media_close(&m);ar_synth_free(&synth);p=ar_play_start(&t,&s,0,"capture",40);assert(p);st=await(p);assert(st.state==AR_PLAY_FINISHED);ar_play_free(p);
+    raw=fopen("captured.raw","rb");assert(raw&&fread(out,4,2400,raw)==2400&&fgetc(raw)==EOF&&!fclose(raw)&&!memcmp(out,ref,sizeof ref));
+    assert(out[0]==0&&out[1200*2]==1000);
+    puts("PASS: real ALSA render of sample-accurate mixer automation is byte-exact");
     ar_timeline_free(&t);ar_song_free(&s);
     puts("PASS: device/render failure isolation, end guard, repeated queue stop and worker cleanup");
     return 0;
