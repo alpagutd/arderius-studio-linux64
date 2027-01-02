@@ -19,7 +19,11 @@ jobs:
         run: bash platform/linux64/tests/media-menu.sh
       - name: Real Tvision DAW acceptance
         run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_BUILD_JOBS=2 ARDERIUS_REQUIRE_TUI_SCREEN=1 bash platform/linux64/tvision-daw-build.sh --test
-      - name: Native X11 build and smoke
+      - name: Native X11 build and DAW tool acceptance
+        run: |
+          bash platform/linux64/build.sh --build
+          xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/tests/daw-x11.sh "$PWD/build/linux64"
+      - name: Full Studio X11 integration smoke (separate baseline)
         run: |
           bash platform/linux64/ide-build.sh --test
-          xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/build.sh --smoke
+          xvfb-run -a -s "-screen 0 1280x800x24" bash platform/linux64/tests/smoke.sh "$PWD/build/linux64"

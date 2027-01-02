@@ -13,6 +13,16 @@ Apache-2.0; no upstream GPL code is copied. X11/Cairo and Tvision remain adapter
   duplicate indices or allocation leaves the source untouched. One undo entry.
 - Current project format and all existing editing functions remain unchanged.
 
+## D1 verification
+Run 53278553600 passed shared C, X11 command-dispatch, actual Tvision tool
+palettes, save/readback, existing audio/MIDI editor and ALSA tests. X11
+executables compiled and started normally. The unrelated full Studio smoke
+stopped at the inherited Spreadsheet SQL/Pivot CSV UI test (no
+sql-pivot.csv was created); do not misrepresent the whole suite as green.
+The dedicated native X11 DAW test now exercises actual pointer actions,
+batch edits, Undo/Redo, dock visibility and independent .arm readback.
+The full Studio smoke is retained as a separate step.
+
 ## Next implementation milestones
 - D1 continued: persistent per-view layout preferences; audio/arrangement multi-
   selection, consistent selection/edit commands and one history across X11 modes.

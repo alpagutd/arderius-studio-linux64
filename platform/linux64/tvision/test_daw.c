@@ -26,6 +26,12 @@ int main(int argc,char **argv){
     }else if(argc==3&&!strcmp(argv[1],"--check")){
         assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
         assert(t.layout.order[0]==ar_track_id(AR_LANE_MIDI,0)&&t.layout.order[1]==ar_track_id(AR_LANE_AUDIO,0));
+    }else if(argc==3&&!strcmp(argv[1],"--check-x11-tools")){
+        assert(ar_session_load(&t,&s,argv[2])&&t.count==0&&s.count==1);
+        ArPart *part=s.parts;
+        assert(part->track==0&&part->start==0&&part->notes.count==1);
+        assert(part->notes.notes[0].key==83&&part->notes.notes[0].velocity==95);
+        puts("PASS: X11 palette pitch/velocity changes and undo/redo persisted");
     }else if(argc==3&&!strcmp(argv[1],"--check-tools")){
         assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
         assert(s.parts[0].notes.notes[0].key==61);

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Native X11 pointer dispatch and independent C project readback.
+set -euo pipefail
+B=$(realpath "$1")
+W=$(mktemp -d)
+pid=
+cleanup(){ if [[ -n "$pid" ]];then kill "$pid" 2>/dev/null||true;wait "$pid" 2>/dev/null||true;fi;rm -rf "$W"; }
+trap cleanup EXIT
+cd "$W"
+"$B/test-x11"
+"$B/arderius-media" >media.log 2>&1 & pid=$!
+WIN=
+for i in {1..100};do WIN=$(xdotool search --onlyvisible --name 'Arderius Media Workspace' 2>/dev/null|head -1||true);[[ -n "$WIN" ]]&&break;sleep .1;done
+[[ -n "$WIN" ]]||{ cat media.log;exit 1; }
+xdotool windowfocus --sync "$WIN"
+click(){ xdotool mousemove --window "$WIN" "$1" "$2" click 1;sleep .2; }
+# YOFF=54 in Linux64 GUI. Part creation and editor use the existing toolbar;
+# batch changes use the common right dock (left=612).
+click 40 164
+click 120 164
+click 130 204
+click 645 277 # All pitch +1
+click 645 333 # All velocity+
+click 645 445 # Undo velocity
+click 645 473 # Redo velocity
+click 720 134 # Hide tools
+click 720 134 # Restore
+click 185 99
+xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/daw-tools.arm";xdotool key Return
+for i in {1..100};do [[ -s daw-tools.arm ]]&&break;sleep .1;done
+if [[ ! -s daw-tools.arm ]];then cat media.log;ls -la;exit 1;fi
+"$B/test-tvision-daw" --check-x11-tools "$W/daw-tools.arm"
+"$B/test-x11" --close 'Arderius Media Workspace'
+for i in {1..100};do if ! kill -0 "$pid" 2>/dev/null;then wait "$pid";pid=;echo "PASS: native X11 DAW palette and normal close";exit 0;fi;sleep .1;done
+cat media.log;exit 1
