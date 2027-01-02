@@ -3,8 +3,13 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <stdlib.h>
 static int half_return(void *ctx,unsigned id,uint64_t at,unsigned n,double *lane){
  (void)ctx;(void)at;if(id==AR_MIX_RETURN)for(unsigned i=0;i<n*2;i++)lane[i]*=.5;return 1;
+}
+static int test_signal(void *ctx,uint64_t at,unsigned n,double *lane){
+ int alternate=*(int*)ctx;
+ for(unsigned i=0;i<n;i++){double x=alternate&&((at+i)&1)?-12000:12000;lane[2*i]+=x;lane[2*i+1]+=x/2;}return 1;
 }
 int main(void){
  ArTimeline t,u;ArSong s,v;ArSynth synth;ar_timeline_init(&t);ar_timeline_init(&u);ar_song_init(&s);ar_song_init(&v);ar_synth_init(&synth);
@@ -214,6 +219,34 @@ int main(void){
  assert(!ar_save(&u,"auto-loss.atl"));
  uint64_t sample=0;assert(ar_auto_parse_sample("12000",&sample)&&sample==12000&&!ar_auto_parse_sample("999999999999999999999",&sample));
  puts("PASS: sample-accurate gain/pan/send/master automation, partition parity, stable strip IDs, ARM04, undo/redo and range guards");
+ /* DSP on an independent synthetic non-musical signal. */
+ ar_timeline_free(&t);ar_timeline_free(&u);ar_song_free(&s);ar_song_free(&v);
+ int alternating=0;
+ assert(ar_stock_edit(&t.stock,AR_MIX_MASTER,"1000 0 0 0 0 0")&&ar_stock_count(&t.stock)==1);
+ assert(!ar_stock_edit(&t.stock,AR_MIX_MASTER,"12000 1000 0 0 0 0")&&!ar_stock_edit(&t.stock,AR_MIX_MASTER,"0 0 20 0 10 100")&&!ar_stock_edit(&t.stock,AR_MIX_MASTER,"0 0 0 0 0 99999999999999999"));
+ assert(ar_media_open_audio(&m,&t));ar_media_extra(&m,&alternating,test_signal,2048);
+ assert(ar_mix(&m,0,1024,full)&&full[0]>9000&&abs(full[2046])<2);
+ assert(ar_mix(&m,0,137,sliced)&&ar_mix(&m,137,401,sliced+274)&&ar_mix(&m,538,486,sliced+1076)&&!memcmp(full,sliced,sizeof full));
+ ar_media_close(&m);
+ alternating=1;assert(ar_stock_edit(&t.stock,AR_MIX_MASTER,"0 500 0 0 0 0"));
+ assert(ar_media_open_audio(&m,&t));ar_media_extra(&m,&alternating,test_signal,2048);
+ assert(ar_mix(&m,0,1024,full)&&abs(full[2046])<1000);ar_media_close(&m);
+ alternating=0;assert(ar_stock_edit(&t.stock,AR_MIX_MASTER,"0 0 24 4 1 100"));
+ assert(ar_media_open_audio(&m,&t));ar_media_extra(&m,&alternating,test_signal,2048);
+ assert(ar_mix(&m,0,1024,full)&&full[2046]>2000&&full[2046]<5000&&abs(full[2046]-2*full[2047])<=1);
+ assert(ar_mix(&m,0,137,sliced)&&ar_mix(&m,137,401,sliced+274)&&ar_mix(&m,538,486,sliced+1076)&&!memcmp(full,sliced,sizeof full));ar_media_close(&m);
+ assert(ar_stock_edit(&t.stock,AR_MIX_MASTER,"BYPASS")&&ar_media_open_audio(&m,&t));ar_media_extra(&m,&alternating,test_signal,2048);
+ assert(ar_mix(&m,0,1024,full)&&full[0]==12000&&full[2046]==12000&&full[2047]==6000);ar_media_close(&m);
+ assert(ar_session_save(&t,&s,"stock.arm",0)&&ar_session_load(&u,&v,"stock.arm")&&u.stock.strip[AR_MIX_MASTER-1].bypass&&u.stock.strip[AR_MIX_MASTER-1].threshold==24);
+ assert(!ar_save(&t,"stock-loss.atl"));
+ FILE *sf=fopen("stock.arm","rb"),*bf=fopen("stock-bad.arm","wb");assert(sf&&bf);unsigned char stockbytes[4096];size_t sn=fread(stockbytes,1,sizeof stockbytes,sf);
+ assert(feof(sf)&&sn>9&&!fclose(sf));stockbytes[sn-1]=2;assert(fwrite(stockbytes,1,sn,bf)==sn&&!fclose(bf));
+ assert(!ar_session_load(&u,&v,"stock-bad.arm")&&u.stock.strip[AR_MIX_MASTER-1].bypass);
+ ar_history_init(&h,1024*1024);ar_timeline_init(&before_t);
+ assert(ar_timeline_clone(&before_t,&t)&&ar_stock_edit(&t.stock,AR_MIX_MASTER,"ON")&&ar_session_record_timeline(&h,&target,&before_t));
+ assert(ar_stock_active(t.stock.strip[AR_MIX_MASTER-1])&&ar_history_undo(&h,&target)&&!ar_stock_active(t.stock.strip[AR_MIX_MASTER-1]));
+ assert(ar_history_redo(&h,&target)&&ar_stock_active(t.stock.strip[AR_MIX_MASTER-1]));ar_history_clear(&h);ar_timeline_free(&before_t);
+ puts("PASS: stock HP/LP attenuation, linked compressor, split/seek parity, bypass, ARM05 guards and history");
  ar_timeline_free(&t);ar_timeline_free(&u);ar_song_free(&s);ar_song_free(&v);ar_synth_free(&synth);
  puts("PASS: single atomic session file, legacy format compatibility, corrupted-file isolation, sample/tick conversion, direct MIDI+PCM mix in WAV/AVI, no intermediate WAV and MIDI mute");
  return 0;

@@ -106,6 +106,13 @@ int main(void){
     raw=fopen("captured.raw","rb");assert(raw&&fread(out,4,2400,raw)==2400&&fgetc(raw)==EOF&&!fclose(raw)&&!memcmp(out,ref,sizeof ref));
     assert(out[0]==0&&out[1200*2]==1000);
     puts("PASS: real ALSA render of sample-accurate mixer automation is byte-exact");
+    assert(!unlink("captured.raw"));
+    assert(ar_stock_edit(&t.stock,1,"80 5000 0 0 0 0")&&ar_stock_edit(&t.stock,AR_MIX_MASTER,"0 0 36 4 1 50"));
+    assert(ar_session_media_audio(&m,&synth,&t,&s));
+    for(unsigned off=0;off<2400;){unsigned n=2400-off>AR_BLOCK?AR_BLOCK:2400-off;assert(ar_mix(&m,off,n,ref+off*2));off+=n;}
+    ar_media_close(&m);ar_synth_free(&synth);p=ar_play_start(&t,&s,0,"capture",40);assert(p);st=await(p);assert(st.state==AR_PLAY_FINISHED);ar_play_free(p);
+    raw=fopen("captured.raw","rb");assert(raw&&fread(out,4,2400,raw)==2400&&fgetc(raw)==EOF&&!fclose(raw)&&!memcmp(out,ref,sizeof ref));
+    puts("PASS: real ALSA stock DSP + automation byte-exact offline/live");
     ar_timeline_free(&t);ar_song_free(&s);
     puts("PASS: device/render failure isolation, end guard, repeated queue stop and worker cleanup");
     return 0;

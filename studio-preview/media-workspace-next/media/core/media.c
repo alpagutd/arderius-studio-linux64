@@ -36,7 +36,40 @@ int ar_source_open(ArSource *s,unsigned kind,const char *path){
 void ar_source_close(ArSource *s){if(s->file)ar_fclose(s->file);memset(s,0,sizeof *s);}
 int ar_source_audio(ArSource *s,uint64_t at,unsigned n,int16_t *out){if(!s->file||s->kind!=AR_AUDIO||n>AR_BLOCK||at>s->ticks||n>s->ticks-at)return 0;unsigned char b[AR_BLOCK*4];unsigned ch=s->channels;if(!seekpos(s->file,(uint64_t)s->offset+at*ch*2)||!readn(s->file,b,n*ch*2))return 0;for(unsigned i=0;i<n;i++){out[i*2]=(int16_t)le16(b+i*ch*2);out[i*2+1]=ch==2?(int16_t)le16(b+i*4+2):out[i*2];}return 1;}
 int ar_source_video(ArSource *s,uint64_t at,unsigned char *bgr){return s->file&&s->kind==AR_VIDEO&&at<s->ticks&&seekpos(s->file,(uint64_t)s->offset+at/AR_VSTEP*AR_VBYTES)&&readn(s->file,bgr,AR_VBYTES);}
-static int media_open(ArMedia *m,const ArTimeline *t,int audioOnly){memset(m,0,sizeof *m);if(!ar_timeline_valid(t))return 0;m->timeline=t;m->count=t->count;if(!m->count)return 1;m->sources=calloc(m->count,sizeof *m->sources);if(!m->sources)return 0;for(size_t i=0;i<m->count;i++){const ArClip *c=t->clips+i;if(audioOnly&&c->kind==AR_VIDEO)continue;if(!ar_source_open(&m->sources[i],c->kind,c->path)||c->in>m->sources[i].ticks||c->len>m->sources[i].ticks-c->in){ar_media_close(m);return 0;}}return 1;}
+/* Coefficients are prepared once. No per-sample allocation or I/O;
+ * stereo-linked compression avoids image shift. A discontinuous seek or
+ * loop wrap resets these short-memory processors; a split block does not. */
+typedef struct {double hp,lp,threshold,slope,attack,release,hist_hp[2],hist_lp[2],envelope;uint64_t next;int started;} StockState;
+struct ArStockRuntime {StockState strip[AR_MIX_STRIPS];};
+static double filter_alpha(double hz){return 1-exp(-6.283185307179586*hz/AR_RATE);}
+static int stock_prepare(ArMedia *m,const ArTimeline *t){
+ if(!ar_stock_count(&t->stock))return 1;
+ m->stock=calloc(1,sizeof *m->stock);if(!m->stock)return 0;
+ for(unsigned i=0;i<AR_MIX_STRIPS;i++){
+  ArStockFx c=t->stock.strip[i];StockState *s=m->stock->strip+i;if(!ar_stock_active(c))continue;
+  if(c.hp)s->hp=filter_alpha(c.hp);if(c.lp)s->lp=filter_alpha(c.lp);
+  if(c.threshold){s->threshold=32768*pow(10,-c.threshold/20.0);s->slope=1.0/c.ratio-1;
+   s->attack=1-exp(-1000.0/(c.attack*AR_RATE));s->release=1-exp(-1000.0/(c.release*AR_RATE));}
+ }return 1;
+}
+static void stock_process(ArMedia *m,unsigned id,uint64_t at,unsigned n,double *lane){
+ if(!m->stock||!ar_stock_active(m->timeline->stock.strip[id-1])||!n)return;
+ StockState *s=m->stock->strip+id-1;
+ if(!s->started||at!=s->next){memset(s->hist_hp,0,sizeof s->hist_hp);memset(s->hist_lp,0,sizeof s->hist_lp);s->envelope=0;}
+ s->started=1;s->next=at+n;
+ for(unsigned i=0;i<n;i++){
+  for(unsigned ch=0;ch<2;ch++){double x=lane[2*i+ch];
+   if(s->hp){s->hist_hp[ch]+=s->hp*(x-s->hist_hp[ch]);x-=s->hist_hp[ch];}
+   if(s->lp){s->hist_lp[ch]+=s->lp*(x-s->hist_lp[ch]);x=s->hist_lp[ch];}
+   lane[2*i+ch]=x;
+  }
+  if(s->threshold){double peak=fmax(fabs(lane[2*i]),fabs(lane[2*i+1]));
+   s->envelope+=(peak>s->envelope?s->attack:s->release)*(peak-s->envelope);
+   if(s->envelope>s->threshold){double gain=pow(s->envelope/s->threshold,s->slope);lane[2*i]*=gain;lane[2*i+1]*=gain;}
+  }
+ }
+}
+static int media_open(ArMedia *m,const ArTimeline *t,int audioOnly){memset(m,0,sizeof *m);if(!ar_timeline_valid(t))return 0;m->timeline=t;m->count=t->count;if(!stock_prepare(m,t))return 0;if(!m->count)return 1;m->sources=calloc(m->count,sizeof *m->sources);if(!m->sources){ar_media_close(m);return 0;}for(size_t i=0;i<m->count;i++){const ArClip *c=t->clips+i;if(audioOnly&&c->kind==AR_VIDEO)continue;if(!ar_source_open(&m->sources[i],c->kind,c->path)||c->in>m->sources[i].ticks||c->len>m->sources[i].ticks-c->in){ar_media_close(m);return 0;}}return 1;}
 int ar_media_open(ArMedia *m,const ArTimeline *t){return media_open(m,t,0);}
 int ar_media_open_audio(ArMedia *m,const ArTimeline *t){return media_open(m,t,1);}
 /* Small LRU of decoded stereo PCM pages; indexed by source and absolute
@@ -81,7 +114,7 @@ static int media_audio(ArMedia *m,size_t source,uint64_t at,unsigned n,int16_t *
  }
  return 1;
 }
-void ar_media_close(ArMedia *m){free(m->pcm_cache);if(m->sources){for(size_t i=0;i<m->count;i++)ar_source_close(m->sources+i);free(m->sources);}memset(m,0,sizeof *m);}
+void ar_media_close(ArMedia *m){free(m->stock);free(m->pcm_cache);if(m->sources){for(size_t i=0;i<m->count;i++)ar_source_close(m->sources+i);free(m->sources);}memset(m,0,sizeof *m);}
 void ar_media_extra(ArMedia *m,void *ctx,ArExtraMix mix,uint64_t duration){m->extra=ctx;m->extra_mix=mix;m->extra_duration=duration;}
 uint64_t ar_media_duration(const ArMedia *m){uint64_t n=ar_duration(m->timeline);return n<m->extra_duration?m->extra_duration:n;}
 static int16_t clamp(double x){return x>32767?32767:x< -32768?-32768:(int16_t)x;}
@@ -118,6 +151,7 @@ static void bus_meter(ArMixMeters *meters,unsigned id,const double *lane,unsigne
  for(unsigned i=0;i<n*2;i++){double q=lane[i]<0?-lane[i]:lane[i];if(q>meters->peak[id-1][i%2])meters->peak[id-1][i%2]=q;}
 }
 static int insert(ArMedia *m,unsigned id,uint64_t at,unsigned n,double *lane){
+ stock_process(m,id,at,n,lane);
  if(!m->insert)return 1;
  if(!m->insert(m->insert_ctx,id,at,n,lane))return 0;
  for(unsigned i=0;i<n*2;i++)if(!isfinite(lane[i]))return 0;

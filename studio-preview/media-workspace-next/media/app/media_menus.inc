@@ -277,7 +277,7 @@ static void mixer_draw(void){
         for(size_t j=0;j<tl.count;j++)if(tl.clips[j].track==i)clips++;
         rect(x,y,93,89,i==track?0xD5E6E4:WHITE);
         snprintf(b,sizeof b,"T%u",i+1);txt(x+5,y+5,INK,b);
-        snprintf(b,sizeof b,"%u clips",clips);txt(x+5,y+24,MUTED,b);button(x+64,y+22,25,"A",automation_points(i+1)>0);
+        snprintf(b,sizeof b,"%u clips",clips);txt(x+5,y+24,MUTED,b);button(x+64,y+22,25,"A",automation_points(i+1)>0);button(x+57,y,32,"DSP",ar_stock_active(tl.stock.strip[i]));
         button(x+4,y+53,39,"M",!!(tl.mute&(1u<<i)));
         button(x+48,y+53,39,"S",!!(tl.solo&(1u<<i)));
     }
@@ -287,16 +287,16 @@ static void mixer_draw(void){
         for(size_t j=0;j<song.count;j++)if(song.parts[j].track==i)parts++;
         rect(x,y,93,82,i==mtrack?0xD5E6E4:WHITE);
         snprintf(b,sizeof b,"CH%02u",i+1);txt(x+5,y+5,INK,b);
-        snprintf(b,sizeof b,"%u parts",parts);txt(x+5,y+23,MUTED,b);button(x+64,y+22,25,"A",automation_points(AR_TRACKS+i+1)>0);
+        snprintf(b,sizeof b,"%u parts",parts);txt(x+5,y+23,MUTED,b);button(x+64,y+22,25,"A",automation_points(AR_TRACKS+i+1)>0);button(x+57,y,32,"DSP",ar_stock_active(tl.stock.strip[AR_TRACKS+i]));
         button(x+4,y+48,39,"M",!!(song.mute&(1u<<i)));
         button(x+48,y+48,39,"S",!!(song.solo&(1u<<i)));
     }
-    txt(12,399,INK,"MASTER OUTPUT");button(600,395,90,"AUX auto",automation_points(AR_MIX_RETURN)>0);button(694,395,90,"Master A",automation_points(AR_MIX_MASTER)>0);
+    txt(12,399,INK,"MASTER OUTPUT");button(390,395,100,"AUX DSP",ar_stock_active(tl.stock.strip[AR_MIX_RETURN-1]));button(495,395,100,"Master DSP",ar_stock_active(tl.stock.strip[AR_MIX_MASTER-1]));button(600,395,90,"AUX auto",automation_points(AR_MIX_RETURN)>0);button(694,395,90,"Master A",automation_points(AR_MIX_MASTER)>0);
     ArAudioStats stats;ar_audio_stats_init(&stats);ArMedia m;
     if(!pcm_peaks(stats.peak)&&open_combined(&m)){int16_t samples[AR_BLOCK*2];if(ar_mix(&m,cursor,AR_BLOCK,samples))ar_audio_stats_push(&stats,samples,AR_BLOCK);ar_media_close(&m);}
     for(unsigned i=0;i<2;i++){int y=423+(int)i*22;txt(12,y,INK,i?"R":"L");rect(32,y,520,16,PANEL);rect(32,y,(int)(stats.peak[i]*520u/32768u),16,stats.peak[i]>=32767?WARNING:ACCENT);}
     char b[64];posstr(b,sizeof b,cursor);txt(578,423,INK,b);
-    txt(12,488,MUTED,"M mute | S solo | A automation | F7/F8 Undo/Redo | Auto cursor sets sample");
+    txt(12,488,MUTED,"M mute | S solo | A automation | DSP stock effects | F7/F8 Undo/Redo");
     rect(12,526,775,1,EDGE);text(14,534,WARNING,status,86);
     if(dirty||midi_dirty)txt(713,534,WARNING,"Modified");
 }
@@ -310,12 +310,13 @@ static int mixer_mouse(int x,int y,int press){
         else if(x>=447&&x<559)automation_cursor_open();else if(x>=564&&x<674)automation_open(auto_strip);
         return 1;
     }
-    if(y>=395&&y<418){if(x>=600&&x<690)automation_open(AR_MIX_RETURN);else if(x>=694&&x<784)automation_open(AR_MIX_MASTER);return 1;}
+    if(y>=395&&y<418){if(x>=390&&x<490)stock_open(AR_MIX_RETURN);else if(x>=495&&x<595)stock_open(AR_MIX_MASTER);else if(x>=600&&x<690)automation_open(AR_MIX_RETURN);else if(x>=694&&x<784)automation_open(AR_MIX_MASTER);return 1;}
     if(x<12||x>=788)return 0;
     unsigned col=(unsigned)(x-12)/97;int local=(x-12)%97;
     if(col>=8||local>=93)return 0;
     if(y>=94&&y<183){
         if(y>=147&&y<170){if(local>=4&&local<43)media_route(0,0,col);else if(local>=48&&local<87)media_route(1,0,col);}
+        else if(y<116&&local>=57&&local<89)stock_open(col+1);
         else if(y>=116&&y<139&&local>=64&&local<89)automation_open(col+1);
         else{session_cursor(0);track=col;}
         return 1;
@@ -324,6 +325,7 @@ static int mixer_mouse(int x,int y,int press){
         unsigned row=(unsigned)(y-218)/86,ch=row*8+col;int local_y=(y-218)%86;
         if(ch>=AR_MIDI_TRACKS||local_y>=82)return 0;
         if(local_y>=48&&local_y<71){if(local>=4&&local<43)media_route(0,1,ch);else if(local>=48&&local<87)media_route(1,1,ch);}
+        else if(local_y<22&&local>=57&&local<89)stock_open(AR_TRACKS+ch+1);
         else if(local_y>=22&&local_y<45&&local>=64&&local<89)automation_open(AR_TRACKS+ch+1);
         else{session_cursor(2);mtrack=ch;track_top=ch>=MROWS?ch-MROWS+1:0;mpart=0;piano=0;ar_note_selection_clear(&mselection);mnote=SIZE_MAX;
             for(size_t i=0;i<song.count;i++)if(song.parts[i].track==ch){mpart=song.parts[i].id;mpiano();break;}}

@@ -46,6 +46,11 @@ int main(int argc,char **argv){
         assert(ar_auto_value(&t.automation,AR_MIX_MASTER,AR_AUTO_GAIN,6000,100)==50);
         assert(ar_auto_value(&t.automation,AR_MIX_MASTER,AR_AUTO_GAIN,12000,100)==100);
         puts("PASS: native master automation points, interpolation and ARM04 readback");
+    }else if(argc==3&&!strcmp(argv[1],"--check-stock")){
+        assert(ar_session_load(&t,&s,argv[2])&&t.automation.count==2);
+        ArStockFx c=t.stock.strip[AR_MIX_MASTER-1];
+        assert(c.hp==80&&c.lp==12000&&c.threshold==18&&c.ratio==4&&c.attack==10&&c.release==100&&!c.bypass);
+        puts("PASS: native master stock DSP ARM05 readback");
     }else if(argc==3&&!strcmp(argv[1],"--check-marks")){
         assert(ar_session_load(&t,&s,argv[2])&&t.count==0&&s.count==1);
         AmMidi *m=&s.parts[0].pattern->notes;assert(m->count==3);

@@ -140,6 +140,16 @@ public:
         if(ok){measured=false;status="Automation updated (Undo available)";}else status="Invalid automation point / nothing to remove";
         drawView();
     }
+    void stockEdit(){
+        if(s.transportActive){status="Stop playback before editing stock DSP";drawView();return;}
+        ArStockFx c=s.timeline.stock.strip[id-1];char input[80],title[100];
+        std::snprintf(input,sizeof input,"%u %u %u %u %u %u",c.hp,c.lp,c.threshold,c.ratio,c.attack,c.release);
+        std::snprintf(title,sizeof title,"Stock DSP %s (%s)",name(id).c_str(),c.bypass?"bypassed":ar_stock_active(c)?"active":"off");
+        if(!ask(title,"HP Hz LP Hz -dB Ratio Attack Release | ON/BYPASS/OFF",input,sizeof input))return;
+        bool ok=s.editTimeline([&]{return ar_stock_edit(&s.timeline.stock,id,input)!=0;});
+        if(ok){measured=false;status="Stock DSP updated (Undo available)";}else status="Invalid stock DSP settings";
+        drawView();
+    }
     void controls(){
         auto c=strip(id);char text[80];std::snprintf(text,sizeof text,"%u %d %u",c.gain,c.pan,c.send);
         if(!ask("Mixer channel","Gain 0..200 % | Pan -100..100 | Send 0..100 %",text,sizeof text))return;
@@ -183,7 +193,7 @@ public:
         if(wide())drawStrips();else drawList();
         char summary[128];auto c=shown(id);std::snprintf(summary,sizeof summary,"%s | Gain %u%% | Pan %s | Send %u%% | %s",kind(id),c.gain,panLabel(c.pan).c_str(),c.send,flags(id).c_str());
         unsigned total=0,on=0;for(const auto &fx:s.rack.slots)if(fx.bus==id){total++;if(!fx.bypass)on++;}
-        line(size.y-3,std::string(summary)+" | FX "+std::to_string(on)+"/"+std::to_string(total)+" | A "+std::to_string(pointCount(id))+" @"+std::to_string(automationAt()),bar);line(size.y-2,"M mute S solo [/] pan J/K send A auto C cursor F8 peak",field);line(size.y-1,s.transportActive?s.transport:status,bar);
+        line(size.y-3,std::string(summary)+" | FX "+std::to_string(on)+"/"+std::to_string(total)+(ar_stock_active(s.timeline.stock.strip[id-1])?" | DSP ON":s.timeline.stock.strip[id-1].bypass?" | DSP BYPASS":" | DSP OFF")+" | A "+std::to_string(pointCount(id))+" @"+std::to_string(automationAt()),bar);line(size.y-2,"M mute S solo [/] pan J/K send A auto C cursor D DSP F8 peak",field);line(size.y-1,s.transportActive?s.transport:status,bar);
     }
     void handleEvent(TEvent &e)override{
         if(e.what==evMouseDown){
@@ -212,7 +222,7 @@ public:
                 switch(e.keyDown.text[0]){
                 case 'm':case 'M':toggle(false);break;case 's':case 'S':toggle(true);break;
                 case '[':adjustPan(-10);break;case ']':adjustPan(10);break;
-                case 'j':case 'J':adjustSend(-5);break;case 'k':case 'K':adjustSend(5);break;case 'a':case 'A':automationEdit();break;case 'c':case 'C':automationCursor();break;
+                case 'j':case 'J':adjustSend(-5);break;case 'k':case 'K':adjustSend(5);break;case 'a':case 'A':automationEdit();break;case 'c':case 'C':automationCursor();break;case 'd':case 'D':stockEdit();break;
                 default:TView::handleEvent(e);return;
                 }
             }else{TView::handleEvent(e);return;}

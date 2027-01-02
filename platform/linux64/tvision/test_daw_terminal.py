@@ -352,6 +352,12 @@ with tempfile.TemporaryDirectory(prefix="ard-auto-pty-") as tmp:
         t.send(b"\x1a");t.pump(.2);t.send(b"\x19");t.pump(.2)
         t.send(b"\x1bOQ");t.wait_until(lambda:doc.read_bytes()!=original,"automation saved")
         subprocess.run([str(fixture),"--check-auto",str(doc)],check=True)
+        old_stock=doc.read_bytes()
+        t.send(b"d");t.wait_screen("Stock DSP MASTER")
+        t.send(b"\x1b[F"+b"\x7f"*30+b"80 12000 18 4 10 100");t.pump(.2);t.send(b"\t");t.pump(.15);t.send(b"\r");t.wait_screen("Stock DSP updated")
+        t.send(b"\x1a");t.pump(.2);t.send(b"\x19");t.pump(.2)
+        t.send(b"\x1bOQ");t.wait_until(lambda:doc.read_bytes()!=old_stock,"stock DSP saved")
+        subprocess.run([str(fixture),"--check-stock",str(doc)],check=True)
         t.exit()
 print("PASS: real terminal mixer automation, exact cursor, Undo/Redo and ARM04")
 

@@ -14,10 +14,11 @@ typedef int (*ArMidiChannelMix)(void *ctx,unsigned track,uint64_t at,unsigned n,
 typedef int (*ArInsertProcess)(void *ctx,unsigned id,uint64_t at,unsigned n,double *stereo);
 typedef struct {double peak[AR_MIX_STRIPS][2];} ArMixMeters;
 typedef struct ArPcmCache ArPcmCache;
+typedef struct ArStockRuntime ArStockRuntime;
 typedef struct {size_t bytes;uint64_t hits,misses,source_frames;} ArPcmCacheStats;
 #define AR_PCM_CACHE_BUDGET (256u*1024u)
 typedef struct {ArSource *sources;size_t count;const ArTimeline *timeline;void *extra;ArExtraMix extra_mix;uint64_t extra_duration;void *midi_ctx;ArMidiChannelMix midi_mix;unsigned midi_mute,midi_solo;
- void *insert_ctx;ArInsertProcess insert;ArPcmCache *pcm_cache;} ArMedia;
+ void *insert_ctx;ArInsertProcess insert;ArPcmCache *pcm_cache;ArStockRuntime *stock;} ArMedia;
 void ar_media_extra(ArMedia *m,void *ctx,ArExtraMix mix,uint64_t duration);
 void ar_media_midi(ArMedia *m,void *ctx,ArMidiChannelMix mix,unsigned mute,unsigned solo,uint64_t duration);
 /* Optional in-process native insert adapter. Called pre-fader on each bus.

@@ -8,10 +8,26 @@ static void automation_open(unsigned id){
 static void automation_cursor_open(void){
     pcm_stop();modal=19;snprintf(input,sizeof input,"%llu",(unsigned long long)cursor);msg("Enter absolute PCM sample at 48 kHz.");
 }
+static void stock_open(unsigned id){
+    if(!id||id>AR_MIX_STRIPS)return;pcm_stop();auto_strip=id;modal=20;
+    ArStockFx c=tl.stock.strip[id-1];snprintf(input,sizeof input,"%u %u %u %u %u %u",c.hp,c.lp,c.threshold,c.ratio,c.attack,c.release);
+    msg("Edit stock processors; zero disables. ON/BYPASS/OFF.");
+}
 static void automation_draw(void){
     char b[150];rect(50,90,700,410,INK);rect(52,92,696,406,WHITE);rect(52,92,696,25,PANEL);
     if(modal==19){txt(63,96,INK,"AUTOMATION CURSOR");txt(62,127,MUTED,"Absolute PCM sample (48000 = 1 second).");}
-    else{
+    else if(modal==20){
+        ArStockFx c=tl.stock.strip[auto_strip-1];
+        const char *name=auto_strip==AR_MIX_MASTER?"MASTER":auto_strip==AR_MIX_RETURN?"AUX RETURN":tl.layout.names[auto_strip-1];
+        snprintf(b,sizeof b,"STOCK DSP | %.64s | %s",name,c.bypass?"BYPASSED":ar_stock_active(c)?"ACTIVE":"OFF");txt(63,96,INK,b);
+        txt(62,127,MUTED,"High-pass Hz | Low-pass Hz | Threshold below FS dB | Ratio | Attack ms | Release ms");
+        txt(62,149,MUTED,"Example: 80 12000 18 4 10 100  (six integer values)");
+        txt(62,177,INK,"HP 20..12000 | LP 40..20000 | 0 disables each filter.");
+        txt(62,199,INK,"Compressor threshold 1..60 | ratio 2..20 | attack 1..100 | release 5..250.");
+        txt(62,221,INK,"Compressor off: threshold, ratio, attack, release all zero.");
+        txt(62,250,MUTED,"BYPASS retains settings; ON restores; OFF clears all.");
+        txt(62,272,MUTED,"Pre-fader, before plugin inserts. Seek/loop wrap resets filter state.");
+    }else{
         const char *name=auto_strip==AR_MIX_MASTER?"MASTER":auto_strip==AR_MIX_RETURN?"AUX RETURN":tl.layout.names[auto_strip-1];
         snprintf(b,sizeof b,"AUTOMATION | %.64s | sample %llu",name,(unsigned long long)cursor);txt(63,96,INK,b);
         txt(62,127,MUTED,"G 100 L = gain linear | P -40 S = pan step | S 25 L = send");
@@ -30,6 +46,9 @@ static void automation_draw(void){
     button(62,442,110,"Apply",1);button(178,442,100,"Cancel",0);text(66,476,WARNING,status,83);
 }
 static void automation_apply(void){
+    if(modal==20){ArTimeline b;if(!snapshot(&b))return;
+        if(!ar_stock_edit(&tl.stock,auto_strip,input)){ar_timeline_free(&b);msg("Invalid stock DSP settings.");return;}
+        done(&b,1,"Stock DSP updated (Undo available).");modal=0;return;}
     if(modal==19){uint64_t at;if(!ar_auto_parse_sample(input,&at)||at>session_end()){msg("Sample outside session.");return;}
         cursor=at;mcursor=ar_session_tick(&song,at);reveal();modal=0;msg("Automation cursor set.");return;}
     if(cursor>session_end()){msg("Automation cursor outside session.");return;}

@@ -15,6 +15,17 @@
 #define AR_MIX_STRIPS AR_MIX_MASTER
 typedef struct {uint8_t gain;int8_t pan;uint8_t send;} ArMixStrip;
 typedef struct {ArMixStrip strip[AR_MIX_STRIPS];} ArMixer;
+/* Stock pre-fader tone filters and linked stereo compressor.
+   Threshold is positive dB below full scale; zero disables compressor.
+   A zero cutoff disables that filter. Bypass retains the configuration. */
+typedef struct {uint16_t hp,lp;uint8_t threshold,ratio,attack,release,bypass;} ArStockFx;
+typedef struct {ArStockFx strip[AR_MIX_STRIPS];} ArStockRack;
+int ar_stock_valid(const ArStockRack *r);
+int ar_stock_active(ArStockFx c);
+int ar_stock_count(const ArStockRack *r);
+int ar_stock_edit(ArStockRack *r,unsigned id,const char *text);
+int ar_stock_write(const ArStockRack *r,ArFile *f);
+int ar_stock_read(ArStockRack *r,ArFile *f);
 void ar_mixer_init(ArMixer *m);
 int ar_mixer_valid(const ArMixer *m);
 int ar_mixer_set(ArMixer *m,unsigned id,int gain,int pan,int send);
@@ -49,7 +60,7 @@ typedef struct {
 /* All times use 48 kHz integer ticks. Assets are disk references, not copies. */
 typedef enum {AR_AUDIO=1,AR_VIDEO=2} ArKind;
 typedef struct {uint32_t id,kind,track; uint64_t start,in,len; int gain,pan; uint64_t fadein,fadeout; char path[AR_PATH];} ArClip;
-typedef struct {ArClip *clips; size_t count,cap; uint32_t next; unsigned mute,solo; ArTrackLayout layout;ArMixer mixer;ArAutomation automation;} ArTimeline;
+typedef struct {ArClip *clips; size_t count,cap; uint32_t next; unsigned mute,solo; ArTrackLayout layout;ArMixer mixer;ArAutomation automation;ArStockRack stock;} ArTimeline;
 void ar_tracks_init(ArTrackLayout *layout);
 int ar_tracks_valid(const ArTrackLayout *layout);
 unsigned ar_track_id(ArLaneKind kind,unsigned slot);

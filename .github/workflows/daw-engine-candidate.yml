@@ -1,7 +1,7 @@
 name: DAW engine candidate
 on:
   push:
-    branches: [daw-engine-d1, daw-engine-d2, daw-engine-d22, daw-engine-d23, daw-engine-d24, daw-engine-d31, daw-engine-d32, daw-engine-d33, daw-engine-d41, daw-engine-d42, daw-engine-d43, daw-engine-d51]
+    branches: [daw-engine-d1, daw-engine-d2, daw-engine-d22, daw-engine-d23, daw-engine-d24, daw-engine-d31, daw-engine-d32, daw-engine-d33, daw-engine-d41, daw-engine-d42, daw-engine-d43, daw-engine-d51, daw-engine-d52]
   workflow_dispatch:
 permissions:
   contents: read

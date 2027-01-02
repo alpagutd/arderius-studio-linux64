@@ -100,6 +100,13 @@ click 260 99
 xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/automation.arm";xdotool key Return
 for i in {1..100};do [[ -s automation.arm ]]&&break;sleep .1;done
 "$B/test-tvision-daw" --check-auto "$W/automation.arm"
+click 540 458 # Master DSP
+xdotool key F2;xdotool type --clearmodifiers "80 12000 18 4 10 100";xdotool key Return
+xdotool key F7 F8
+click 260 99
+xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/stock.arm";xdotool key Return
+for i in {1..100};do [[ -s stock.arm ]]&&break;sleep .1;done
+"$B/test-tvision-daw" --check-stock "$W/stock.arm"
 
 
 

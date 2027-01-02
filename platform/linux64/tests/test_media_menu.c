@@ -170,6 +170,12 @@ int main(void){
     ar_timeline_init(&t);ar_song_init(&s);assert(ar_session_load(&t,&s,"automation.arm")&&t.automation.count==2);
     ar_timeline_free(&t);ar_song_free(&s);
     puts("PASS: X11 mixer master automation, exact cursor, Undo/Redo and project readback");
+    click_at(540,404+YOFF);assert(modal==20&&auto_strip==AR_MIX_MASTER);strcpy(input,"80 12000 18 4 10 100");modal_apply();assert(!modal&&ar_stock_active(tl.stock.strip[AR_MIX_MASTER-1]));
+    command(1,MM_UNDO);assert(!ar_stock_active(tl.stock.strip[AR_MIX_MASTER-1]));command(1,MM_REDO);assert(ar_stock_active(tl.stock.strip[AR_MIX_MASTER-1]));
+    command(0,MM_SAVE);strcpy(input,"stock.arm");modal_apply();assert(!modal);
+    ar_timeline_init(&t);ar_song_init(&s);assert(ar_session_load(&t,&s,"stock.arm")&&t.stock.strip[AR_MIX_MASTER-1].threshold==18&&t.stock.strip[AR_MIX_MASTER-1].lp==12000);
+    ar_timeline_free(&t);ar_song_free(&s);
+    puts("PASS: X11 stock DSP actual mixer button, Undo/Redo and ARM05 readback");
     ar_soundfonts_free(&system_fonts);ar_file_free(&browser);ar_history_clear(&history);ar_history_clear(&mh);
     ar_timeline_free(&tl);ar_song_free(&song);ar_synth_free(&session_synth);
     puts("PASS: nine shared dropdown groups, disabled items, keyboard, edit dispatch, common mixer routing, Piano Roll, measured benchmark and saved session");
