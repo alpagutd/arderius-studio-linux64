@@ -1,13 +1,13 @@
 /* Application binding for shared directory browser and dropdown geometry. */
 enum{M_NEW=1,M_OPEN,M_SAVE,M_SAVE_AS,M_PDF,M_EXIT,M_UNDO,M_REDO,M_EDIT_TEXT,M_DELETE,
- M_PAGE,M_SHEET,M_TEXT,M_DRAW_TEXT,M_TABLE,M_CHART,M_IMAGE,M_RECT,M_ELLIPSE,M_FRONT,M_BACK,M_LINK,M_PREV,M_NEXT,M_ADD_PAGE,M_WIZARD,M_DEMO,M_IMPORT_SHEET,M_ABOUT,M_WORD_NEW,M_SHEET_NEW,M_DTP_NEW,M_WORD_BOLD,M_WORD_SMALLER,M_WORD_LARGER,M_WORD_ALIGN,M_SELECT_ALL,M_CHART_TOGGLE,M_BIND_CHART,M_EDIT_CELL,M_FIND,M_REPLACE,M_FIND_NEXT,M_WORD_CUT,M_WORD_COPY,M_WORD_PASTE,M_WORD_COLOR,M_WORD_LEFT,M_WORD_CENTER,M_WORD_RIGHT,M_WORD_PORTRAIT,M_WORD_LANDSCAPE,M_WORD_MARGIN_LESS,M_WORD_MARGIN_MORE,M_SHEET_COPY,M_SHEET_PASTE,M_SHEET_CLEAR,M_SHEET_FILL_DOWN,M_SHEET_FILL_RIGHT,M_SHEET_GO,M_SHEET_SUM,M_SHEET_AVG,M_SHEET_MIN,M_SHEET_MAX,M_SHEET_COUNT,M_OPEN_TEXT,M_EXPORT_TEXT,M_OPEN_CSV,M_EXPORT_CSV,M_DATABASE,M_WORD_SPELL,M_WORD_SPELL_REPLACE,M_SHEET_VAR,M_SHEET_STDEV,M_SHEET_DET,M_WORD_ITALIC,M_WORD_UNDER,M_WORD_JUSTIFY,M_WORD_FONT0,M_WORD_FONT1,M_WORD_FONT2,M_WORD_FONT3,M_WORD_FONT4,M_WORD_FONT5,M_WORD_CLEAR,M_WORD_INDENT_LESS,M_WORD_INDENT_MORE,M_WORD_SPACE_LESS,M_WORD_SPACE_MORE,M_WORD_AFTER_LESS,M_WORD_AFTER_MORE,M_WORD_HEADING,M_WORD_BODY,M_WORD_PARA_CLEAR,M_STORY_BACK,M_WORD_FONT_FIND,M_WORD_FONT_IMPORT,M_WORD_FONT_FOLDER,M_WORD_FONT_REFRESH,M_LUA_MACRO,M_PAPER_SETUP,M_ZOOM_SETUP,M_FIT_PAGE,M_FIT_WIDTH};
+ M_PAGE,M_SHEET,M_TEXT,M_DRAW_TEXT,M_TABLE,M_CHART,M_IMAGE,M_RECT,M_ELLIPSE,M_FRONT,M_BACK,M_LINK,M_PREV,M_NEXT,M_ADD_PAGE,M_WIZARD,M_DEMO,M_IMPORT_SHEET,M_ABOUT,M_WORD_NEW,M_SHEET_NEW,M_DTP_NEW,M_WORD_BOLD,M_WORD_SMALLER,M_WORD_LARGER,M_WORD_ALIGN,M_SELECT_ALL,M_CHART_TOGGLE,M_BIND_CHART,M_EDIT_CELL,M_FIND,M_REPLACE,M_FIND_NEXT,M_WORD_CUT,M_WORD_COPY,M_WORD_PASTE,M_WORD_COLOR,M_WORD_LEFT,M_WORD_CENTER,M_WORD_RIGHT,M_WORD_PORTRAIT,M_WORD_LANDSCAPE,M_WORD_MARGIN_LESS,M_WORD_MARGIN_MORE,M_SHEET_COPY,M_SHEET_PASTE,M_SHEET_CLEAR,M_SHEET_FILL_DOWN,M_SHEET_FILL_RIGHT,M_SHEET_GO,M_SHEET_SUM,M_SHEET_AVG,M_SHEET_MIN,M_SHEET_MAX,M_SHEET_COUNT,M_OPEN_TEXT,M_EXPORT_TEXT,M_OPEN_CSV,M_EXPORT_CSV,M_DATABASE,M_WORD_SPELL,M_WORD_SPELL_REPLACE,M_SHEET_VAR,M_SHEET_STDEV,M_SHEET_DET,M_WORD_ITALIC,M_WORD_UNDER,M_WORD_JUSTIFY,M_WORD_FONT0,M_WORD_FONT1,M_WORD_FONT2,M_WORD_FONT3,M_WORD_FONT4,M_WORD_FONT5,M_WORD_CLEAR,M_WORD_INDENT_LESS,M_WORD_INDENT_MORE,M_WORD_SPACE_LESS,M_WORD_SPACE_MORE,M_WORD_AFTER_LESS,M_WORD_AFTER_MORE,M_WORD_HEADING,M_WORD_BODY,M_WORD_PARA_CLEAR,M_STORY_BACK,M_WORD_FONT_FIND,M_WORD_FONT_IMPORT,M_WORD_FONT_FOLDER,M_WORD_FONT_REFRESH,M_LUA_MACRO,M_PAPER_SETUP,M_ZOOM_SETUP,M_FIT_PAGE,M_FIT_WIDTH,M_STYLE_BODY,M_STYLE_TITLE,M_STYLE_H1,M_STYLE_H2,M_STYLE_QUOTE,M_STYLE_CAPTION,M_ARRANGE};
 #define MI(l,c) {l,c}
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 static const ArMenuItem fm[]={MI("New",M_NEW),MI("Open...",M_OPEN),MI("Save",M_SAVE),MI("Save As...",M_SAVE_AS),MI("Export PDF...",M_PDF),MI("Exit",M_EXIT)};
 static const ArMenuItem em[]={MI("Undo  F7",M_UNDO),MI("Redo  F8",M_REDO),MI("Edit Text  F2",M_EDIT_TEXT),MI("Edit Table Cell  F2",M_EDIT_CELL),MI("Delete Object",M_DELETE)};
 static const ArMenuItem vm[]={MI("Page Design",M_PAGE),MI("Spreadsheet",M_SHEET),MI("Zoom...",M_ZOOM_SETUP),MI("Fit Page",M_FIT_PAGE),MI("Fit Width",M_FIT_WIDTH)};
 static const ArMenuItem im[]={MI("Text Frame",M_TEXT),MI("Draw Text Frame...",M_DRAW_TEXT),MI("Table Frame",M_TABLE),MI("Live Chart",M_CHART),MI(IMAGE_MENU_LABEL,M_IMAGE),MI("Rectangle",M_RECT),MI("Ellipse",M_ELLIPSE)};
-static const ArMenuItem om[]={MI("Bring to Front",M_FRONT),MI("Send to Back",M_BACK),MI("Link Text Flow",M_LINK),MI("Delete Object",M_DELETE)};
+static const ArMenuItem om[]={MI("Bring to Front",M_FRONT),MI("Send to Back",M_BACK),MI("Arrange Objects...",M_ARRANGE),MI("Link Text Flow",M_LINK),MI("Delete Object",M_DELETE)};
 static const ArMenuItem pm[]={MI("Previous Page",M_PREV),MI("Next Page",M_NEXT),MI("Add Blank Page",M_ADD_PAGE),MI("Paper Size...",M_PAPER_SETUP)};
 static const ArMenuItem tm[]={MI("Report / Catalog Wizard...",M_WIZARD),MI("Load Demo",M_DEMO),MI("Import Worksheet...",M_IMPORT_SHEET)
 #ifdef ARD_LINUX_LUA
@@ -25,7 +25,7 @@ static const ArMenuItem word_fonts[]={
 MI("Find Font...",M_WORD_FONT_FIND),MI("Import Font File...",M_WORD_FONT_IMPORT),MI("Import Font Folder...",M_WORD_FONT_FOLDER),MI("Refresh Font Library",M_WORD_FONT_REFRESH),
 #endif
 MI("Sans",M_WORD_FONT0),MI("Serif",M_WORD_FONT1),MI("Monospace",M_WORD_FONT2),MI("DejaVu Sans",M_WORD_FONT3),MI("DejaVu Serif",M_WORD_FONT4),MI("Liberation Sans",M_WORD_FONT5),MI("Heading 22 pt",M_WORD_HEADING),MI("Body 12 pt",M_WORD_BODY)};
-static const ArMenuItem word_para[]={MI("Decrease First-line Indent",M_WORD_INDENT_LESS),MI("Increase First-line Indent",M_WORD_INDENT_MORE),MI("Decrease Line Spacing",M_WORD_SPACE_LESS),MI("Increase Line Spacing",M_WORD_SPACE_MORE),MI("Decrease Paragraph Gap",M_WORD_AFTER_LESS),MI("Increase Paragraph Gap",M_WORD_AFTER_MORE),MI("Clear Paragraph Format",M_WORD_PARA_CLEAR)};
+static const ArMenuItem word_para[]={MI("Style: Body",M_STYLE_BODY),MI("Style: Title",M_STYLE_TITLE),MI("Style: Heading 1",M_STYLE_H1),MI("Style: Heading 2",M_STYLE_H2),MI("Style: Quote",M_STYLE_QUOTE),MI("Style: Caption",M_STYLE_CAPTION),MI("Decrease First-line Indent",M_WORD_INDENT_LESS),MI("Increase First-line Indent",M_WORD_INDENT_MORE),MI("Decrease Line Spacing",M_WORD_SPACE_LESS),MI("Increase Line Spacing",M_WORD_SPACE_MORE),MI("Decrease Paragraph Gap",M_WORD_AFTER_LESS),MI("Increase Paragraph Gap",M_WORD_AFTER_MORE),MI("Clear Paragraph Format",M_WORD_PARA_CLEAR)};
 static const ArMenuItem story_file[]={MI("Back to Page Layout  Esc",M_STORY_BACK),MI("Save",M_SAVE),MI("Save As...",M_SAVE_AS),MI("Export PDF...",M_PDF)};
 static const ArMenuItem word_layout_menu[]={MI("Portrait",M_WORD_PORTRAIT),MI("Landscape",M_WORD_LANDSCAPE),MI("Narrower Margins",M_WORD_MARGIN_LESS),MI("Wider Margins",M_WORD_MARGIN_MORE),MI("Export PDF...",M_PDF),MI("Paper Size...",M_PAPER_SETUP),MI("Zoom...",M_ZOOM_SETUP),MI("Fit Page",M_FIT_PAGE),MI("Fit Width",M_FIT_WIDTH)};
 #ifdef ARD_LINUX_OFFICE_LIBS
@@ -82,13 +82,14 @@ static int enabled(int a){Frame *f=page_find(&model,selected);switch(a){
 #ifdef ARD_LINUX_TYPOGRAPHY
  case M_WORD_FONT_FIND:return ar_type_available();case M_WORD_FONT_IMPORT:case M_WORD_FONT_FOLDER:case M_WORD_FONT_REFRESH:return ar_font_library_available();
 #endif
+case M_STYLE_BODY:case M_STYLE_TITLE:case M_STYLE_H1:case M_STYLE_H2:case M_STYLE_QUOTE:case M_STYLE_CAPTION:
 case M_WORD_ITALIC:case M_WORD_UNDER:case M_WORD_JUSTIFY:case M_WORD_FONT0:case M_WORD_FONT1:case M_WORD_FONT2:case M_WORD_FONT3:case M_WORD_FONT4:case M_WORD_FONT5:case M_WORD_CLEAR:case M_WORD_INDENT_LESS:case M_WORD_INDENT_MORE:case M_WORD_SPACE_LESS:case M_WORD_SPACE_MORE:case M_WORD_AFTER_LESS:case M_WORD_AFTER_MORE:case M_WORD_HEADING:case M_WORD_BODY:case M_WORD_PARA_CLEAR:
 #ifdef ARD_LINUX_TYPOGRAPHY
  return ar_type_available();
 #else
  return 0;
 #endif
- case M_EDIT_TEXT:case M_LINK:return page_mode&&f&&f->kind==F_TEXT;case M_EDIT_CELL:return model.mode==AR_MODE_SHEET||(page_mode&&f&&f->kind==F_TABLE);case M_DELETE:case M_FRONT:case M_BACK:return page_mode&&f;case M_PREV:return current_page>0;case M_NEXT:return current_page+1<model.page_count;case M_UNDO:return history.cursor>0;case M_REDO:return history.cursor<history.count;default:return 1;}}
+ case M_ARRANGE:return model.mode==AR_MODE_DTP&&page_mode;case M_EDIT_TEXT:case M_LINK:return page_mode&&f&&f->kind==F_TEXT;case M_EDIT_CELL:return model.mode==AR_MODE_SHEET||(page_mode&&f&&f->kind==F_TABLE);case M_DELETE:case M_FRONT:case M_BACK:return page_mode&&f;case M_PREV:return current_page>0;case M_NEXT:return current_page+1<model.page_count;case M_UNDO:return history.cursor>0;case M_REDO:return history.cursor<history.count;default:return 1;}}
 static void run_menu(int a){inline_edit=0;place_kind=placing=0;if(!commit())return;Frame *f=page_find(&model,selected);switch(a){
 #ifdef ARD_LINUX_LUA
  case M_LUA_MACRO:picker_open(12);break;
@@ -103,6 +104,7 @@ static void run_menu(int a){inline_edit=0;place_kind=placing=0;if(!commit())retu
  #endif
  case M_WORD_FONT0:case M_WORD_FONT1:case M_WORD_FONT2:case M_WORD_FONT3:case M_WORD_FONT4:case M_WORD_FONT5:word_style(a-M_WORD_FONT0+20);break;
  case M_WORD_CLEAR:word_style(26);break;case M_WORD_INDENT_LESS:case M_WORD_INDENT_MORE:case M_WORD_SPACE_LESS:case M_WORD_SPACE_MORE:case M_WORD_AFTER_LESS:case M_WORD_AFTER_MORE:word_style(a-M_WORD_INDENT_LESS+30);break;
+ case M_STYLE_BODY:case M_STYLE_TITLE:case M_STYLE_H1:case M_STYLE_H2:case M_STYLE_QUOTE:case M_STYLE_CAPTION:word_preset((ArParagraphPreset)(a-M_STYLE_BODY));break;
  case M_WORD_HEADING:case M_WORD_BODY:case M_WORD_PARA_CLEAR:word_style(a-M_WORD_HEADING+36);break;
  case M_WORD_BOLD:word_style(1);break;case M_WORD_SMALLER:word_style(2);break;case M_WORD_LARGER:word_style(3);break;case M_WORD_ALIGN:word_style(4);break;case M_SELECT_ALL:word_all();break;
  case M_OPEN_TEXT:action(8);break;case M_EXPORT_TEXT:picker_open(7);break;case M_OPEN_CSV:action(9);break;case M_EXPORT_CSV:picker_open(9);break;
@@ -123,6 +125,7 @@ static void run_menu(int a){inline_edit=0;place_kind=placing=0;if(!commit())retu
  case M_CHART_TOGGLE:sheet_chart=!sheet_chart;visible();break;case M_BIND_CHART:action(5);break;
  case M_PAGE:table_focus=0;page_mode=1;break;case M_SHEET:table_focus=0;page_mode=0;visible();break;
  case M_TEXT:page_mode=1;add_frame(F_TEXT);break;case M_DRAW_TEXT:page_mode=1;draw_tool(F_TEXT);break;case M_TABLE:page_mode=1;add_frame(F_TABLE);break;case M_CHART:page_mode=1;add_frame(F_CHART);break;case M_IMAGE:page_mode=1;add_frame(F_IMAGE);break;case M_RECT:page_mode=1;add_frame(F_RECT);break;case M_ELLIPSE:page_mode=1;add_frame(F_ELLIPSE);break;
+ case M_ARRANGE:snprintf(tool_address,sizeof tool_address,"left%s",f?" ":"");if(f)snprintf(tool_address,sizeof tool_address,"left %u",f->id);pro_open(7);break;
  case M_FRONT:case M_BACK:if(f){barrier();page_layer(&model,selected,a==M_FRONT);dirty=1;}break;case M_LINK:if(f){link_from=selected;message("Choose an empty text frame to continue the story.");}break;
  case M_PREV:page_mode=1;switch_page(-1);break;case M_NEXT:page_mode=1;switch_page(1);break;case M_ADD_PAGE:page_mode=1;if(model.page_count<UINT32_MAX){barrier();current_page=model.page_count++;selected=table_focus=0;layer_view=1;layer_first=0;dirty=1;message("Blank page added.");}break;
  case M_WIZARD:page_mode=1;modal_begin(3,"report");break;case M_DEMO:action(1);break;case M_IMPORT_SHEET:action(7);break;case M_ABOUT:message("Arderius Office 0.01 - native page, sheet and layout editor.");break;

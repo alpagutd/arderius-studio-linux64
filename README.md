@@ -85,7 +85,7 @@ from the current default branch. ARM64 remains a portability target, not a
 supported release platform. See the [roadmap](docs/ROADMAP.md) and
 [technical overview](docs/TECHNICAL-OVERVIEW.md) for limitations.
 
-**Office engine revision 2 (candidate):** preserves R1 CSV/SQL identifiers, UTF-8 BOM handling and MOD arithmetic; adds string-valued formulas, concatenation and conditional text. [Engine notes](docs/OFFICE-ENGINE-R1.md) · [Engine development roadmap](docs/OFFICE-ENGINE-ROADMAP.md), including the proposed Xara LX-inspired DTP object and vector engine.
+**Integrated Office engine R3 / W1 / D1 (candidate):** parsed formula trees and logical values, shared Word/DTP paragraph presets, shape-aware selection and atomic object arrangement. Retains R1/R2 reliable CSV/SQL identifiers and text formulas. [Engine development roadmap](docs/OFFICE-ENGINE-ROADMAP.md).
 
 ## Quick start
 

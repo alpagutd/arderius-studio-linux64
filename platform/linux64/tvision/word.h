@@ -19,6 +19,7 @@ size_t ar_word_end(const ArWordSession *);
 int ar_word_replace(ArWordSession *,const char *text,size_t length);
 int ar_word_erase(ArWordSession *,int backward);
 int ar_word_format(ArWordSession *,ArFormat,unsigned clear,int paragraph);
+int ar_word_preset(ArWordSession *,ArParagraphPreset);
 int ar_word_font(ArWordSession *,const char *name);
 int ar_word_size(ArWordSession *,unsigned point);
 const char *ar_word_current_font(ArWordSession *);

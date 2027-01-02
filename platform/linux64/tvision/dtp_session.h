@@ -13,6 +13,7 @@ int ar_dtp_add(ArOfficeSession *,FrameKind);
 int ar_dtp_image(ArOfficeSession *,const char *);
 int ar_dtp_transform(ArOfficeSession *,ArTransform);
 int ar_dtp_step(ArOfficeSession *,int dx,int dy,int resize);
+int ar_dtp_arrange(ArOfficeSession *,const char *);
 int ar_dtp_delete(ArOfficeSession *);
 int ar_dtp_layer(ArOfficeSession *,int forward);
 int ar_dtp_link(ArOfficeSession *,uint32_t target);

@@ -118,12 +118,23 @@ static void word_apply_size(unsigned size){
  if(change_format(&model,&history,f->id,a,b,(ArFormat){.mask=AR_R_SIZE,.size=size},0)){word_pending_size=0;dirty=1;message("Point size applied. Undo available.");}else message("Point size update failed.");
 }
 #endif
+static void word_preset(ArParagraphPreset preset){
+#ifdef ARD_LINUX_TYPOGRAPHY
+ Frame *f=word_target();if(f&&ar_type_available()&&change_paragraph_preset(&model,&history,f->id,word_lo(),word_hi(),preset)){
+  word_font_clear();word_pending_size=0;dirty=1;message("Paragraph style applied. Undo available.");return;
+ }
+#else
+ (void)preset;
+#endif
+ message("Style unavailable: select a nonempty paragraph and use native typography.");
+}
 static void word_style(int op){
  Frame *f=word_target();if(!f)return;
+ if(op==36||op==37){word_preset(op==36?AR_P_HEADING1:AR_P_BODY);return;}
 #ifdef ARD_LINUX_TYPOGRAPHY
  if(ar_type_available()){
   if(op>=20&&op<=25){word_apply_font(ar_rich_font_name(&f->rich,(unsigned)(op-20)));return;}
-  if(op==26||op==37){word_font_clear();word_pending_size=0;}
+  if(op==26){word_font_clear();word_pending_size=0;}
   size_t a=word_lo(),b=word_hi(),len=strlen(f->text);if(a>len)a=len;if(b>len)b=len;
   int para=op==4||(op>=10&&op<=13)||(op>=30&&op<=35);
   if(para||a==b)ar_paragraph_range(f->text,&a,&b);
@@ -140,8 +151,6 @@ static void word_style(int op){
   else if(op==30||op==31){patch.mask=AR_R_INDENT;int n=(int)q.indent+(op==30?-6:6);patch.indent=n<0?0:n>120?120:(unsigned)n;}
   else if(op==32||op==33){patch.mask=AR_R_SPACE;int n=(int)q.space+(op==32?-3:3);patch.space=n<0?0:n>48?48:(unsigned)n;}
   else if(op==34||op==35){patch.mask=AR_R_AFTER;int n=(int)q.after+(op==34?-6:6);patch.after=n<0?0:n>72?72:(unsigned)n;}
-  else if(op==36){patch.mask=AR_R_SIZE|AR_R_BOLD;patch.size=22;patch.bold=1;}
-  else if(op==37){patch.mask=AR_R_SIZE;patch.size=12;clear=AR_R_CHAR;}
   else if(op==38){ar_paragraph_range(f->text,&a,&b);clear=AR_R_PARA;}
   else return;
   if(change_format(&model,&history,f->id,a,b,patch,clear)){dirty=1;message(para||word_lo()==word_hi()?"Paragraph formatting applied. Undo available.":"Selection formatted. Undo available.");}

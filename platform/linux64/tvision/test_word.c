@@ -50,7 +50,16 @@ int main(int argc,char **argv){
     ar_word_select(&w,strlen("Hello dü"),0);assert(ar_word_erase(&w,1));assert(strstr(ar_word_text(&w),"Hello dnya"));
     assert(ar_word_undo(&w,0));assert(strstr(ar_word_text(&w),"dünya"));
     assert(!ar_word_replace(&w,"\xc3",1)); // no broken UTF-8
-    if(ar_type_available()){assert(ar_word_pdf(&w,"rich.pdf"));pdf_check("rich.pdf");}
+    if(ar_type_available()){
+        size_t second=strlen("Hello dünya\n");ar_word_select(&w,second+2,0);
+        assert(ar_word_preset(&w,AR_P_QUOTE));
+        ArFormat quote=ar_rich_at(&page_word(&w.doc)->rich,second);
+        assert(quote.indent==18&&quote.italic&&quote.size==12&&quote.after==8);
+        assert(ar_rich_at(&page_word(&w.doc)->rich,0).size==18);
+        assert(ar_word_undo(&w,0)&&!(ar_rich_at(&page_word(&w.doc)->rich,second).mask&AR_R_INDENT));
+        assert(ar_word_undo(&w,1)&&ar_rich_at(&page_word(&w.doc)->rich,second).indent==18);
+        assert(ar_word_pdf(&w,"rich.pdf"));pdf_check("rich.pdf");
+    }
     else assert(!getenv("ARDERIUS_REQUIRE_TYPOGRAPHY"));
     assert(ar_word_save(&w,"word.arp",1));
     PageDoc other;page_init(&other);assert(page_new(&other,AR_MODE_SHEET));assert(page_save(&other,"sheet.arp"));page_free(&other);

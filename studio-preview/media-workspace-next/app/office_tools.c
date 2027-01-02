@@ -114,6 +114,7 @@ int ar_csv_export(Sheet *s,const char *path){
   /* Preserve the original spelling of numeric literals; compute formula values.
      For formula results prefer concise decimals which round-trip as a double. */
   if(v.type==SV_NUMBER&&*t=='='){for(int digits=15;digits<=17;digits++){snprintf(b,sizeof b,"%.*g",digits,v.number);if(strtod(b,NULL)==v.number)break;}if(sheet_import_text_marker(b))snprintf(b,sizeof b,"%.16e",v.number);t=b;}
+  else if(v.type==SV_BOOL)t=v.number?"TRUE":"FALSE";
   else if(v.type==SV_ERROR)t=sheet_error(v.error);
   else if(v.type==SV_TEXT)t=sheet_text_value(s,r,target);
   if(ok)ok=csv_field(f,t,v.type==SV_TEXT&&*t=='=');

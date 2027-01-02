@@ -73,6 +73,10 @@ int ar_word_format(ArWordSession *s,ArFormat patch,unsigned clear,int paragraph)
     if(!change_format(&s->doc,&s->history,f->id,a,b,patch,clear))return 0;
     s->dirty=1;return 1;
 }
+int ar_word_preset(ArWordSession *s,ArParagraphPreset preset){
+ Frame *f=current(s);if(!f||!ar_type_available()||!change_paragraph_preset(&s->doc,&s->history,f->id,ar_word_start(s),ar_word_end(s),preset))return 0;
+ ar_word_clear_pending(s);s->dirty=1;return 1;
+}
 int ar_word_font(ArWordSession *s,const char *name){
     Frame *f=current(s);size_t a=ar_word_start(s),b=ar_word_end(s);
     if(!f||!ar_font_name_valid(name)||strlen(name)>=sizeof s->pending_font)return 0;

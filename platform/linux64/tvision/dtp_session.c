@@ -68,6 +68,9 @@ int ar_dtp_step(ArOfficeSession *s,int dx,int dy,int resize){
     else{t.rect.x=bound((int64_t)t.rect.x+dx,page_canvas_width(&s->doc));t.rect.y=bound((int64_t)t.rect.y+dy,page_canvas_height(&s->doc));}
     return ar_dtp_transform(s,t);
 }
+int ar_dtp_arrange(ArOfficeSession *s,const char *spec){
+ if(!mode(s)||!change_arrange_objects(&s->doc,&s->history,s->dtp_page,spec))return 0;s->dirty=1;return 1;
+}
 int ar_dtp_delete(ArOfficeSession *s){
     Frame *f=ar_dtp_selected(s);if(!f||!page_delete(&s->doc,f->id))return 0;
     barrier(s);return ar_dtp_select(s,0);

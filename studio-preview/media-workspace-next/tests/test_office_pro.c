@@ -7,9 +7,46 @@
 static void writef(const char *path,const char *s){FILE *f=fopen(path,"wb");assert(f&&fputs(s,f)>=0&&!fclose(f));}
 static void formula(const char *src,int dr,int dc,const char *expected){char *p=ar_formula_shift(src,dr,dc);assert(p&&!strcmp(p,expected));free(p);}
 static double value(Sheet *s,unsigned r,unsigned c){Sv v=sheet_value(s,r,c);assert(v.type==SV_NUMBER);return v.number;}
+static int logical(Sheet *s,unsigned r,unsigned c){Sv v=sheet_value(s,r,c);assert(v.type==SV_BOOL);return v.number!=0;}
 static void text_is(Sheet *s,unsigned r,unsigned c,const char *expected){Sv v=sheet_value(s,r,c);assert(v.type==SV_TEXT&&v.text&&!strcmp(v.text,expected)&&!strcmp(sheet_text_value(s,r,c),expected));}
 static int enabled(int c){return c!=2;}
+
+static void integrated_dtp(void){
+ PageDoc d;page_init(&d);ArHistory h;ar_history_init(&h,1024*1024);
+ Frame *rect=page_add(&d,0,F_RECT,(ArRect){20,20,80,80});assert(rect);uint32_t rid=rect->id;
+ Frame *ellipse=page_add(&d,0,F_ELLIPSE,(ArRect){20,20,80,80});assert(ellipse);uint32_t eid=ellipse->id;
+ assert(page_hit(&d,0,20,20)==rid&&page_hit(&d,0,60,60)==eid);
+ ArTransform rotation={{20,30,80,40},90,0};ArRect b=ar_bounds(rotation);
+ assert(b.x==40&&b.y==10&&b.w==40&&b.h==80);
+ /* Shapes on the same page align and distribute without touching another page. */
+ Frame *f=page_add(&d,0,F_RECT,(ArRect){220,130,40,40});assert(f);uint32_t cid=f->id;
+ assert(change_arrange_objects(&d,&h,0,"top 1 2 3"));assert(h.count==1&&page_find(&d,cid)->transform.rect.y==20);
+ assert(ar_history_undo(&h,&d)&&page_find(&d,cid)->transform.rect.y==130);
+ assert(ar_history_redo(&h,&d)&&page_find(&d,cid)->transform.rect.y==20);
+ assert(!change_arrange_objects(&d,&h,0,"left 1 999")&&!change_arrange_objects(&d,&h,0,"left 1 1"));
+ assert(page_find(&d,cid)->transform.rect.x==220&&h.count==1);
+ assert(change_arrange_objects(&d,&h,0,"distribute-x 1 2 3"));assert(page_find(&d,eid)->transform.rect.x==120);
+ assert(ar_history_undo(&h,&d)&&page_find(&d,eid)->transform.rect.x==20);
+ assert(change_arrange_objects(&d,&h,0,"right 3")&&page_find(&d,cid)->transform.rect.x==PAGE_W-40);
+ assert(ar_history_undo(&h,&d)&&page_find(&d,cid)->transform.rect.x==220);
+ assert(change_arrange_objects(&d,&h,0,"snap 1 2 3"));
+ d.page_count=2;f=page_add(&d,1,F_RECT,(ArRect){20,20,40,40});assert(f);
+ assert(!change_arrange_objects(&d,&h,0,"left 1 4"));
+ /* Linked story styles applied through a non-root frame share the Word API. */
+ Frame *a=page_add(&d,0,F_TEXT,(ArRect){20,120,100,60});assert(a);uint32_t root=a->id;
+ Frame *z=page_add(&d,1,F_TEXT,(ArRect){20,20,100,60});assert(z);uint32_t tail=z->id;
+ assert(page_set_text(&d,root,"Title\nBody")&&page_link(&d,root,tail));
+ assert(change_paragraph_preset(&d,&h,tail,2,2,AR_P_TITLE));
+ ArFormat q=ar_rich_at(&page_find(&d,root)->rich,0);assert(q.size==28&&q.bold&&q.align==1);
+ assert(!ar_rich_at(&page_find(&d,root)->rich,6).mask);
+ assert(ar_history_undo(&h,&d)&&!ar_rich_at(&page_find(&d,root)->rich,0).mask);
+ assert(ar_history_redo(&h,&d));assert(page_save(&d,"integrated.arp"));PageDoc next;page_init(&next);assert(page_load(&next,"integrated.arp"));
+ assert(ar_rich_at(&page_find(&next,root)->rich,0).size==28&&page_hit(&next,0,20,20)==rid);
+ page_free(&next);ar_history_clear(&h);page_free(&d);
+}
+
 int main(void){
+ integrated_dtp();
  const ArMenuItem a[]={{"Open",1},{"Save",2},{"Exit",3}},b[]={{"Find",4}};const ArMenuGroup groups[]={{"File",a,3},{"Edit",b,1}};ArMenu menu;ar_menu_init(&menu,groups,2);int cmd;assert(ar_menu_key(&menu,68,0,enabled,&cmd)&&menu.hover==0);assert(ar_menu_key(&menu,80,0,enabled,&cmd)&&menu.hover==2);assert(ar_menu_key(&menu,77,0,enabled,&cmd)&&menu.open==1&&menu.hover==0);assert(ar_menu_key(&menu,28,13,enabled,&cmd)&&cmd==4&&menu.open<0);
  size_t at,n;ArWordStats st=ar_word_stats("Stock stock\n\nStockroom, ten.\n");assert(st.words==4&&st.paragraphs==2&&st.lines==4);
  assert(ar_word_find("Stock stock STOCKROOM","stock",1,0,1,&at)&&at==6);assert(!ar_word_find("Stockroom","stock",0,0,1,&at));assert(!ar_word_find("Stock","stock",0,1,0,&at));
@@ -26,7 +63,7 @@ int main(void){
  assert(ar_sheet_fill(&d,&h,(ArCellRange){0,1,0,3},1));assert(!strcmp(sheet_input(s,0,3),"=C1*$A$1"));assert(value(s,0,3)==10000);
  ArRangeStats stats=ar_sheet_stats(s,(ArCellRange){0,0,2,0});assert(stats.numbers==3&&stats.total==60);
  assert(sheet_set(s,6,0,"=IF(A1>5,ROUND(2.345,2),1/0)")&&value(s,6,0)==2.35);
- assert(sheet_set(s,6,1,"=IF(A1<5,1/0,AND(A1>=10,NOT(A1=5)))")&&value(s,6,1)==1);
+ assert(sheet_set(s,6,1,"=IF(A1<5,1/0,AND(A1>=10,NOT(A1=5)))")&&logical(s,6,1)==1);
  assert(sheet_set(s,6,2,"=IF(1,3,IF(0,1/0,2))")&&value(s,6,2)==3);
  assert(sheet_set(s,6,3,"=#REF!")&&sheet_value(s,6,3).error==SE_REF);
  assert(sheet_set(s,6,4,"=IF(0,A7,7)")&&value(s,6,4)==7);
@@ -46,11 +83,31 @@ int main(void){
  assert(sheet_set(s,10,8,"=SUM(A11:B11)")&&value(s,10,8)==0);
  assert(sheet_set(s,10,9,"=\"\""));text_is(s,10,9,"");
  assert(sheet_set(s,10,10,"=\"x")&&sheet_value(s,10,10).error==SE_PARSE);
- assert(sheet_set(s,10,11,"=\"AbC\"=\"abc\"")&&value(s,10,11)==1);
- assert(sheet_set(s,10,12,"=\"1\"=1")&&value(s,10,12)==0);
+ assert(sheet_set(s,10,11,"=\"AbC\"=\"abc\"")&&logical(s,10,11)==1);
+ assert(sheet_set(s,10,12,"=\"1\"=1")&&logical(s,10,12)==0);
  assert(sheet_set(s,10,13,"=N11&\"x\"")&&sheet_value(s,10,13).error==SE_CYCLE);
  assert(sheet_set(s,10,14,"=\"Türkçe \"&\"metin\""));text_is(s,10,14,"Türkçe metin");
  assert(sheet_set(s,10,15,"=\"x\"&A99"));text_is(s,10,15,"x");
+ assert(sheet_set(s,11,0,"=TRUE()")&&logical(s,11,0));
+ assert(sheet_set(s,11,1,"=FALSE")&&!logical(s,11,1));
+ assert(sheet_set(s,11,2,"=ISLOGICAL(A12)")&&logical(s,11,2));
+ assert(sheet_set(s,11,3,"=A12+2")&&value(s,11,3)==3);
+ assert(sheet_set(s,11,4,"=IF(1,4,1+)")&&sheet_value(s,11,4).error==SE_PARSE);
+ assert(sheet_set(s,11,5,"=IF(TRUE,4,1/0)")&&value(s,11,5)==4);
+ assert(sheet_set(s,11,6,"=ISERROR(1/0)")&&logical(s,11,6));
+ assert(sheet_set(s,11,7,"=ISERROR(H12)")&&sheet_value(s,11,7).error==SE_CYCLE);
+ assert(sheet_set(s,11,8,"=ISBLANK(XFD1048576)")&&logical(s,11,8));
+ assert(sheet_set(s,11,9,"=SUM(A12:B12)")&&value(s,11,9)==0);
+ assert(sheet_set(s,11,10,"=SUM(TRUE(),2)")&&value(s,11,10)==3);
+ assert(sheet_set(s,11,11,"=TRUE&\"!\""));text_is(s,11,11,"TRUE!");
+ assert(sheet_set(s,11,12,"=IF(0,#REF!,7)")&&value(s,11,12)==7);
+ assert(sheet_set(s,11,13,"=IF(1,7, SUM(A1:#REF!))")&&value(s,11,13)==7);
+ /* Syntax tree survives dependency edits, but a changed formula recompiles. */
+ struct SheetFormula *tree=NULL;for(size_t i=0;i<s->count;i++)if(s->cells[i].row==11&&s->cells[i].col==3)tree=s->cells[i].formula;
+ assert(tree);assert(sheet_set(s,11,0,"=FALSE()")&&value(s,11,3)==2);
+ for(size_t i=0;i<s->count;i++)if(s->cells[i].row==11&&s->cells[i].col==3)assert(s->cells[i].formula==tree);
+ assert(sheet_set(s,11,3,"=A12+5")&&value(s,11,3)==5);
+
  formula("=\"A1 \"\"B2\"\"\"&A11&$B$2",2,1,"=\"A1 \"\"B2\"\"\"&B13&$B$2");
  assert(ar_sheet_copy(&clip,s,(ArCellRange){10,6,10,6}));
  assert(ar_sheet_paste(&d,&h,&clip,11,6));assert(!strcmp(sheet_input(s,11,6),"=\"A1\"&A12"));
@@ -79,12 +136,12 @@ int main(void){
  assert(value(s,1,3)==12.34&&value(s,1,4)==24.68&&value(s,2,1)==42);
  assert(sheet_value(s,2,0).type==SV_TEXT&&!strcmp(sheet_text_value(s,2,0),"001"));
  char shown[64];sheet_format(s,1,0,shown,sizeof shown);assert(!strcmp(shown,"000123"));
- assert(sheet_set(s,1,7,"=A2"));text_is(s,1,7,"000123");assert(sheet_set(s,1,8, "=\"=literal\""));text_is(s,1,8,"=literal");
- assert(page_save(&d,"ids.arp"));PageDoc loaded;page_init(&loaded);assert(page_load(&loaded,"ids.arp"));assert(!strcmp(sheet_text_value(&loaded.data.sheet,1,1),"123456789012345678"));text_is(&loaded.data.sheet,1,7,"000123");text_is(&loaded.data.sheet,1,8,"=literal");page_free(&loaded);
+ assert(sheet_set(s,1,7,"=A2"));text_is(s,1,7,"000123");assert(sheet_set(s,1,8, "=\"=literal\""));text_is(s,1,8,"=literal");assert(sheet_set(s,1,9,"=TRUE()")&&logical(s,1,9));
+ assert(page_save(&d,"ids.arp"));PageDoc loaded;page_init(&loaded);assert(page_load(&loaded,"ids.arp"));assert(!strcmp(sheet_text_value(&loaded.data.sheet,1,1),"123456789012345678"));text_is(&loaded.data.sheet,1,7,"000123");text_is(&loaded.data.sheet,1,8,"=literal");assert(logical(&loaded.data.sheet,1,9));page_free(&loaded);
  assert(ar_csv_export(s,"ids-out.csv"));sheet_init(&round);assert(ar_csv_load(&round,"ids-out.csv"));
  assert(!strcmp(sheet_text_value(&round,1,0),"000123")&&!strcmp(sheet_text_value(&round,1,1),"123456789012345678"));
  assert(!strcmp(sheet_text_value(&round,1,2),"=A1+1")&&!strcmp(sheet_text_value(&round,1,5),"'Alice"));
- text_is(&round,1,7,"000123");text_is(&round,1,8,"=literal");
+ text_is(&round,1,7,"000123");text_is(&round,1,8,"=literal");text_is(&round,1,9,"TRUE");
  assert(!strcmp(sheet_input(&round,1,3),"12.3400")&&value(&round,2,4)==value(s,2,4));sheet_free(&round);
  writef("empty.csv","");sheet_init(&round);assert(ar_csv_load(&round,"empty.csv")&&!round.count);sheet_free(&round);
  writef("utf8.txt","\xef\xbb\xbf" "Türkçe\r\n");p=ar_text_load("utf8.txt");assert(p&&!strcmp(p,"Türkçe\n"));free(p);

@@ -30,14 +30,27 @@ int main(int argc,char **argv){
     uint32_t table=add(&o,F_TABLE);
     assert(ar_dtp_bind(&o,2,3));assert(ar_dtp_cell(&o,2,3,"=6*7"));assert(sheet_value(&o.doc.data.sheet,2,3).number==42);
     assert(ar_office_undo(&o,0));assert(!*sheet_input(&o.doc.data.sheet,2,3));assert(ar_office_undo(&o,1));
+    assert(ar_dtp_cell(&o,2,4,"=D3=42"));Sv status=sheet_value(&o.doc.data.sheet,2,4);
+    assert(status.type==SV_BOOL&&status.number==1);
+    assert(ar_dtp_cell(&o,2,5,"=IF(E3,\"OK\",\"CHECK\")")&&!strcmp(sheet_text_value(&o.doc.data.sheet,2,5),"OK"));
     uint32_t chart=add(&o,F_CHART);assert(ar_dtp_bind(&o,2,3));
     uint32_t rect=add(&o,F_RECT);assert(ar_dtp_color(&o,0x6a7869));assert(ar_dtp_layer(&o,0));
     assert(ar_dtp_selected(&o)->id==rect);assert(ar_dtp_cycle(&o,1));
+    char spec[128];int oldx=page_find(&o.doc,table)->transform.rect.x;
+    snprintf(spec,sizeof spec,"left %u %u",text,table);assert(ar_dtp_arrange(&o,spec));
+    assert(page_find(&o.doc,table)->transform.rect.x==page_find(&o.doc,text)->transform.rect.x);
+    assert(ar_office_undo(&o,0)&&page_find(&o.doc,table)->transform.rect.x==oldx);
+    assert(ar_office_undo(&o,1)&&page_find(&o.doc,table)->transform.rect.x==page_find(&o.doc,text)->transform.rect.x);
+    assert(ar_office_undo(&o,0));
+    snprintf(spec,sizeof spec,"top %u %u",table,chart);assert(ar_dtp_arrange(&o,spec));
+    assert(ar_office_undo(&o,0));
+    assert(ar_dtp_arrange(&o,"left 99999")==0);
     assert(ar_dtp_append_page(&o));assert(!ar_dtp_select(&o,text));
     uint32_t tail=add(&o,F_TEXT);
     assert(ar_dtp_page(&o,0)&&ar_dtp_select(&o,text));assert(ar_dtp_link(&o,tail));
     assert(!ar_dtp_link(&o,tail));assert(ar_dtp_page(&o,1)&&ar_dtp_select(&o,tail));
     assert(ar_word_frame(&o)->id==text&&strstr(ar_word_text(&o),"linked"));
+    if(ar_type_available()){ar_word_select(&o,2,0);assert(ar_word_preset(&o,AR_P_HEADING2));assert(ar_rich_at(&ar_word_frame(&o)->rich,3).size==16);assert(ar_word_undo(&o,0));}
     ar_word_select(&o,strlen(ar_word_text(&o)),0);assert(ar_word_replace(&o,"!",1));
     assert(!ar_dtp_image(&o,"absent.png"));
     /* One ordinary BMP, native portable loader, embedded in the file. */
@@ -51,7 +64,7 @@ int main(int argc,char **argv){
     assert(ar_office_pdf(&o,"layout.pdf"));unsigned pages=0;assert(ar_preview_pages("layout.pdf",&pages)&&pages==2);
     PageDoc x;page_init(&x);assert(page_load(&x,"layout.arp"));
     assert(x.page_count==2&&x.count==6&&page_find(&x,text)->next==tail&&page_find(&x,tail)->text_root==text);
-    assert(page_find(&x,table)->row==2&&page_find(&x,chart)->col==3&&sheet_value(&x.data.sheet,2,3).number==42);
+    assert(page_find(&x,table)->row==2&&page_find(&x,chart)->col==3&&sheet_value(&x.data.sheet,2,3).number==42);assert(sheet_value(&x.data.sheet,2,4).type==SV_BOOL&&!strcmp(sheet_text_value(&x.data.sheet,2,5),"OK"));
     assert(page_find(&x,image)->transform.angle==90&&page_find(&x,image)->image.bgr);
     assert(strstr(page_text(&x,page_find(&x,tail)),"Hello!"));page_free(&x);
     assert(ar_office_new(&o,AR_MODE_SHEET,0));assert(ar_office_open(&o,"layout.arp",0,0));

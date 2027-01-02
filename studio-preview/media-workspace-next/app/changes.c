@@ -1,6 +1,9 @@
 #include "changes.h"
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 typedef struct {unsigned kind;uint32_t id,row,col;ArTransform before_t,after_t;ArTextStyle before_s,after_s;ArOfficeLayout before_l,after_l;char *before,*after;size_t at,before_n,after_n;ArRich before_r,after_r;} Delta;
 static void release(void *v){Delta *d=v;if(d){free(d->before);free(d->after);ar_rich_free(&d->before_r);ar_rich_free(&d->after_r);free(d);}}
 static char *duplicate(const char *s){size_t n=strlen(s)+1;char *p=malloc(n);if(p)memcpy(p,s,n);return p;}
@@ -74,4 +77,76 @@ int change_sheet_style(PageDoc *d,ArHistory *h,ArSheetStyle style){
  SheetStyleDelta *a=malloc(sizeof *a);if(!a)return 0;*a=(SheetStyleDelta){d->sheet_style_count,style};
  if(!page_sheet_style_append(d,style)){free(a);return 0;}
  if(!ar_history_record(h,(ArChange){a,sheet_style_delta,free,sizeof *a})){d->sheet_style_count--;free(a);return 0;}return 1;
+}
+
+int change_paragraph_preset(PageDoc *d,ArHistory *h,uint32_t id,size_t a,size_t b,ArParagraphPreset preset){
+ Frame *f=page_find(d,id);if(!f||f->kind!=F_TEXT)return 0;
+ const char *text=page_text(d,f);ArFormat patch;if(!ar_paragraph_preset(preset,&patch))return 0;
+ ar_paragraph_range(text,&a,&b);
+ return a<b&&change_format(d,h,id,a,b,patch,0);
+}
+
+/* Xara-inspired object operations: validate a complete set of changes
+   before modifying the document; one undo entry restores all positions. */
+typedef struct {uint32_t id;ArTransform before,after;ArRect bounds;} ArrangeItem;
+typedef struct {uint32_t page;size_t count;ArrangeItem items[];} ArrangeBatch;
+static int arrange_apply(void *ctx,void *payload,int forward){
+ PageDoc *d=ctx;ArrangeBatch *b=payload;
+ for(size_t i=0;i<b->count;i++){Frame *f=page_find(d,b->items[i].id);if(!f||f->page!=b->page)return 0;}
+ for(size_t i=0;i<b->count;i++)page_find(d,b->items[i].id)->transform=forward?b->items[i].after:b->items[i].before;
+ return 1;
+}
+static int arrange_x(const void *a,const void *b){const ArrangeItem *x=a,*y=b;if(x->bounds.x!=y->bounds.x)return x->bounds.x<y->bounds.x?-1:1;return (x->id>y->id)-(x->id<y->id);}
+static int arrange_y(const void *a,const void *b){const ArrangeItem *x=a,*y=b;if(x->bounds.y!=y->bounds.y)return x->bounds.y<y->bounds.y?-1:1;return (x->id>y->id)-(x->id<y->id);}
+int change_arrange_objects(PageDoc *d,ArHistory *h,uint32_t page,const char *spec){
+ if(!d||!h||!spec||d->mode!=AR_MODE_DTP||page>=d->page_count)return 0;
+ static const char *const names[]={"left","hcenter","right","top","vcenter","bottom","distribute-x","distribute-y","snap"};
+ enum { LEFT,HCENTER,RIGHT,TOP,VCENTER,BOTTOM,DIST_X,DIST_Y,SNAP };
+ while(isspace((unsigned char)*spec))spec++;const char *end=spec;while(*end&&!isspace((unsigned char)*end))end++;
+ size_t len=(size_t)(end-spec);int action=-1;for(int k=0;k<9;k++)if(strlen(names[k])==len&&!strncmp(spec,names[k],len)){action=k;break;}
+ if(action<0)return 0;spec=end;uint32_t ids[128];size_t n=0;
+ while(*spec){while(isspace((unsigned char)*spec))spec++;if(!*spec)break;
+  if(!isdigit((unsigned char)*spec)||n==128)return 0;char *q;errno=0;unsigned long v=strtoul(spec,&q,10);
+  if(errno||!v||v>UINT32_MAX||(*q&&!isspace((unsigned char)*q)))return 0;
+  for(size_t i=0;i<n;i++)if(ids[i]==v)return 0;ids[n++]=(uint32_t)v;spec=q;
+ }
+ if(!n||((action==DIST_X||action==DIST_Y)&&n<3))return 0;
+ size_t bytes=sizeof(ArrangeBatch)+n*sizeof(ArrangeItem);ArrangeBatch *batch=calloc(1,bytes);if(!batch)return 0;
+ batch->page=page;batch->count=n;int pw=page_canvas_width(d),ph=page_canvas_height(d);
+ int left=INT_MAX,top=INT_MAX,right=INT_MIN,bottom=INT_MIN;
+ for(size_t i=0;i<n;i++){
+  Frame *f=page_find(d,ids[i]);if(!f||f->page!=page)goto bad;
+  ArRect b=ar_bounds(f->transform);batch->items[i]=(ArrangeItem){f->id,f->transform,f->transform,b};
+  if(b.x<left)left=b.x;if(b.y<top)top=b.y;if(b.x+b.w>right)right=b.x+b.w;if(b.y+b.h>bottom)bottom=b.y+b.h;
+ }
+ if(n==1){left=top=0;right=pw;bottom=ph;}
+ if(action==DIST_X||action==DIST_Y){
+  int horizontal=action==DIST_X;qsort(batch->items,n,sizeof(ArrangeItem),horizontal?arrange_x:arrange_y);
+  int occupied=0;for(size_t i=0;i<n;i++)occupied+=horizontal?batch->items[i].bounds.w:batch->items[i].bounds.h;
+  int span=horizontal?right-left:bottom-top;if(occupied>span)goto bad;
+  int base=horizontal?left:top,space=span-occupied,used=0;
+  for(size_t i=0;i<n;i++){ArrangeItem *p=batch->items+i;int dest=base+used+(int)((int64_t)space*i/(n-1));
+   if(horizontal){p->after.rect.x+=dest-p->bounds.x;used+=p->bounds.w;}else{p->after.rect.y+=dest-p->bounds.y;used+=p->bounds.h;}}
+ }else for(size_t i=0;i<n;i++){
+  ArrangeItem *p=batch->items+i;ArRect b=p->bounds;
+  switch(action){
+   case LEFT:p->after.rect.x+=left-b.x;break;
+   case HCENTER:p->after.rect.x+=left+(right-left-b.w)/2-b.x;break;
+   case RIGHT:p->after.rect.x+=right-b.x-b.w;break;
+   case TOP:p->after.rect.y+=top-b.y;break;
+   case VCENTER:p->after.rect.y+=top+(bottom-top-b.h)/2-b.y;break;
+   case BOTTOM:p->after.rect.y+=bottom-b.y-b.h;break;
+   case SNAP:p->after.rect.x=(p->after.rect.x+5)/10*10;p->after.rect.y=(p->after.rect.y+5)/10*10;break;
+  }
+ }
+ int changed=0;
+ for(size_t i=0;i<n;i++){ArrangeItem *p=batch->items+i;ArRect r=p->after.rect,b=ar_bounds(p->after);
+  /* Reject rather than silently clamp a group (which would break alignment). */
+  if(r.x<0||r.y<0||r.x+r.w>pw||r.y+r.h>ph||b.x<0||b.y<0||b.x+b.w>pw||b.y+b.h>ph)goto bad;
+  changed|=p->before.rect.x!=r.x||p->before.rect.y!=r.y;
+ }
+ if(!changed){free(batch);return 1;}
+ if(!ar_history_record(h,(ArChange){batch,arrange_apply,free,bytes}))goto bad;
+ return arrange_apply(d,batch,1);
+ bad:free(batch);return 0;
 }

@@ -43,8 +43,8 @@ extern "C" {
 namespace {
 using namespace ard_tv;
 enum : ushort { cNew=150,cOpen,cSave,cSaveAs,cUndo,cRedo,cAll,cBold,cItalic,cUnder,cFont,cSize,
-    cLeft,cCenter,cRight,cJustify,cClear,cPortrait,cLandscape,cMargins,cPDF,cHelp,cNewWord,cNewSheet,cEditCell,cGoto,cCopy,cCut,cPaste,cCellClear,
-    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cGuides,cPaper,cQuit };
+    cLeft,cCenter,cRight,cJustify,cStyleBody,cStyleTitle,cStyleH1,cStyleH2,cStyleQuote,cStyleCaption,cClear,cPortrait,cLandscape,cMargins,cPDF,cHelp,cNewWord,cNewSheet,cEditCell,cGoto,cCopy,cCut,cPaste,cCellClear,
+    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cArrange,cGuides,cPaper,cQuit };
 const TColorAttr paper=0x70,bar=0x1F,selection=0x3F,toolColor=0x17;
 class NamedFontList : public TListViewer {
     const ArFontList &fonts;
@@ -545,6 +545,10 @@ class OfficeApp : public TApplication {
             if(std::strlen(path)==6&&std::strspn(path,"0123456789abcdefABCDEF")==6)
                 ok=ar_dtp_color(&doc,static_cast<unsigned>(std::strtoul(path,nullptr,16)));
             break;
+        case cArrange:
+            if(f)std::snprintf(path,sizeof path,"left %u",f->id);
+            if(!ask("Arrange objects","left/hcenter/right/top/vcenter/bottom; distribute-x/y; snap; then IDs",path,sizeof path))return true;
+            ok=ar_dtp_arrange(&doc,path);break;
         case cGuides:layoutView->toggleGuides();return true;
         default:return false;
         }
@@ -564,6 +568,8 @@ class OfficeApp : public TApplication {
         case cSize:std::snprintf(path,sizeof path,"%u",ar_word_current_size(&doc));
             if(ask("Point size","4 to 144 points",path,sizeof path)){uint32_t v;if(!unsignedValue(path,v)||!ar_word_size(&doc,v))view->status="Invalid point size";else view->status=doc.pending_point?"Point size selected for next text":"Point size applied";}break;
         case cLeft:case cCenter:case cRight:case cJustify:p.mask=AR_R_ALIGN;p.align=c-cLeft;apply(p,0,true);break;
+        case cStyleBody:case cStyleTitle:case cStyleH1:case cStyleH2:case cStyleQuote:case cStyleCaption:
+            view->status=ar_word_preset(&doc,static_cast<ArParagraphPreset>(c-cStyleBody))?"Paragraph style applied":"Select a nonempty paragraph; typography required";break;
         case cClear:ar_word_clear_pending(&doc);apply(p,AR_R_ALL);break;
         case cPortrait:case cLandscape:layout.word_landscape=c==cLandscape;if(ar_word_layout(&doc,layout))view->status="Page layout changed";break;
         case cMargins:std::snprintf(path,sizeof path,"%u",layout.word_margin);
@@ -581,7 +587,8 @@ public:
             *new TSubMenu("~E~dit",kbAltE)+*new TMenuItem("Undo",cUndo,kbCtrlZ)+*new TMenuItem("Redo",cRedo,kbCtrlY)+*new TMenuItem("Select All",cAll,kbCtrlA)+
             *new TSubMenu("F~o~rmat",kbAltO)+*new TMenuItem("Bold",cBold,kbCtrlB)+*new TMenuItem("Italic",cItalic,kbAltI)+*new TMenuItem("Underline",cUnder,kbCtrlU)+
             *new TMenuItem("Font Family...",cFont,kbNoKey)+*new TMenuItem("Point Size...",cSize,kbNoKey)+newLine()+
-            *new TMenuItem("Align Left",cLeft,kbNoKey)+*new TMenuItem("Center",cCenter,kbNoKey)+*new TMenuItem("Align Right",cRight,kbNoKey)+*new TMenuItem("Justify",cJustify,kbNoKey)+*new TMenuItem("Clear Formatting",cClear,kbNoKey)+
+            *new TMenuItem("Align Left",cLeft,kbNoKey)+*new TMenuItem("Center",cCenter,kbNoKey)+*new TMenuItem("Align Right",cRight,kbNoKey)+*new TMenuItem("Justify",cJustify,kbNoKey)+*new TMenuItem("Clear Formatting",cClear,kbNoKey)+newLine()+
+            *new TMenuItem("Style: Body",cStyleBody,kbNoKey)+*new TMenuItem("Style: Title",cStyleTitle,kbNoKey)+*new TMenuItem("Style: Heading 1",cStyleH1,kbNoKey)+*new TMenuItem("Style: Heading 2",cStyleH2,kbNoKey)+*new TMenuItem("Style: Quote",cStyleQuote,kbNoKey)+*new TMenuItem("Style: Caption",cStyleCaption,kbNoKey)+
             *new TSubMenu("~P~age",kbAltP)+*new TMenuItem("Paper Size...",cPaper,kbF8)+*new TMenuItem("Portrait",cPortrait,kbNoKey)+*new TMenuItem("Landscape",cLandscape,kbNoKey)+*new TMenuItem("Margins...",cMargins,kbNoKey)+
             *new TSubMenu("~S~heet",kbAltS)+*new TMenuItem("Edit Cell",cEditCell,kbF4)+*new TMenuItem("Go to Cell...",cGoto,kbCtrlG)+newLine()+
             *new TMenuItem("Cut Range",cCut,kbCtrlX)+*new TMenuItem("Copy Range",cCopy,kbCtrlC)+*new TMenuItem("Paste Range",cPaste,kbCtrlV)+
@@ -590,7 +597,7 @@ public:
             *new TSubMenu("~D~ata",kbAltD)+*new TMenuItem("~O~pen SQLite...",cDbOpen,kbF5)+*new TMenuItem("Create SQLite...",cDbCreate,kbNoKey)+*new TMenuItem("Close Database",cDbClose,kbNoKey)+newLine()+
             *new TMenuItem("~E~xecute SQL...",cDbQuery,kbF6)+*new TMenuItem("~I~mport Result",cDbImport,kbF7)+*new TMenuItem("Build ~P~ivot...",cPivot,kbF8)+*new TMenuItem("Import Pi~v~ot",cPivotImport,kbNoKey)+
             *new TSubMenu("~L~ayout",kbAltL)+*new TMenuItem("Edit Story / Layout",cStory,kbNoKey)+*new TMenuItem("Add Text Frame",cAddText,kbNoKey)+*new TMenuItem("Add Table",cAddTable,kbNoKey)+*new TMenuItem("Add Chart",cAddChart,kbNoKey)+*new TMenuItem("Add Rectangle",cAddRect,kbNoKey)+*new TMenuItem("Add Ellipse",cAddEllipse,kbNoKey)+*new TMenuItem("Import Image...",cAddImage,kbNoKey)+newLine()+
-            *new TMenuItem("Add Page",cPageAdd,kbNoKey)+*new TMenuItem("Go to Page...",cPageGoto,kbNoKey)+*new TMenuItem("Select Object...",cSelectObject,kbNoKey)+*new TMenuItem("Geometry...",cGeometry,kbNoKey)+*new TMenuItem("Move Forward",cLayerUp,kbNoKey)+*new TMenuItem("Move Backward",cLayerDown,kbNoKey)+*new TMenuItem("Delete Object...",cDeleteObject,kbNoKey)+
+            *new TMenuItem("Add Page",cPageAdd,kbNoKey)+*new TMenuItem("Go to Page...",cPageGoto,kbNoKey)+*new TMenuItem("Select Object...",cSelectObject,kbNoKey)+*new TMenuItem("Geometry...",cGeometry,kbNoKey)+*new TMenuItem("Arrange Objects...",cArrange,kbNoKey)+*new TMenuItem("Move Forward",cLayerUp,kbNoKey)+*new TMenuItem("Move Backward",cLayerDown,kbNoKey)+*new TMenuItem("Delete Object...",cDeleteObject,kbNoKey)+
             *new TMenuItem("Link Text Frames...",cLink,kbNoKey)+*new TMenuItem("Bind Data...",cBind,kbNoKey)+*new TMenuItem("Edit Data Cell...",cEditData,kbNoKey)+*new TMenuItem("Shape Color...",cColor,kbNoKey)+*new TMenuItem("Toggle Guides",cGuides,kbNoKey)+
             *new TSubMenu("~H~elp",kbAltH)+*new TMenuItem("Keys...",cHelp,kbF1));
     }

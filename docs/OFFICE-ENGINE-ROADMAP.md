@@ -42,15 +42,16 @@ the interface or adding dependencies.
 | --- | --- | --- |
 | R1 (implemented, candidate) | CSV/TXT/SQL identifiers, BOM, explicit text marker, MOD semantics | Codes and long IDs survive import, native save, export, PDF and Lua. |
 | R2 (implemented in candidate) | String-valued formulas, quoted literals, concatenation, text comparisons, lazy string-aware IF, quoted-reference-safe fill | Stock and customer codes can be calculated, selected, copied and exported without numeric coercion. |
-| R3 | Explicit Boolean type and small parsed expression tree (AST); typed function signatures; parse once per changed formula | TRUE/FALSE behave consistently; syntax errors are diagnosed also in inactive branches without evaluating them; existing numerical and string tests still pass. |
+| R3 (implemented in candidate) | Explicit Boolean type, parsed expression tree (AST) and typed evaluation; parse once per changed formula | TRUE/FALSE behave consistently; syntax errors are diagnosed also in inactive branches without evaluating them; existing numerical and string tests still pass. |
 | R4 | Reverse dependency index for cells and sparse ranges; dirty propagation, cycle handling, transaction-based edits | Changing one cell recalculates affected formulas only; insert/delete, paste, undo/redo and changing ranges never leave stale results. |
 | R5 | Workbook model with stable sheet IDs, multiple sheets, named ranges, cross-sheet references, date/number format separation | Users can maintain linked sheets with names, totals, dates and identifiers; native save/load maintains links. |
 | R6 | Word/DTP incremental editing: piece table or equivalent segmented story representation, stable rich-text spans, shared edit transactions | Long documents can be edited in the middle without losing formatting or duplicating entire documents in undo. |
 | R7 | Paragraph layout cache, incremental pagination and font metrics; common page geometry, print and PDF | Editing a paragraph reflows only affected layout; page breaks and font selection match PDF output. |
 | R8 | Interchange and user workflows: CSV column typing and locale settings, ODT/RTF and XLSX import/export in separately testable adapters | Documents round-trip supported text, styles, formulas and page settings; unsupported content is reported rather than silently lost. |
 
-R3/R4 are next, not completed. Word and DTP can share R6/R7 work without
-waiting for advanced spreadsheet interchange. Favor practical user feedback
+R3 is implemented in the candidate; R4 is next. Word and DTP share the first
+paragraph-style and object-arrangement release now, without waiting for
+advanced spreadsheet interchange. Favor practical user feedback
 (imported inventory, invoices and long multi-page documents); avoid
 time-consuming repetitive benchmarking. Establish a baseline and remeasure
 at significant release milestones. Keep existing optional Pango/Cairo
@@ -79,7 +80,7 @@ Do not reproduce Xara's UI or depend on its drawing binaries.
 
 | DTP revision | Proposed engine work | Acceptance |
 | --- | --- | --- |
-| D1 | Shape-aware hit testing, accurate transformed bounds, alignment/distribution, snapping and reversible multi-object transforms | Select the visible object rather than its empty bounding box; align a selection precisely; undo restores all objects. |
+| D1 (implemented in candidate) | Shape-aware ellipse hit testing, exact cardinal-angle bounds, alignment/distribution, 10-unit snapping and reversible multi-object positioning | Select the visible object rather than its empty bounding box; align a selection precisely; undo restores all objects. |
 | D2 | Explicit named layers (order, visible, locked, printable), stable parent/group IDs and nested groups without a heavy C++ hierarchy | Group/ungroup, move a layer, hide or lock objects, save/reopen, undo/redo; hidden/nonprintable items do not leak into PDF. Existing ARP frames migrate to a default layer. |
 | D3 | A compact path model (move, line, cubic Bézier, close), editable control points, fill rules, stroke width/color/join/cap, affine transforms | Create and edit arbitrary paths and reproduce them as vectors in PDF/X11, with matching hit tests and undo. |
 | D4 | Reusable fill/stroke attributes, linear/radial gradients, opacity, clipping and bounded dirty-region rendering | Reuse styles across objects; clipped or transparent graphics print correctly; edits invalidate affected regions only. Add each painter capability with backend tests rather than silently approximating it. |
@@ -110,9 +111,74 @@ Do not reproduce Xara's UI or depend on its drawing binaries.
   R6/R7; do not wait for R8 to improve DTP. No Xara-derived code is copied,
   and no new runtime dependency is implied by this roadmap.
 
-All D1–D6 items are proposed, not implemented. The source inspection is
-architectural (public headers and operation interfaces), not a complete
-port or a claim of Xara feature parity.
+D1 is implemented for the present shape set; D2–D6 remain proposed. The
+source inspection is architectural (public headers and operation interfaces),
+not a complete port or a claim of Xara feature parity.
+
+## Integrated revision R3 / W1 / D1
+
+Three independently useful changes share the existing file, rendering, history
+and frontend infrastructure. There is no new file format or library dependency.
+
+| Track | Implemented | Next |
+| --- | --- | --- |
+| Spreadsheet R3 | Per-formula cached AST + logical values, lazy conditional evaluation, type predicates | R4 selective dependency graph, then R5 workbook model |
+| Word W1 (also DTP stories) | Six built-in paragraph presets, shared rich-text changes and history | Named editable style definitions, segmented story storage, incremental layout |
+| DTP D1 | Shape-aware selection, exact cardinal-angle bounds, atomic align/distribute/snap | D2 named layers and groups, D3 paths |
+
+### Spreadsheet
+
+- Parse all syntax before evaluating values, including both IF branches,
+  but evaluate only the selected IF branch. A changed dependency invalidates
+  the **value**, not the unchanged formula's syntax tree. Editing the formula
+  frees its tree. No AST is persisted in ARP; it is rebuilt on first use.
+- TRUE/FALSE (including TRUE()/FALSE()), comparisons and logical functions
+  return Boolean values. Arithmetic coerces them to 1/0; comparisons with
+  numbers still use 1/0 for backward compatibility. Aggregate range/reference
+  inputs ignore logical cells, while explicit logical arguments may coerce.
+  ISTEXT, ISNUMBER, ISLOGICAL, ISBLANK and ISERROR expose the type. Cycles and
+  depth failures cannot be hidden by ISERROR. Type predicates and comparisons
+  also work in an embedded DTP worksheet.
+- Display and PDF use TRUE/FALSE; Lua returns actual Lua booleans and accepts
+  boolean values in office.set_cell. CSV exports TRUE/FALSE as values, not
+  executable formulas, and may re-import them as text. Native ARP preserves
+  formulas and their types. Plain TRUE/FALSE input remains text, to avoid
+  changing import semantics; use =TRUE or =FALSE for typed cells.
+- The syntax arena is capped at 8192 nodes; parse/evaluation nesting and
+  reference recursion retain a bounded depth (128). Very long left-associated
+  expressions may require grouping or splitting across cells. All value-cache
+  invalidation remains global until R4. The existing numerical/matrix backend
+  is reused rather than duplicated.
+
+### Word and DTP stories
+
+- **Body, Title, Heading 1, Heading 2, Quote, Caption** apply size, bold/italic,
+  alignment, first-line indent, line gap and paragraph gap to whole
+  paragraphs. The selected font family, color and underline are preserved.
+  One operation is one undo step; linked DTP frames edit their shared root
+  story. The saved format is the existing ARP rich-text runs, not named
+  style definitions. Presets require nonempty text and native typography
+  in the interactive frontends.
+- X11: Paragraph menu (Font's legacy heading/body entries use the same
+  presets). TUI: Format menu, also available when editing a DTP story.
+  Both use the same patch and PDF typography; no second rendering model.
+
+### DTP objects
+
+- X11: Object > Arrange Objects. TUI: Layout > Arrange Objects.
+  Enter an operation and explicit IDs from the page's object list, e.g.
+  `left 1 2 3`, `distribute-x 1 2 3`, or `snap 2 3`.
+- `left`, `hcenter`, `right`, `top`, `vcenter`, `bottom`
+  align one object to the page or multiple objects to the selection bounds.
+  `distribute-x` / `distribute-y` need at least three objects and create
+  equal gaps (integer logical units); `snap` rounds positions to a
+  10-unit grid. Only distinct objects on the current page are accepted,
+  up to 128 IDs. Moves that cannot fit are rejected atomically.
+- Bounds include rotation; filled ellipse hit tests match raster geometry
+  rather than selecting the empty corners. Multi-object moves record only
+  transforms and preserve object IDs, linked stories and live tables.
+  The current UI uses explicit IDs rather than graphical multi-selection;
+  arbitrary path geometry, named layers and persistent groups are future work.
 
 ## Revision 2 details and boundaries
 
@@ -125,8 +191,7 @@ port or a claim of Xara feature parity.
   a stored formula still returns zero, as in R1. Concatenation uses empty
   unpopulated references as empty strings, and numbers use 15 significant
   digits. Comparisons ignore ASCII letter case but do not perform Unicode
-  collation; text and numbers are distinct. Logical results remain numeric
-  until R3.
+  collation; text and numbers are distinct. Logical results were numeric in R2; R3 adds a distinct Boolean type.
 - Formulas are stored as before in ARP. Computed strings are owned by cell
   caches and discarded when worksheet input changes; formula results have
   a 1 MiB limit, with a 4 MiB temporary allocation budget per expression.

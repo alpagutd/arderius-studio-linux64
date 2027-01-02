@@ -20,6 +20,8 @@ jobs:
           bash platform/linux64/tests/db-office.sh
           bash platform/linux64/tests/sheet-math.sh
           bash platform/linux64/tests/lua-studio.sh
+      - name: Shared Word/DTP typography, interface dispatch and PDF
+        run: bash platform/linux64/tests/typography.sh
       - name: Actual terminal Office acceptance
         run: env -u DISPLAY -u WAYLAND_DISPLAY ARDERIUS_REQUIRE_TYPOGRAPHY=1 ARDERIUS_REQUIRE_LAPACK=1 ARDERIUS_REQUIRE_DRM=1 ARDERIUS_BUILD_JOBS=2 bash platform/linux64/tvision-office-build.sh --test
       - name: Generate IDE Wizard acceptance fixtures

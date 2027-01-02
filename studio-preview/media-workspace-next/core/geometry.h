@@ -9,4 +9,6 @@ ArRect ar_bounds(ArTransform t);
 int ar_intersect(ArRect a,ArRect b,ArRect *out);
 int ar_inverse(ArTransform t,double x,double y,double *u,double *v);
 int ar_hit(ArTransform t,int x,int y);
+/* Same filled ellipse test as the shared raster renderer. */
+int ar_shape_hit(ArTransform t,int ellipse,int x,int y);
 #endif

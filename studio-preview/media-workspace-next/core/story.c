@@ -124,3 +124,18 @@ void ar_paragraph_range(const char *s,size_t *a,size_t *b){
  if(*b<*a)*b=*a;size_t end=*b;
  if(end>*a&&s[end-1]=='\n')end--;while(*a&&s[*a-1]!='\n')--*a;while(end<n&&s[end]!='\n')end++;if(end<n)end++;*b=end;
 }
+
+int ar_paragraph_preset(ArParagraphPreset preset,ArFormat *out){
+ if(!out||preset<AR_P_BODY||preset>=AR_P_COUNT)return 0;
+ /* Keep the user's chosen family, text color and underline. Presets control
+    hierarchy, size, weight, alignment, paragraph indent and line gaps. */
+ static const ArFormat formats[AR_P_COUNT]={
+  [AR_P_BODY]={.size=12,.space=2,.after=6},
+  [AR_P_TITLE]={.size=28,.bold=1,.align=1,.space=2,.after=16},
+  [AR_P_HEADING1]={.size=22,.bold=1,.space=2,.after=12},
+  [AR_P_HEADING2]={.size=16,.bold=1,.space=2,.after=9},
+  [AR_P_QUOTE]={.size=12,.italic=1,.indent=18,.space=3,.after=8},
+  [AR_P_CAPTION]={.size=10,.italic=1,.align=1,.space=1,.after=5}
+ };
+ *out=formats[preset];out->mask=AR_R_SIZE|AR_R_BOLD|AR_R_ITALIC|AR_R_PARA;return 1;
+}

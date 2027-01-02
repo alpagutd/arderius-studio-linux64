@@ -30,4 +30,7 @@ ArFormat ar_rich_at(const ArRich *,size_t byte);
 int ar_rich_apply(ArRich *,size_t start,size_t end,ArFormat patch,unsigned clear);
 int ar_rich_splice(ArRich *,size_t at,size_t remove,size_t insert);
 void ar_paragraph_range(const char *,size_t *,size_t *);
+/* Built-in paragraph presets resolve to ordinary ARP rich-text attributes. */
+typedef enum { AR_P_BODY, AR_P_TITLE, AR_P_HEADING1, AR_P_HEADING2, AR_P_QUOTE, AR_P_CAPTION, AR_P_COUNT } ArParagraphPreset;
+int ar_paragraph_preset(ArParagraphPreset,ArFormat *);
 #endif

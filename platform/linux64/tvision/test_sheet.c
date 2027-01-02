@@ -57,6 +57,8 @@ int main(int argc,char **argv){
     put(&s,1,2,"=A2&\"-X\"");assert(!strcmp(sheet_text_value(&s.doc.data.sheet,1,2),"00123-X"));
     assert(ar_office_undo(&s,0)&&sheet_value(&s.doc.data.sheet,1,2).type==SV_BLANK);
     assert(ar_office_undo(&s,1)&&!strcmp(sheet_text_value(&s.doc.data.sheet,1,2),"00123-X"));
+    put(&s,1,3,"=ISLOGICAL(TRUE())");assert(sheet_value(&s.doc.data.sheet,1,3).type==SV_BOOL&&sheet_value(&s.doc.data.sheet,1,3).number==1);
+    put(&s,1,4,"=IF(1,2,3+)");assert(sheet_value(&s.doc.data.sheet,1,4).error==SE_PARSE);
     value(&s,1,1,10.5);assert(ar_office_new(&s,AR_MODE_SHEET,1));unlink("ids.csv");
 
     ArdDbWorkspace w={0};assert(ard_workspace_open(&w,"data.db",1));
