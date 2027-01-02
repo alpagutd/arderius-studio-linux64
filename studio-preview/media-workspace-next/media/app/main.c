@@ -136,7 +136,7 @@ static void draw(void){
 #if defined(AR_MEDIA_MENUS) && AR_UNIFIED
  media_menu_draw();
 #endif
- if(modal){
+ if(modal==16)mcontrol_draw();else if(modal){
   rect(50,90,700,410,INK);rect(52,92,696,406,WHITE);rect(52,92,696,25,PANEL);
   const char *title=modal==15?"Run Lua Macro":modal==1?"Import 48 kHz PCM16 WAV":modal==2?"Import ARV video":modal==3?"Open timeline project":modal==4?"Save timeline project":modal==5?"Export WAV":modal==6?"Export AVI":modal==7?"Open MIDI project":modal==8?"Save MIDI project":modal==9?"Import SMF0/1 notes / tempo / meter":modal==10?(mexport_format?"Export MIDI SMF1":"Export MIDI SMF0"):modal==11?"Render WAV":modal==12?"Open shared media project":modal==13?"Save shared media project":"Export source range";
   txt(63,96,INK,title);button(62,123,46,"Up",0);button(112,123,56,"Disks",0);button(172,123,56,"Home",0);button(644,123,45,"Prev",0);button(693,123,45,"Next",0);text(236,128,MUTED,browser.folder,50);
@@ -157,7 +157,7 @@ static void prompt(int which,const char *def){playing=midi_playing=0;mdrag=0;mod
 static void reset(void){ar_timeline_free(&tl);ar_history_clear(&history);cursor=scroll=0;selected=0;track=0;dirty=0;wave_ok=0;}
 static void openprompt(void){if(dirty&&confirm!=2){confirm=2;msg("Unsaved edits. Open again to discard, or Save.");return;}prompt(3,project);}
 static void newproject(void){if(dirty&&confirm!=1){confirm=1;msg("Unsaved edits. New again to discard, or Save.");return;}reset();confirm=0;msg("New timeline.");}
-static void modal_apply(void){int action=modal;char path[AR_PATH];if(!ar_file_resolve(&browser,input,save_action(action),path,sizeof path)){msg(ar_io_error());return;}
+static void modal_apply(void){int action=modal;if(action==16){mcontrol_apply();return;}char path[AR_PATH];if(!ar_file_resolve(&browser,input,save_action(action),path,sizeof path)){msg(ar_io_error());return;}
 #ifdef ARD_LINUX_LUA
  if(action==15){char note[512];int changed=0;ArFrameFx *fx=unified_mode==3?&kit_fx:NULL;int ok=midi_mode?ar_midi_macro(&song,&mh,mpart,path,note,sizeof note,&changed):ar_media_macro(&tl,&history,fx,fx?kit_selected:selected,fx?kit_cursor:cursor,path,note,sizeof note,&changed);if(!ok){msg(note);return;}if(changed&&!fx){if(midi_mode){midi_dirty=1;session_synth_stale=1;}else{dirty=1;wave_ok=0;}}modal=0;msg(note[0]?note:changed?"Lua macro applied.":"Lua macro completed.");return;}
 #endif
@@ -172,6 +172,7 @@ static void modal_apply(void){int action=modal;char path[AR_PATH];if(!ar_file_re
  modal=0;approved[0]=0;}
 static int picker_click(int x,int y,int press,int dbl){
  if(!press)return 0;
+ if(modal==16){if(y>=442&&y<465){if(x>=62&&x<172)mcontrol_apply();else if(x>=178&&x<278){modal=0;msg("Cancelled.");}}return 1;}
  if(y>=123&&y<146){int ok=1;if(x>=62&&x<108)ok=ar_file_up(&browser);else if(x>=112&&x<168)ok=ar_file_scan(&browser,"/",filter(modal));else if(x>=172&&x<228)ok=ar_file_scan(&browser,home,filter(modal));else if(x>=644&&x<689)browser.first=browser.first>10?browser.first-10:0;else if(x>=693&&x<738&&browser.first+10<browser.count)browser.first+=10;if(!ok)msg("Cannot open folder.");return 1;}
  if(x>=62&&x<738&&y>=158&&y<368){size_t i=browser.first+(unsigned)(y-158)/21;if(i<browser.count){ArFileEntry *e=browser.items+i;approved[0]=0;if(e->dir){if(!ar_file_enter(&browser,i))msg("Cannot open folder.");else if(!save_action(modal))input[0]=0;}else if(strlen(e->name)<sizeof input){browser.selected=(int)i;strcpy(input,e->name);if(dbl&&!save_action(modal))modal_apply();}else msg("Filename too long.");}return 1;}
  if(y>=442&&y<465){if(x>=62&&x<162)modal_apply();else if(x>=168&&x<268){modal=0;msg("Cancelled.");}}return 1;

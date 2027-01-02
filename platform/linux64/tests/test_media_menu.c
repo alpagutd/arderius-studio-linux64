@@ -63,6 +63,9 @@ int main(void){
     command(7,MM_ADD_PART);assert(song.count==1&&mpart);
     command(7,MM_PIANO);assert(piano);
     click_at(130,150+YOFF);assert(ar_part(&song,mpart)->notes.count==1);
+    click_at(650,80+YOFF);assert(modal==16);strcpy(input,"CC 7 80");modal_apply();assert(!modal&&song.controls.count==1&&song.controls.items[0].data2==80);
+    click_at(455,48+YOFF);assert(!song.controls.count);click_at(510,48+YOFF);assert(song.controls.count==1);
+    click_at(455,48+YOFF);assert(!song.controls.count);
     unsigned original_pitch=ar_part(&song,mpart)->notes.notes[0].key;
     int dock=midi_dock_start();assert(midi_dock_width()>0);
     click_at(dock+30,157+2*28+10+YOFF);

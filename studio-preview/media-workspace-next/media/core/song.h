@@ -5,7 +5,9 @@
 #include "../../core/fileio.h"
 #include "timeline.h"
 typedef struct {uint32_t id,track,start,length;AmMidi notes;} ArPart;
-typedef struct {ArPart *parts;size_t count,capacity;uint32_t next,tempo,mute,solo;uint16_t ppqn;AmTempoMap timing;AmMeterMap meter;} ArSong;
+typedef struct {ArPart *parts;size_t count,capacity;uint32_t next,tempo,mute,solo;uint16_t ppqn;AmTempoMap timing;AmMeterMap meter;AmControlList controls;} ArSong;
+/* Enter CC n v, PC n, BEND n, DEL CC n, DEL PC or DEL BEND at channel/tick. */
+int ar_song_control_text(ArSong *s,unsigned channel,uint32_t tick,const char *text);
 int ar_song_meter_at(const ArSong *s,uint32_t tick,AmMeterPos *out);
 int ar_song_meter_set(ArSong *s,uint32_t tick,unsigned numerator,unsigned denominator);
 int ar_song_meter_remove(ArSong *s,uint32_t tick);

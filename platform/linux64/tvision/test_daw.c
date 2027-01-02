@@ -42,7 +42,12 @@ int main(int argc,char **argv){
         assert(s.meter.count==1&&s.meter.points[0].tick==0&&s.meter.points[0].numerator==3);
         assert(part->notes.notes[0].key==83&&part->notes.notes[0].velocity==95);
         assert(am_tempo_has(&s.timing,480)&&ar_song_tempo_at(&s,480)==60000000u/119u);
+        assert(s.controls.count==1&&s.controls.items[0].status==0xb0&&s.controls.items[0].data1==7&&s.controls.items[0].data2==80);
         puts("PASS: X11 palette pitch/velocity changes and undo/redo persisted");
+    }else if(argc==3&&!strcmp(argv[1],"--check-cc")){
+        assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
+        assert(s.controls.count==1&&s.controls.items[0].status==0xb0&&s.controls.items[0].tick==0&&s.controls.items[0].data1==7&&s.controls.items[0].data2==100);
+        puts("PASS: terminal channel CC event persisted");
     }else if(argc==3&&!strcmp(argv[1],"--check-meter")){
         assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
         assert(s.meter.count==1&&s.meter.points[0].tick==0&&s.meter.points[0].numerator==3);

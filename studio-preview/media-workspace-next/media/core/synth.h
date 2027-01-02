@@ -2,7 +2,9 @@
 #define ARD_SYNTH_H
 #include "midi.h"
 typedef struct ArVoice ArVoice;
-typedef struct {ArVoice *voices;size_t count;uint64_t frames;uint32_t rate;} ArSynth;
+typedef struct ArSynthControl ArSynthControl;
+typedef struct {ArSynthControl *points;size_t count;} ArSynthChannel;
+typedef struct {ArVoice *voices;size_t count;uint64_t frames;uint32_t rate;ArSynthChannel channels[16];} ArSynth;
 void ar_synth_init(ArSynth *s);
 void ar_synth_free(ArSynth *s);
 int ar_synth_prepare(ArSynth *s,const AmMidi *m,uint32_t rate);

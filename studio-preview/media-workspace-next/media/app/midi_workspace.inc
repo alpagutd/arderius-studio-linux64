@@ -31,6 +31,7 @@ static int midi_dock_start(void){return MX+MW;}
 #define PRH 13
 #define PROWS 24
 static void prompt(int which,const char *def);
+static void mcontrol_open(void);
 static void mexport_prompt(unsigned format){mexport_format=format;prompt(10,format?"song.mid":"song-smf0.mid");}
 static void midi_reset(void){session_synth_stale=1;ar_song_free(&song);session_synth_stale=1;ar_history_clear(&mh);mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_dirty=midi_playing=midi_confirm=mproject_bound=0;mnote=SIZE_MAX;mplay_sample=mplay_cursor=0;mdrag=0;}
 static ArTimeView mview(int roll){ArTimeView v={0};uint32_t scale=roll?(song.ppqn/80?song.ppqn/80:1):mstep;ar_timeview_init(&v,MX,MW,scale,roll?mroll_scroll:mscroll);return v;}
@@ -51,7 +52,7 @@ static void mdone(ArSong *before,int ok,const char *s){
     ar_song_free(before);if(!ar_part(&song,mpart)){mpart=0;piano=0;}mnote=SIZE_MAX;
 }
 static void mnew(void){if(midi_dirty&&midi_confirm!=1){midi_confirm=1;msg("Unsaved MIDI project. Click New again to discard, or Save.");return;}midi_reset();snprintf(midiproject,sizeof midiproject,"song.ams");msg("New MIDI arrangement.");}
-static void mopen(int import){int k=import?9:7;if((midi_dirty||(import&&(song.count||song.meter.count||song.timing.count)))&&midi_confirm!=k){midi_confirm=k;msg(import?"Replace MIDI arrangement? Repeat Import (Undo available). Audio retained.":"Unsaved MIDI project. Repeat action to discard, or Save.");return;}midi_confirm=0;prompt(k,import?"":"");}
+static void mopen(int import){int k=import?9:7;if((midi_dirty||(import&&(song.count||song.meter.count||song.timing.count||song.controls.count)))&&midi_confirm!=k){midi_confirm=k;msg(import?"Replace MIDI arrangement? Repeat Import (Undo available). Audio retained.":"Unsaved MIDI project. Repeat action to discard, or Save.");return;}midi_confirm=0;prompt(k,import?"":"");}
 static void mpart_op(int op){
     ArSong b;if(!mshot(&b))return;ArPart *p=ar_part(&song,mpart);int ok=0;
     if(op==1){uint32_t id=ar_song_add(&song,mtrack,ar_song_bar_snap(&song,mcursor,0),mbar_at(mcursor));ok=id!=0;if(ok)mpart=id;}
@@ -103,7 +104,7 @@ static int midi_tool_visible(ArDawAction id){
 }
 static void midi_tools_draw(void){
     int w=midi_dock_width(),x=midi_dock_start();
-    button(675,69,112,w?"Hide tools":"DAW tools",w!=0);
+    button(628,69,43,"CC",0);button(675,69,112,w?"Hide tools":"DAW tools",w!=0);
     if(!w)return;
     rect(x,133,w+5,366,PANEL);rect(x,133,1,366,EDGE);
     txt(x+7,137,INK,piano?"NOTE TOOLS":"PART TOOLS");
@@ -214,6 +215,7 @@ static void midi_tool_action(ArDawAction id){
     }
 }
 static int midi_tools_click(int x,int y){
+    if(x>=628&&x<671&&y>=69&&y<92){mcontrol_open();return 1;}
     if(x>=675&&x<787&&y>=69&&y<92){ar_ws_toggle(&daw_midi_ws,AR_WS_RIGHT);return 1;}
     int w=midi_dock_width(),left=midi_dock_start();
     if(!w||x<left||x>=787||y<133||y>=499)return 0;
@@ -286,10 +288,39 @@ static int mkey(unsigned long k){
         if(mtrack<track_top)track_top=mtrack;if(mtrack>=track_top+MROWS)track_top=mtrack-MROWS+1;mscroll=(uint32_t)ar_timeview_reveal(mview(0),mcursor);return 1;}
     return 0;
 }
+static void mcontrol_open(void){
+    playing=midi_playing=0;mdrag=0;modal=16;snprintf(input,sizeof input,"CC 7 100");msg("Enter a MIDI control event at playhead; F2 clears.");
+}
+static void mcontrol_draw(void){
+    rect(50,90,700,410,INK);rect(52,92,696,406,WHITE);rect(52,92,696,25,PANEL);
+    char b[150];snprintf(b,sizeof b,"MIDI CONTROL EVENTS | CH%02u | Tick %u",mtrack+1,mcursor);txt(63,96,INK,b);
+    txt(62,127,MUTED,"CC 7 100 = volume | CC 10 64 = pan | CC 11 127 = expression");
+    txt(62,149,MUTED,"PC 5 = program (MIDI export) | BEND 8192 = centre");
+    txt(62,171,MUTED,"DEL CC 7 | DEL PC | DEL BEND = remove at playhead");
+    txt(62,198,INK,"Events at selected channel/playhead:");
+    int y=218;size_t total=0;for(size_t i=0;i<song.controls.count;i++){
+        AmControl e=song.controls.items[i];if(e.tick!=mcursor||(e.status&15)!=mtrack)continue;total++;
+        if(y>=350)continue;unsigned k=e.status&0xf0;
+        if(k==0xb0)snprintf(b,sizeof b,"CC %u %u",e.data1,e.data2);
+        else if(k==0xc0)snprintf(b,sizeof b,"PC %u",e.data1);
+        else snprintf(b,sizeof b,"BEND %u",(unsigned)e.data1+(unsigned)e.data2*128);
+        txt(65,y,INK,b);y+=20;
+    }
+    snprintf(b,sizeof b,"%zu events here | %zu in song",total,song.controls.count);txt(62,359,MUTED,b);
+    rect(62,383,676,30,PANEL);text(70,389,INK,input,82);
+    button(62,442,110,"Apply",1);button(178,442,100,"Cancel",0);
+    text(66,476,WARNING,status,83);
+}
+static void mcontrol_apply(void){
+    ArSong b;if(!mshot(&b))return;
+    if(!ar_song_control_text(&song,mtrack,mcursor,input)){ar_song_free(&b);msg("Invalid event or nothing to delete.");return;}
+    if(!ar_song_record(&mh,&song,&b)){ar_song_free(&b);msg("Control edit rolled back.");return;}
+    ar_song_free(&b);midi_dirty=1;session_synth_stale=1;modal=0;msg("MIDI control updated (Undo available).");
+}
 static int mfile(int action,const char *path){
     if(action==7||action==9){
         if(action==7){if(!ar_song_load(&song,path)){msg(ar_io_error());return 0;}ar_history_clear(&mh);}
-        else {ArSong before;if(!mshot(&before))return 0;if(!ar_song_import_midi(&song,path)){ar_song_free(&before);msg("Unsupported MIDI: SMF0/1 notes, tempo, meter; no overlapping pitches or unsupported events.");return 0;}if(!ar_song_record(&mh,&song,&before)){ar_song_free(&before);msg("Import rolled back: history allocation failed.");return 0;}ar_song_free(&before);}
+        else {ArSong before;if(!mshot(&before))return 0;if(!ar_song_import_midi(&song,path)){ar_song_free(&before);msg("Unsupported MIDI: SMF0/1 notes, tempo, meter, CC/PC/bend; no ambiguous overlaps.");return 0;}if(!ar_song_record(&mh,&song,&before)){ar_song_free(&before);msg("Import rolled back: history allocation failed.");return 0;}ar_song_free(&before);}
         session_synth_stale=1;mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_playing=midi_confirm=0;mnote=SIZE_MAX;midi_dirty=action==9;
         mproject_bound=action==7;if(action==7)snprintf(midiproject,sizeof midiproject,"%s",path);else snprintf(midiproject,sizeof midiproject,"song.ams");msg("MIDI arrangement loaded.");return 1;
     }

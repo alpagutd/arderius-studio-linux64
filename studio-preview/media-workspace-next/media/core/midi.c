@@ -76,8 +76,42 @@ int am_meter_position(const AmMeterMap *m,uint16_t ppqn,uint32_t tick,AmMeterPos
  if(i<m->count&&end>m->points[i].tick)end=m->points[i].tick;
  *out=(AmMeterPos){bars+d/len,start,end,beat,(uint32_t)((tick-start)/beat),p.numerator,p.denominator_power};return 1;
 }
+static int control_value(AmControl e){
+ unsigned type=e.status&0xf0;return e.data1<128&&e.data2<128&&(type==0xb0||type==0xe0||(type==0xc0&&!e.data2));
+}
+static size_t control_bound(const AmControlList *l,uint32_t tick,int upper){
+ size_t lo=0,hi=l->count;while(lo<hi){size_t mid=lo+(hi-lo)/2;uint32_t t=l->items[mid].tick;if(t<tick||(upper&&t==tick))lo=mid+1;else hi=mid;}return lo;
+}
+static int control_shape(const AmControlList *l){return l&&l->count<=l->capacity&&l->capacity<=AM_CONTROL_LIMIT&&(!l->capacity||l->items);}
+void am_control_free(AmControlList *l){if(l){free(l->items);memset(l,0,sizeof *l);}}
+int am_control_valid(const AmControlList *l){
+ if(!control_shape(l))return 0;
+ for(size_t i=0;i<l->count;i++)if(!control_value(l->items[i])||(i&&l->items[i].tick<l->items[i-1].tick))return 0;return 1;
+}
+int am_control_clone(AmControlList *out,const AmControlList *l){
+ if(!out||!am_control_valid(l))return 0;AmControlList n={0};
+ if(l->count){n.items=malloc(l->count*sizeof *n.items);if(!n.items)return 0;memcpy(n.items,l->items,l->count*sizeof *n.items);n.count=n.capacity=l->count;}
+ am_control_free(out);*out=n;return 1;
+}
+int am_control_add(AmControlList *l,AmControl e){
+ if(!control_shape(l)||!control_value(e)||l->count>=AM_CONTROL_LIMIT)return 0;
+ size_t pos=control_bound(l,e.tick,1);
+ if(l->count==l->capacity){size_t cap=l->capacity?l->capacity*2:16;if(cap>AM_CONTROL_LIMIT)cap=AM_CONTROL_LIMIT;AmControl *p=realloc(l->items,cap*sizeof *p);if(!p)return 0;l->items=p;l->capacity=cap;}
+ memmove(l->items+pos+1,l->items+pos,(l->count-pos)*sizeof *l->items);l->items[pos]=e;l->count++;return 1;
+}
+static int same_control(AmControl a,AmControl b){return a.status==b.status&&((a.status&0xf0)!=0xb0||a.data1==b.data1);}
+int am_control_set(AmControlList *l,AmControl e){
+ if(!am_control_valid(l)||!control_value(e))return 0;
+ size_t i=control_bound(l,e.tick,1);while(i&&l->items[i-1].tick==e.tick){--i;if(same_control(l->items[i],e)){l->items[i]=e;return 1;}}return am_control_add(l,e);
+}
+int am_control_remove(AmControlList *l,uint32_t tick,uint8_t status,uint8_t controller){
+ AmControl e={tick,status,controller,0};if(!am_control_valid(l)||!control_value(e))return 0;
+ size_t a=control_bound(l,tick,0),end=control_bound(l,tick,1),out=a;
+ for(size_t i=a;i<end;i++)if(!same_control(l->items[i],e))l->items[out++]=l->items[i];
+ if(out==end)return 0;memmove(l->items+out,l->items+end,(l->count-end)*sizeof *l->items);l->count-=end-out;return 1;
+}
 void am_midi_init(AmMidi *m){memset(m,0,sizeof *m);m->ppqn=480;m->tempo=500000;}
-void am_midi_free(AmMidi *m){if(m){free(m->notes);am_tempo_free(&m->timing);am_meter_free(&m->meter);am_midi_init(m);}}
+void am_midi_free(AmMidi *m){if(m){free(m->notes);am_tempo_free(&m->timing);am_meter_free(&m->meter);am_control_free(&m->controls);am_midi_init(m);}}
 static int valid(AmNote n){return n.length&&n.start<=UINT32_MAX-n.length&&n.key<128&&n.velocity>0&&n.velocity<128&&n.channel<16;}
 static int intersects(AmNote a,AmNote b){return a.channel==b.channel&&a.key==b.key&&a.start<b.start+b.length&&b.start<a.start+a.length;}
 int am_midi_add(AmMidi *m,AmNote n){
@@ -89,7 +123,7 @@ int am_midi_add(AmMidi *m,AmNote n){
 int am_midi_remove(AmMidi *m,size_t i){if(!m||i>=m->count)return 0;memmove(m->notes+i,m->notes+i+1,(m->count-i-1)*sizeof *m->notes);m->count--;return 1;}
 int am_midi_quantize(AmMidi *m,uint32_t grid){
     if(!m||!grid)return 0;
-    AmMidi tmp;am_midi_init(&tmp);tmp.ppqn=m->ppqn;tmp.tempo=m->tempo;if(!am_tempo_clone(&tmp.timing,&m->timing)||!am_meter_clone(&tmp.meter,&m->meter,m->ppqn)){am_midi_free(&tmp);return 0;}
+    AmMidi tmp;am_midi_init(&tmp);tmp.ppqn=m->ppqn;tmp.tempo=m->tempo;if(!am_tempo_clone(&tmp.timing,&m->timing)||!am_meter_clone(&tmp.meter,&m->meter,m->ppqn)||!am_control_clone(&tmp.controls,&m->controls)){am_midi_free(&tmp);return 0;}
     for(size_t i=0;i<m->count;i++){AmNote n=m->notes[i];uint64_t start=((uint64_t)n.start+grid/2)/grid*grid;if(start>UINT32_MAX){am_midi_free(&tmp);return 0;}n.start=(uint32_t)start;if(!am_midi_add(&tmp,n)){am_midi_free(&tmp);return 0;}}
     am_midi_free(m);*m=tmp;return 1;
 }
@@ -98,11 +132,13 @@ int am_tick_sample(const AmMidi *m,uint32_t tick,uint32_t rate,uint64_t *sample)
 }
 static void be32(unsigned char *p,uint32_t v){p[0]=(unsigned char)(v>>24);p[1]=(unsigned char)(v>>16);p[2]=(unsigned char)(v>>8);p[3]=(unsigned char)v;}
 static uint32_t getbe(const unsigned char *p){return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];}
-typedef struct {uint32_t tick;uint8_t status,key,vel;uint32_t tempo;} Event;
+typedef struct {uint32_t tick;uint8_t status,key,vel;uint32_t tempo,order;} Event;
+static unsigned event_rank(Event e){return e.status==0xff?0:(e.status&0xf0)==0x80?1:(e.status&0xf0)==0x90?3:2;}
 static int cmp(const void *a,const void *b){
     const Event *x=a,*y=b;
     if(x->tick!=y->tick)return x->tick<y->tick?-1:1;
-    if(x->status!=y->status){if(x->status==0xff)return -1;if(y->status==0xff)return 1;return x->status<y->status?-1:1;}
+    unsigned rx=event_rank(*x),ry=event_rank(*y);if(rx!=ry)return rx<ry?-1:1;if(rx==2)return x->order<y->order?-1:x->order>y->order;
+    if(x->status!=y->status)return x->status<y->status?-1:1;
     if(x->key!=y->key)return x->key<y->key?-1:1;
     return 0;
 }
@@ -120,7 +156,7 @@ static int event_track(Event e,int track){
 static int write_track(ArFile *f,const AmMidi *m,const Event *events,size_t count,int track){
  int conductor=track<0;uint64_t chunk=conductor?11:4;uint32_t last=0;
  for(size_t i=0;i<count;i++)if(event_track(events[i],track)){
-   unsigned len=varsize(events[i].tick-last),bytes=events[i].status==0xff?(events[i].key==0x58?7:6):3;
+   unsigned len=varsize(events[i].tick-last),bytes=events[i].status==0xff?(events[i].key==0x58?7:6):(events[i].status&0xf0)==0xc0?2:3;
    if(!len||chunk>UINT32_MAX-len-bytes)return 0;chunk+=len+bytes;last=events[i].tick;
  }
  unsigned char hdr[8]={'M','T','r','k',0,0,0,0};be32(hdr+4,(uint32_t)chunk);
@@ -131,22 +167,23 @@ static int write_track(ArFile *f,const AmMidi *m,const Event *events,size_t coun
    Event e=events[i];ok=writevar(f,e.tick-prev);
    if(e.status==0xff&&e.key==0x58){unsigned char msg[]={0xff,0x58,4,(unsigned char)(e.tempo>>24),(unsigned char)(e.tempo>>16),(unsigned char)(e.tempo>>8),(unsigned char)e.tempo};ok=ok&&ar_fwrite(msg,1,7,f)==7;}
    else if(e.status==0xff){unsigned char msg[]={0xff,0x51,3,(unsigned char)(e.tempo>>16),(unsigned char)(e.tempo>>8),(unsigned char)e.tempo};ok=ok&&ar_fwrite(msg,1,6,f)==6;}
-   else{unsigned char msg[]={e.status,e.key,e.vel};ok=ok&&ar_fwrite(msg,1,3,f)==3;}prev=e.tick;
+   else{unsigned char msg[]={e.status,e.key,e.vel};size_t bytes=(e.status&0xf0)==0xc0?2:3;ok=ok&&ar_fwrite(msg,1,bytes,f)==bytes;}prev=e.tick;
  }
  unsigned char end[]={0,0xff,0x2f,0};return ok&&ar_fwrite(end,1,4,f)==4;
 }
 int am_midi_save_format(const AmMidi *m,const char *path,unsigned format){
- if(format>1||!m||!path||!*path||strlen(path)>500||!m->ppqn||m->ppqn>32767||!m->tempo||m->tempo>0xffffff||!am_tempo_valid(&m->timing)||!am_meter_valid(&m->meter,m->ppqn)||m->count>(SIZE_MAX/sizeof(Event)-m->timing.count-m->meter.count)/2)return 0;
- size_t count=2*m->count+m->timing.count+m->meter.count;
+ if(format>1||!m||!path||!*path||strlen(path)>500||!m->ppqn||m->ppqn>32767||!m->tempo||m->tempo>0xffffff||!am_tempo_valid(&m->timing)||!am_meter_valid(&m->meter,m->ppqn)||!am_control_valid(&m->controls)||m->timing.count+m->meter.count+m->controls.count>SIZE_MAX/sizeof(Event)||m->count>(SIZE_MAX/sizeof(Event)-m->timing.count-m->meter.count-m->controls.count)/2)return 0;
+ size_t count=2*m->count+m->timing.count+m->meter.count+m->controls.count;
  Event *events=count?malloc(count*sizeof *events):NULL;if(count&&!events)return 0;
  unsigned channels=0;
  for(size_t i=0;i<m->count;i++){
    AmNote n=m->notes[i];if(!valid(n)){free(events);return 0;}channels|=1u<<n.channel;
-   events[2*i]=(Event){n.start,(uint8_t)(0x90|n.channel),n.key,n.velocity,0};
-   events[2*i+1]=(Event){n.start+n.length,(uint8_t)(0x80|n.channel),n.key,0,0};
+   events[2*i]=(Event){n.start,(uint8_t)(0x90|n.channel),n.key,n.velocity,0,0};
+   events[2*i+1]=(Event){n.start+n.length,(uint8_t)(0x80|n.channel),n.key,0,0,0};
  }
- for(size_t i=0;i<m->timing.count;i++)events[2*m->count+i]=(Event){m->timing.points[i].tick,0xff,0x51,0,m->timing.points[i].tempo};
- for(size_t i=0;i<m->meter.count;i++){AmMeterPoint p=m->meter.points[i];uint32_t packed=(uint32_t)p.numerator<<24|(uint32_t)p.denominator_power<<16|(uint32_t)p.clocks<<8|p.thirtyseconds;events[2*m->count+m->timing.count+i]=(Event){p.tick,0xff,0x58,0,packed};}
+ for(size_t i=0;i<m->timing.count;i++)events[2*m->count+i]=(Event){m->timing.points[i].tick,0xff,0x51,0,m->timing.points[i].tempo,0};
+ for(size_t i=0;i<m->meter.count;i++){AmMeterPoint p=m->meter.points[i];uint32_t packed=(uint32_t)p.numerator<<24|(uint32_t)p.denominator_power<<16|(uint32_t)p.clocks<<8|p.thirtyseconds;events[2*m->count+m->timing.count+i]=(Event){p.tick,0xff,0x58,0,packed,0};}
+ for(size_t i=0;i<m->controls.count;i++){AmControl e=m->controls.items[i];channels|=1u<<(e.status&15);events[2*m->count+m->timing.count+m->meter.count+i]=(Event){e.tick,e.status,e.data1,e.data2,0,(uint32_t)i};}
  if(count)qsort(events,count,sizeof *events,cmp);
  unsigned tracks=1;if(format)for(unsigned i=0;i<16;i++)if(channels&(1u<<i))tracks++;
  ArFile *f=ar_stage_open(path,0);if(!f){free(events);return 0;}
@@ -200,6 +237,10 @@ static int read_track(ArFile *f,AmMidi *t,uint32_t remain,int strict,int *initia
             }else{uint8_t v=active[channel][key];uint32_t start=starts[channel][key];if(!v||tick<=start){ok=0;break;}
                 active[channel][key]=0;ok=am_midi_add(t,(AmNote){start,tick-start,(uint8_t)key,v,(uint8_t)channel});
             }
+        }else if((c&0xf0)==0xb0||(c&0xf0)==0xc0||(c&0xf0)==0xe0){
+            running=c;int data1=a<0?readbyte(f,&remain):a,data2=(c&0xf0)==0xc0?0:readbyte(f,&remain);
+            if(data1<0||data1>127||data2<0||data2>127){ok=0;break;}
+            ok=am_control_add(&t->controls,(AmControl){tick,(uint8_t)c,(uint8_t)data1,(uint8_t)data2});
         }else ok=0;
     }
     for(size_t i=0;i<16;i++)for(size_t j=0;j<128;j++)if(active[i][j])ok=0;

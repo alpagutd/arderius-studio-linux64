@@ -63,6 +63,20 @@ The full Studio smoke is retained as a separate step.
 - General CC/program/pitch-bend and format 2 remain unsupported until the
   next event-model milestone; no silent loss of performance events.
 
+## D2.4: MIDI channel control events
+- Ordered CC, Program Change and 14-bit Pitch Bend are channel/tick events
+  in the song model, SMF0/1, and backward-compatible ARDMID04. Same-tick
+  controller order is retained. Control-only MIDI channels are exported.
+- X11 CC dialog and Tvision Track menu allow CC/PC/BEND entry or deletion
+  at the selected channel and cursor, with one undo transaction.
+- The built-in sine synth now renders CC7 volume, CC10 pan, CC11 expression
+  and pitch bend (+/- 2 semitones) through prepared sample-timed state.
+  Offline/PCM mixing share this calculation, including phase across blocks.
+- Program change, other CC (including sustain), and bank select retain MIDI
+  data for external instruments; the internal synth does not yet implement
+  GM patches, sustain or arbitrary controller mapping. MIDI hardware device
+  output and recording remain later stages.
+
 ## Next implementation milestones
 - D1 continued: persistent per-view layout preferences; audio/arrangement multi-
   selection, consistent selection/edit commands and one history across X11 modes.

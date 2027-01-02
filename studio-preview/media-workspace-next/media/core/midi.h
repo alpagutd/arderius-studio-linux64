@@ -13,7 +13,18 @@ typedef struct {AmTempoPoint *points;size_t count,capacity;} AmTempoMap;
 typedef struct {uint32_t tick;uint8_t numerator,denominator_power,clocks,thirtyseconds;} AmMeterPoint;
 typedef struct {AmMeterPoint *points;size_t count,capacity;} AmMeterMap;
 typedef struct {uint64_t bar,start,end;uint32_t beat_ticks,beat;uint8_t numerator,denominator_power;} AmMeterPos;
-typedef struct {AmNote *notes;size_t count,capacity;uint16_t ppqn;uint32_t tempo;AmTempoMap timing;AmMeterMap meter;} AmMidi;
+/* Channel events use original MIDI status/data bytes. Same-tick order is
+ * stable: bank selects/program changes must not be sorted by controller. */
+#define AM_CONTROL_LIMIT 262144u
+typedef struct {uint32_t tick;uint8_t status,data1,data2;} AmControl;
+typedef struct {AmControl *items;size_t count,capacity;} AmControlList;
+typedef struct {AmNote *notes;size_t count,capacity;uint16_t ppqn;uint32_t tempo;AmTempoMap timing;AmMeterMap meter;AmControlList controls;} AmMidi;
+void am_control_free(AmControlList *list);
+int am_control_valid(const AmControlList *list);
+int am_control_clone(AmControlList *out,const AmControlList *list);
+int am_control_add(AmControlList *list,AmControl event);
+int am_control_set(AmControlList *list,AmControl event);
+int am_control_remove(AmControlList *list,uint32_t tick,uint8_t status,uint8_t controller);
 void am_meter_free(AmMeterMap *m);
 int am_meter_valid(const AmMeterMap *m,uint16_t ppqn);
 int am_meter_clone(AmMeterMap *out,const AmMeterMap *m,uint16_t ppqn);

@@ -28,6 +28,9 @@ click 645 445 # Undo velocity
 click 645 473 # Redo velocity
 click 720 134 # Hide tools
 click 720 134 # Restore
+click 650 134 # MIDI control event editor
+xdotool key F2;xdotool type --clearmodifiers --delay 10 "CC 7 80";xdotool key Return
+sleep .2
 click 185 99
 xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/daw-tools.arm";xdotool key Return
 for i in {1..100};do [[ -s daw-tools.arm ]]&&break;sleep .1;done

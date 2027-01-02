@@ -69,7 +69,7 @@ static size_t charge(size_t n,size_t count,size_t unit){
  return count>(SIZE_MAX-n)/unit?SIZE_MAX:n+count*unit;
 }
 static size_t song_charge(const ArSong *s){
- size_t n=charge(sizeof *s,s->capacity,sizeof(ArPart));n=charge(n,s->timing.capacity,sizeof(AmTempoPoint));n=charge(n,s->meter.capacity,sizeof(AmMeterPoint));
+ size_t n=charge(sizeof *s,s->capacity,sizeof(ArPart));n=charge(n,s->timing.capacity,sizeof(AmTempoPoint));n=charge(n,s->meter.capacity,sizeof(AmMeterPoint));n=charge(n,s->controls.capacity,sizeof(AmControl));
  for(size_t i=0;i<s->count;i++)n=charge(n,s->parts[i].notes.capacity,sizeof(AmNote));
  return n;
 }

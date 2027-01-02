@@ -9,7 +9,30 @@ static int reserve(ArSong *s){
     ArPart *p=realloc(s->parts,n*sizeof *p);if(!p)return 0;s->parts=p;s->capacity=n;return 1;
 }
 void ar_song_init(ArSong *s){memset(s,0,sizeof *s);s->next=1;s->ppqn=480;s->tempo=500000;}
-void ar_song_free(ArSong *s){for(size_t i=0;i<s->count;i++)am_midi_free(&s->parts[i].notes);free(s->parts);am_tempo_free(&s->timing);am_meter_free(&s->meter);ar_song_init(s);}
+void ar_song_free(ArSong *s){for(size_t i=0;i<s->count;i++)am_midi_free(&s->parts[i].notes);free(s->parts);am_tempo_free(&s->timing);am_meter_free(&s->meter);am_control_free(&s->controls);ar_song_init(s);}
+static int control_number(const char *text,unsigned limit,unsigned *out){
+    if(!*text)return 0;unsigned n=0;for(;*text;text++){if(*text<'0'||*text>'9')return 0;unsigned d=(unsigned)(*text-'0');if(n>limit/10||(n==limit/10&&d>limit%10))return 0;n=n*10+d;}*out=n;return 1;
+}
+int ar_song_control_text(ArSong *s,unsigned channel,uint32_t tick,const char *text){
+    if(!s||channel>=16||!text)return 0;
+    char tokens[3][16];unsigned count=0,a,b;
+    while(*text){
+        while(*text==' '||*text=='\t')text++;if(!*text)break;if(count==3)return 0;
+        size_t n=0;while(*text&&*text!=' '&&*text!='\t'){if(n+1>=sizeof tokens[0])return 0;tokens[count][n++]=*text++;}tokens[count++][n]=0;
+    }
+    if(count==3&&!strcmp(tokens[0],"CC")&&control_number(tokens[1],127,&a)&&control_number(tokens[2],127,&b))
+        return am_control_set(&s->controls,(AmControl){tick,(uint8_t)(0xb0|channel),(uint8_t)a,(uint8_t)b});
+    if(count==2&&!strcmp(tokens[0],"PC")&&control_number(tokens[1],127,&a))
+        return am_control_set(&s->controls,(AmControl){tick,(uint8_t)(0xc0|channel),(uint8_t)a,0});
+    if(count==2&&!strcmp(tokens[0],"BEND")&&control_number(tokens[1],16383,&a))
+        return am_control_set(&s->controls,(AmControl){tick,(uint8_t)(0xe0|channel),(uint8_t)(a&127),(uint8_t)(a>>7)});
+    if(count==3&&!strcmp(tokens[0],"DEL")&&!strcmp(tokens[1],"CC")&&control_number(tokens[2],127,&a))
+        return am_control_remove(&s->controls,tick,(uint8_t)(0xb0|channel),(uint8_t)a);
+    if(count==2&&!strcmp(tokens[0],"DEL")){
+        if(!strcmp(tokens[1],"PC"))return am_control_remove(&s->controls,tick,(uint8_t)(0xc0|channel),0);
+        if(!strcmp(tokens[1],"BEND"))return am_control_remove(&s->controls,tick,(uint8_t)(0xe0|channel),0);
+    }return 0;
+}
 int ar_song_meter_at(const ArSong *s,uint32_t tick,AmMeterPos *out){return s&&am_meter_position(&s->meter,s->ppqn,tick,out);}
 uint32_t ar_song_bar_snap(const ArSong *s,uint32_t tick,int nearest){AmMeterPos p;if(!ar_song_meter_at(s,tick,&p))return tick;return nearest&&p.end<=UINT32_MAX&&tick-p.start>=p.end-tick?(uint32_t)p.end:(uint32_t)p.start;}
 int ar_song_meter_set(ArSong *s,uint32_t tick,unsigned numerator,unsigned denominator){
@@ -34,9 +57,9 @@ static int overlaps(const ArSong *s,uint32_t skip,unsigned track,uint32_t start,
 }
 static int note_valid(AmNote n,uint32_t length){return n.channel==0&&n.key<128&&n.velocity&&n.velocity<128&&n.length&&n.start<length&&n.length<=length-n.start;}
 int ar_song_valid(const ArSong *s){
-    if(!s||!s->next||!s->ppqn||s->ppqn>32767||!s->tempo||s->tempo>0xffffff||(s->mute|s->solo)>>16||!am_tempo_valid(&s->timing)||!am_meter_valid(&s->meter,s->ppqn))return 0;
+    if(!s||!s->next||!s->ppqn||s->ppqn>32767||!s->tempo||s->tempo>0xffffff||(s->mute|s->solo)>>16||!am_tempo_valid(&s->timing)||!am_meter_valid(&s->meter,s->ppqn)||!am_control_valid(&s->controls))return 0;
     for(size_t i=0;i<s->count;i++){const ArPart *p=s->parts+i;
-        if(p->notes.timing.count||p->notes.meter.count||!p->id||p->id>=s->next||p->track>=AR_MIDI_TRACKS||!p->length||p->start>UINT32_MAX-p->length||overlaps(s,p->id,p->track,p->start,p->length))return 0;
+        if(p->notes.timing.count||p->notes.meter.count||p->notes.controls.count||!p->id||p->id>=s->next||p->track>=AR_MIDI_TRACKS||!p->length||p->start>UINT32_MAX-p->length||overlaps(s,p->id,p->track,p->start,p->length))return 0;
         for(size_t j=0;j<i;j++)if(s->parts[j].id==p->id)return 0;
         for(size_t j=0;j<p->notes.count;j++){AmNote n=p->notes.notes[j];if(!note_valid(n,p->length))return 0;
             for(size_t k=0;k<j;k++){AmNote b=p->notes.notes[k];if(n.key==b.key&&n.start<b.start+b.length&&b.start<n.start+n.length)return 0;}}
@@ -49,7 +72,7 @@ static int clone_notes(AmMidi *d,const AmMidi *s){
     memcpy(d->notes,s->notes,s->count*sizeof *s->notes);d->count=d->capacity=s->count;return 1;
 }
 int ar_song_clone(ArSong *out,const ArSong *s){
-    ArSong t;ar_song_init(&t);t.next=s->next;t.ppqn=s->ppqn;t.tempo=s->tempo;t.mute=s->mute;t.solo=s->solo;if(!am_tempo_clone(&t.timing,&s->timing)||!am_meter_clone(&t.meter,&s->meter,s->ppqn)){ar_song_free(&t);return 0;}
+    ArSong t;ar_song_init(&t);t.next=s->next;t.ppqn=s->ppqn;t.tempo=s->tempo;t.mute=s->mute;t.solo=s->solo;if(!am_tempo_clone(&t.timing,&s->timing)||!am_meter_clone(&t.meter,&s->meter,s->ppqn)||!am_control_clone(&t.controls,&s->controls)){ar_song_free(&t);return 0;}
     for(size_t i=0;i<s->count;i++){if(!reserve(&t)){ar_song_free(&t);return 0;}ArPart p=s->parts[i];if(!clone_notes(&p.notes,&s->parts[i].notes)){ar_song_free(&t);return 0;}t.parts[t.count++]=p;}
     ar_song_free(out);*out=t;return 1;
 }
@@ -119,15 +142,16 @@ int ar_song_transform_notes(ArSong *s,uint32_t id,const size_t *indices,size_t c
     am_midi_free(&p->notes);p->notes=m;return 1;
 }
 int ar_song_quantize(ArSong *s,uint32_t id,uint32_t grid){ArPart *p=ar_part(s,id);if(!p)return 0;AmMidi n;if(!clone_notes(&n,&p->notes))return 0;if(!am_midi_quantize(&n,grid)){am_midi_free(&n);return 0;}for(size_t i=0;i<n.count;i++)if(!note_valid(n.notes[i],p->length)){am_midi_free(&n);return 0;}am_midi_free(&p->notes);p->notes=n;return 1;}
-uint32_t ar_song_duration(const ArSong *s){uint32_t end=0;for(size_t i=0;i<s->count;i++){uint32_t n=s->parts[i].start+s->parts[i].length;if(n>end)end=n;}return end;}
+uint32_t ar_song_duration(const ArSong *s){uint32_t end=0;for(size_t i=0;i<s->count;i++){uint32_t n=s->parts[i].start+s->parts[i].length;if(n>end)end=n;}if(s->controls.count&&s->controls.items[s->controls.count-1].tick>end)end=s->controls.items[s->controls.count-1].tick;return end;}
 int ar_song_flatten(AmMidi *out,const ArSong *s){
     if(!ar_song_valid(s))return 0;AmMidi m;am_midi_init(&m);m.ppqn=s->ppqn;m.tempo=s->tempo;if(!am_tempo_clone(&m.timing,&s->timing)||!am_meter_clone(&m.meter,&s->meter,s->ppqn)){am_midi_free(&m);return 0;}
     for(size_t i=0;i<s->count;i++){const ArPart *p=s->parts+i;unsigned bit=1u<<p->track;if((s->mute&bit)||(s->solo&&!(s->solo&bit)))continue;
         for(size_t j=0;j<p->notes.count;j++){AmNote n=p->notes.notes[j];n.start+=p->start;n.channel=(uint8_t)p->track;if(!am_midi_add(&m,n)){am_midi_free(&m);return 0;}}}
+    for(size_t i=0;i<s->controls.count;i++){AmControl e=s->controls.items[i];unsigned bit=1u<<(e.status&15);if((s->mute&bit)||(s->solo&&!(s->solo&bit)))continue;if(!am_control_add(&m.controls,e)){am_midi_free(&m);return 0;}}
     am_midi_free(out);*out=m;return 1;
 }
 int ar_song_import_midi(ArSong *out,const char *path){
-    AmMidi m;am_midi_init(&m);if(!am_midi_load(&m,path))return 0;ArSong s;ar_song_init(&s);s.ppqn=m.ppqn;s.tempo=m.tempo;int ok=am_tempo_clone(&s.timing,&m.timing)&&am_meter_clone(&s.meter,&m.meter,m.ppqn);
+    AmMidi m;am_midi_init(&m);if(!am_midi_load(&m,path))return 0;ArSong s;ar_song_init(&s);s.ppqn=m.ppqn;s.tempo=m.tempo;int ok=am_tempo_clone(&s.timing,&m.timing)&&am_meter_clone(&s.meter,&m.meter,m.ppqn)&&am_control_clone(&s.controls,&m.controls);
     for(unsigned tr=0;tr<AR_MIDI_TRACKS&&ok;tr++){uint32_t end=0;for(size_t i=0;i<m.count;i++)if(m.notes[i].channel==tr&&m.notes[i].start+m.notes[i].length>end)end=m.notes[i].start+m.notes[i].length;
         if(!end)continue;AmMeterPos mp;uint64_t rounded=end;if(ar_song_meter_at(&s,end-1,&mp)&&mp.end<=UINT32_MAX)rounded=mp.end;
         uint32_t id=ar_song_add(&s,tr,0,rounded<=UINT32_MAX?(uint32_t)rounded:end);if(!id){ok=0;break;}
@@ -137,20 +161,23 @@ int ar_song_import_midi(ArSong *out,const char *path){
 static int w32(ArFile *f,uint32_t x){unsigned char b[]={x,x>>8,x>>16,x>>24};return ar_fwrite(b,1,4,f)==4;}
 static int r32(ArFile *f,uint32_t *x){unsigned char b[4];if(ar_fread(b,1,4,f)!=4)return 0;*x=(uint32_t)b[0]|(uint32_t)b[1]<<8|(uint32_t)b[2]<<16|(uint32_t)b[3]<<24;return 1;}
 int ar_song_write(ArFile *f,const ArSong *s){
-    if(!ar_song_valid(s)||s->count>UINT32_MAX||ar_fwrite(s->meter.count?"ARDMID03":s->timing.count?"ARDMID02":"ARDMID01",1,8,f)!=8||!w32(f,s->ppqn)||!w32(f,s->tempo)||!w32(f,s->next)||!w32(f,s->mute)||!w32(f,s->solo)||!w32(f,(uint32_t)s->count))return 0;
-    if(s->timing.count||s->meter.count){if(!w32(f,(uint32_t)s->timing.count))return 0;for(size_t i=0;i<s->timing.count;i++)if(!w32(f,s->timing.points[i].tick)||!w32(f,s->timing.points[i].tempo))return 0;}
-    if(s->meter.count){if(!w32(f,(uint32_t)s->meter.count))return 0;for(size_t i=0;i<s->meter.count;i++){AmMeterPoint p=s->meter.points[i];uint32_t data=(uint32_t)p.numerator<<24|(uint32_t)p.denominator_power<<16|(uint32_t)p.clocks<<8|p.thirtyseconds;if(!w32(f,p.tick)||!w32(f,data))return 0;}}
+    if(!ar_song_valid(s)||s->count>UINT32_MAX||ar_fwrite(s->controls.count?"ARDMID04":s->meter.count?"ARDMID03":s->timing.count?"ARDMID02":"ARDMID01",1,8,f)!=8||!w32(f,s->ppqn)||!w32(f,s->tempo)||!w32(f,s->next)||!w32(f,s->mute)||!w32(f,s->solo)||!w32(f,(uint32_t)s->count))return 0;
+    if(s->timing.count||s->meter.count||s->controls.count){if(!w32(f,(uint32_t)s->timing.count))return 0;for(size_t i=0;i<s->timing.count;i++)if(!w32(f,s->timing.points[i].tick)||!w32(f,s->timing.points[i].tempo))return 0;}
+    if(s->meter.count||s->controls.count){if(!w32(f,(uint32_t)s->meter.count))return 0;for(size_t i=0;i<s->meter.count;i++){AmMeterPoint p=s->meter.points[i];uint32_t data=(uint32_t)p.numerator<<24|(uint32_t)p.denominator_power<<16|(uint32_t)p.clocks<<8|p.thirtyseconds;if(!w32(f,p.tick)||!w32(f,data))return 0;}}
+    if(s->controls.count){if(!w32(f,(uint32_t)s->controls.count))return 0;for(size_t i=0;i<s->controls.count;i++){AmControl e=s->controls.items[i];uint32_t data=(uint32_t)e.status<<16|(uint32_t)e.data1<<8|e.data2;if(!w32(f,e.tick)||!w32(f,data))return 0;}}
     for(size_t i=0;i<s->count;i++){const ArPart *p=s->parts+i;if(p->notes.count>UINT32_MAX||!w32(f,p->id)||!w32(f,p->track)||!w32(f,p->start)||!w32(f,p->length)||!w32(f,(uint32_t)p->notes.count))return 0;
         for(size_t j=0;j<p->notes.count;j++){AmNote n=p->notes.notes[j];if(!w32(f,n.start)||!w32(f,n.length)||!w32(f,n.key)||!w32(f,n.velocity))return 0;}}return 1;
 }
 int ar_song_read(ArSong *out,ArFile *f){
     if(!out||!f)return 0;ArSong s;ar_song_init(&s);char magic[8];uint32_t ppqn=0,count=0;
-    int ok=ar_fread(magic,1,8,f)==8;int v3=ok&&!memcmp(magic,"ARDMID03",8),v2=ok&&!memcmp(magic,"ARDMID02",8);ok=ok&&(v3||v2||!memcmp(magic,"ARDMID01",8))&&r32(f,&ppqn)&&ppqn&&ppqn<=32767&&r32(f,&s.tempo)&&r32(f,&s.next)&&r32(f,&s.mute)&&r32(f,&s.solo)&&r32(f,&count);
+    int ok=ar_fread(magic,1,8,f)==8;int v4=ok&&!memcmp(magic,"ARDMID04",8),v3=ok&&!memcmp(magic,"ARDMID03",8),v2=ok&&!memcmp(magic,"ARDMID02",8);ok=ok&&(v4||v3||v2||!memcmp(magic,"ARDMID01",8))&&r32(f,&ppqn)&&ppqn&&ppqn<=32767&&r32(f,&s.tempo)&&r32(f,&s.next)&&r32(f,&s.mute)&&r32(f,&s.solo)&&r32(f,&count);
     s.ppqn=(uint16_t)ppqn;
-    if(ok&&(v2||v3)){uint32_t n=0,last=0;ok=r32(f,&n)&&(v3||n)&&n<=AM_TEMPO_LIMIT;
+    if(ok&&(v2||v3||v4)){uint32_t n=0,last=0;ok=r32(f,&n)&&(v3||v4||n)&&n<=AM_TEMPO_LIMIT;
         for(uint32_t i=0;ok&&i<n;i++){uint32_t tick,tempo;ok=r32(f,&tick)&&r32(f,&tempo)&&tick>last&&am_tempo_set(&s.timing,tick,tempo);if(ok)last=tick;}}
-    if(ok&&v3){uint32_t n=0,last=0;ok=r32(f,&n)&&n&&n<=AM_TEMPO_LIMIT;
+    if(ok&&(v3||v4)){uint32_t n=0,last=0;ok=r32(f,&n)&&(v4||n)&&n<=AM_TEMPO_LIMIT;
         for(uint32_t i=0;ok&&i<n;i++){uint32_t tick,data;ok=r32(f,&tick)&&r32(f,&data)&&(!i||tick>last)&&am_meter_set(&s.meter,s.ppqn,(AmMeterPoint){tick,(uint8_t)(data>>24),(uint8_t)(data>>16),(uint8_t)(data>>8),(uint8_t)data});if(ok)last=tick;}}
+    if(ok&&v4){uint32_t n=0,last=0;ok=r32(f,&n)&&n&&n<=AM_CONTROL_LIMIT;
+        for(uint32_t i=0;ok&&i<n;i++){uint32_t tick,data;ok=r32(f,&tick)&&r32(f,&data)&&data<=0xffffff&&(!i||tick>=last)&&am_control_add(&s.controls,(AmControl){tick,(uint8_t)(data>>16),(uint8_t)(data>>8),(uint8_t)data});if(ok)last=tick;}}
     for(uint32_t i=0;ok&&i<count;i++){ArPart p={0};uint32_t nc;am_midi_init(&p.notes);
         ok=r32(f,&p.id)&&r32(f,&p.track)&&r32(f,&p.start)&&r32(f,&p.length)&&r32(f,&nc)&&reserve(&s);
         for(uint32_t j=0;ok&&j<nc;j++){uint32_t start,len,key,vel;ok=r32(f,&start)&&r32(f,&len)&&r32(f,&key)&&key<128&&r32(f,&vel)&&vel>0&&vel<128;
@@ -166,7 +193,7 @@ int ar_song_save(const ArSong *s,const char *path,int replace){ArFile *f=ar_stag
 typedef struct {ArSong before,after;} Change;
 static void drop(void *p){Change *c=p;ar_song_free(&c->before);ar_song_free(&c->after);free(c);}
 static int apply(void *ctx,void *p,int forward){Change *c=p;return ar_song_clone(ctx,forward?&c->after:&c->before);}
-static size_t bytes(const ArSong *s){size_t n=sizeof *s+s->timing.capacity*sizeof(AmTempoPoint)+s->meter.capacity*sizeof(AmMeterPoint);for(size_t i=0;i<s->count;i++){size_t b=sizeof(ArPart)+s->parts[i].notes.count*sizeof(AmNote);if(n>SIZE_MAX-b)return SIZE_MAX;n+=b;}return n;}
+static size_t bytes(const ArSong *s){size_t n=sizeof *s+s->timing.capacity*sizeof(AmTempoPoint)+s->meter.capacity*sizeof(AmMeterPoint)+s->controls.capacity*sizeof(AmControl);for(size_t i=0;i<s->count;i++){size_t b=sizeof(ArPart)+s->parts[i].notes.count*sizeof(AmNote);if(n>SIZE_MAX-b)return SIZE_MAX;n+=b;}return n;}
 int ar_song_record(ArHistory *h,ArSong *s,ArSong *before){
     Change *c=malloc(sizeof *c);if(!c)goto rollback;ar_song_init(&c->after);c->before=*before;ar_song_init(before);
     size_t a=bytes(s),b=bytes(&c->before);

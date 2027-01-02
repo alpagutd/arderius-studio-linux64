@@ -117,6 +117,38 @@ int main(void){
  f=fopen("conflict.mid","wb");assert(f&&fwrite(conflict,1,sizeof conflict,f)==sizeof conflict);fclose(f);
  assert(!am_midi_load(&midi,"conflict.mid")&&midi.count==2);am_midi_free(&midi);
  puts("PASS: SMF1 conductor/channel tracks, running status, tempo/meter preservation and transactional invalid-file rejection");
+ /* Control events: original byte values and same-tick order on both SMF
+    formats, project restore, and observable synth behaviour on held note. */
+ ar_song_free(&s);ar_song_free(&v);
+ id=ar_song_add(&s,0,0,1920);assert(id&&ar_song_note(&s,id,(AmNote){0,960,69,100,0}));
+ assert(ar_song_control_text(&s,0,0,"CC 0 3")&&ar_song_control_text(&s,0,0,"PC 12"));
+ assert(ar_song_control_text(&s,0,0,"CC 10 0")&&ar_song_control_text(&s,0,240,"CC 11 64"));
+ assert(ar_song_control_text(&s,0,480,"BEND 16383")&&ar_song_control_text(&s,0,720,"CC 7 0"));
+ assert(ar_song_control_text(&s,9,0,"PC 5")); /* control-only channel */
+ assert(!ar_song_control_text(&s,0,0,"PC 128")&&!ar_song_control_text(&s,0,0,"CC 7 100x")&&!ar_song_control_text(&s,0,0,"BEND 16384")&&!ar_song_control_text(&s,0,0,"CC 7 9999999999999999999999"));
+ assert(s.controls.count==7&&s.controls.items[0].status==0xb0&&s.controls.items[1].status==0xc0);
+ assert(ar_song_save(&s,"controls.ams",0)&&ar_song_load(&v,"controls.ams")&&v.controls.count==7);
+ assert(ar_session_save(&t,&s,"controls.arm",0)&&ar_session_load(&u,&v,"controls.arm")&&v.controls.count==7);
+ am_midi_init(&midi);assert(ar_song_flatten(&midi,&s)&&am_midi_save_format(&midi,"controls1.mid",1)&&am_midi_save(&midi,"controls0.mid"));
+ assert(am_midi_load(&midi,"controls1.mid")&&midi.controls.count==7&&midi.controls.items[0].status==0xb0&&midi.controls.items[1].status==0xc0);
+ assert(am_midi_load(&midi,"controls0.mid")&&midi.controls.count==7);
+ assert(ar_song_import_midi(&v,"controls1.mid")&&v.controls.count==7&&v.count==1);
+ assert(ar_synth_prepare(&synth,&midi,AR_RATE));
+ AmMidi plain;am_midi_init(&plain);assert(am_midi_add(&plain,midi.notes[0]));ArSynth clean;ar_synth_init(&clean);assert(ar_synth_prepare(&clean,&plain,AR_RATE));
+ double got[128]={0},ref[128]={0};assert(ar_synth_mix(&synth,13000,64,got)&&ar_synth_mix(&clean,13000,64,ref));
+ for(int i=0;i<64;i++){assert(fabs(got[i*2]-ref[i*2]*64.0/127.0)<1e-7&&got[i*2+1]==0);}
+ memset(got,0,sizeof got);memset(ref,0,sizeof ref);assert(ar_synth_mix(&synth,23980,64,got)&&ar_synth_mix(&synth,23980,20,ref)&&ar_synth_mix(&synth,24000,44,ref+40));
+ for(int i=0;i<128;i++)assert(fabs(got[i]-ref[i])<1e-6);
+ memset(ref,0,sizeof ref);assert(ar_synth_mix(&clean,23980,64,ref));
+ int bent=0;for(int i=20;i<64;i++)if(fabs(got[i*2]-ref[i*2]*64.0/127.0)>1)bent=1;assert(bent);
+ memset(got,0,sizeof got);assert(ar_synth_mix(&synth,36000,64,got));for(int i=0;i<128;i++)assert(got[i]==0);
+ ar_synth_free(&clean);am_midi_free(&plain);am_midi_free(&midi);
+ ar_song_init(&before);ar_history_init(&h,1024*1024);
+ assert(ar_song_clone(&before,&s)&&ar_song_control_text(&s,0,480,"DEL BEND")&&ar_song_record(&h,&s,&before));
+ assert(s.controls.count==6&&ar_history_undo(&h,&s)&&s.controls.count==7&&ar_history_redo(&h,&s)&&s.controls.count==6);
+ ar_history_clear(&h);ar_song_free(&before);
+ puts("PASS: ordered CC/PC/bend SMF0/1 and ARM, transactional undo, rendered volume/pan/expression and sample-continuous pitch bend");
+
 
 
  ar_timeline_free(&t);ar_timeline_free(&u);ar_song_free(&s);ar_song_free(&v);ar_synth_free(&synth);

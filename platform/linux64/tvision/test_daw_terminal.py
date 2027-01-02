@@ -126,6 +126,20 @@ with tempfile.TemporaryDirectory(prefix="ard-smf1-pty-") as tmp:
         t.exit()
 print("PASS: terminal SMF1 import/export and ARM readback")
 
+with tempfile.TemporaryDirectory(prefix="ard-cc-pty-") as tmp:
+    doc=Path(tmp)/"session.arm"
+    subprocess.run([str(fixture),"--fixture",str(doc)],check=True)
+    original=doc.read_bytes()
+    with Terminal(binary,doc,tmp,rows=32,cols=110) as t:
+        t.wait_for(b"Arrangement");t.send(b"\x1b[B");t.pump(.2)
+        t.send(b"\x1bt");t.pump(.3);t.send(b"c");t.wait_screen("MIDI event")
+        t.send(b"\t");t.pump(.15);t.send(b"\r");t.wait_screen("MIDI control updated")
+        t.send(b"\x1a");t.pump(.2);t.send(b"\x19");t.pump(.2)
+        t.send(b"\x1bOQ");t.wait_until(lambda:doc.read_bytes()!=original,"native CC saved")
+        subprocess.run([str(fixture),"--check-cc",str(doc)],check=True)
+        t.exit()
+print("PASS: terminal MIDI CC editing, Undo/Redo and ARM readback")
+
 with tempfile.TemporaryDirectory(prefix="ard-audio-pty-") as tmp:
     doc = Path(tmp)/"session.arm"
     source = Path(tmp)/"source.wav"
