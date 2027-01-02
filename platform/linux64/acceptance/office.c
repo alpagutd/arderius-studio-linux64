@@ -2,6 +2,7 @@
  * native Office application opens, edits and exports these actual documents. */
 #include "app/page.h"
 #include "app/export.h"
+#include "app/office_tools.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,10 +64,13 @@ static void make_word(void){
     assert(page_save(&d,"inspection.arp"));
     page_free(&d);
 }
+static const char csv_label[]="Bin, \"Çınar\"\nShelf 2";
 static void make_sheet(void){
     PageDoc d;page_init(&d);assert(page_new(&d,AR_MODE_SHEET));inventory(&d);
     d.data.chart_row=1;d.data.chart_col=3;
     assert(sheet_set(&d.data.sheet,11,0,"Café"));
+    assert(sheet_set(&d.data.sheet,11,1,csv_label));
+    assert(sheet_set(&d.data.sheet,11,3,"boxed"));
     assert(page_save(&d,"inventory.arp"));page_free(&d);
 }
 static void make_dtp(void){
@@ -101,6 +105,13 @@ static void verify(void){
     assert(sheet_value(&d.data.sheet,1,5).number==1);
     assert(fabs(sheet_value(&d.data.sheet,7,3).number-(total()+8*35))<1e-8);
     assert(fabs(sheet_value(&d.data.sheet,9,3).number-(total()+8*35)*1.2)<1e-8);
+    /* Import the actual values export. C12 must stay empty and D12 aligned. */
+    assert(ar_csv_load(&d.data.sheet,"inventory-reviewed.csv"));
+    assert(!strcmp(sheet_input(&d.data.sheet,11,0),"Café"));
+    assert(!strcmp(sheet_input(&d.data.sheet,11,1),csv_label));
+    assert(!*sheet_input(&d.data.sheet,11,2));
+    assert(!strcmp(sheet_input(&d.data.sheet,11,3),"boxed"));
+    assert(!strcmp(sheet_input(&d.data.sheet,1,5),"1"));
     page_free(&d);page_init(&d);
     assert(page_load(&d,"stock-layout.arp")&&d.mode==AR_MODE_DTP&&d.page_count==2);
     unsigned images=0,charts=0,tables=0;
