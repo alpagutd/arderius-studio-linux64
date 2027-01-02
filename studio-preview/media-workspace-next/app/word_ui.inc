@@ -202,7 +202,7 @@ static void word_panel(Frame *f){
 #ifdef ARD_LINUX_TYPOGRAPHY
  if(word_shaped)align=word_effective(f,word_lo()).align;
 #endif
- int x=win_w-222;char b[64];rect(x,110,211,win_h-176,HEADER);label(x+8,118,INK,"PAGE LAYOUT");snprintf(b,sizeof b,"Paper: %s",page_paper_name(model.layout.paper));ar_tool_field(rect,cliptext,x+8,139,195,23,b,0);
+ int x=office_dock_x(&office_word_ws);char b[64];rect(x,110,211,win_h-176,HEADER);label(x+8,118,INK,"PAGE LAYOUT");snprintf(b,sizeof b,"Paper: %s",page_paper_name(model.layout.paper));ar_tool_field(rect,cliptext,x+8,139,195,23,b,0);
  side_button(x+8,165,95,"Portrait",!model.layout.word_landscape);side_button(x+108,165,95,"Landscape",model.layout.word_landscape);
  snprintf(b,sizeof b,"Margin: %u units",model.layout.word_margin);label(x+8,202,INK,b);side_button(x+8,223,95,"Smaller",0);side_button(x+108,223,95,"Larger",0);
  label(x+8,261,INK,"Paragraph alignment");side_button(x+8,282,62,"Left",align==AR_TEXT_LEFT);side_button(x+74,282,62,"Center",align==AR_TEXT_CENTER);side_button(x+140,282,63,"Right",align==AR_TEXT_RIGHT);
@@ -221,7 +221,7 @@ static void word_panel(Frame *f){
 #endif
  side_button(x+8,398,195,"Export PDF",0);
 }
-static int word_panel_click(int x,int y){int rx=x-(win_w-222);ArOfficeLayout a=model.layout;
+static int word_panel_click(int x,int y){int rx=x-(office_dock_x(&office_word_ws));ArOfficeLayout a=model.layout;
  if(y>=139&&y<162){paper_open();return 1;}
  if(y>=425&&y<448){if(rx<49)zoom_step(-1);else if(rx>=162)zoom_step(1);else zoom_open();return 1;}
  if(y>=451&&y<474){zoom_set(rx<108?0:-1);return 1;}
@@ -321,7 +321,7 @@ static void draw_word(void){
 #ifdef ARD_LINUX_TYPOGRAPHY
  if(word_shaped)size=word_effective(f,word_lo()).size;
 #endif
- snprintf(bfr,sizeof bfr,"%s   Line %lu / %lu   |   Size %u pt",story_edit_id?"STORY EDITOR":"WORD PROCESSOR",(unsigned long)caretline+1,(unsigned long)word_lines.count,size);cliptext(12,STATUS_Y-17,MUTED,bfr,(size_t)(win_w-245)/8);if(office_right(&office_word_ws)){if(story_edit_id){int x=win_w-222;rect(x,110,211,win_h-176,HEADER);label(x+8,118,INK,"LINKED TEXT STORY");label(x+8,145,MUTED,"Format selected text");side_button(x+8,165,95,"Italic",0);side_button(x+108,165,95,"Underline",0);side_button(x+8,200,195,"Back to layout",0);label(x+8,240,MUTED,"Esc returns to page.");}else word_panel(f);}
+ snprintf(bfr,sizeof bfr,"%s   Line %lu / %lu   |   Size %u pt",story_edit_id?"STORY EDITOR":"WORD PROCESSOR",(unsigned long)caretline+1,(unsigned long)word_lines.count,size);cliptext(12,STATUS_Y-17,MUTED,bfr,(size_t)(win_w-245)/8);if(office_right(&office_word_ws)){office_dock_begin(&office_word_ws);if(story_edit_id){int x=office_dock_x(&office_word_ws);rect(x,110,211,win_h-176,HEADER);label(x+8,118,INK,"LINKED TEXT STORY");label(x+8,145,MUTED,"Format selected text");side_button(x+8,165,95,"Italic",0);side_button(x+108,165,95,"Underline",0);side_button(x+8,200,195,"Back to layout",0);label(x+8,240,MUTED,"Esc returns to page.");}else word_panel(f);office_dock_end();office_dock_handle(&office_word_ws,110);}
  rect(8,STATUS_Y,win_w-20,1,EDGE);cliptext(12,STATUS_Y+9,pending?WARN:MUTED,status,(size_t)(win_w-40)/8);
  ArWordStats st=ar_word_stats(s);snprintf(bfr,sizeof bfr,"%lu words | %lu characters | Ctrl+F find | Ctrl+H replace",(unsigned long)st.words,(unsigned long)st.characters);cliptext(12,win_h-20,INK,bfr,(size_t)(win_w-120)/8);if(dirty)label(win_w-96,win_h-20,WARN,"Modified");
  ui_overlay();_ksys1(SF_REDRAW,SSF_END_DRAW);
@@ -345,7 +345,7 @@ static int word_mouse(void){
 #endif
   }else if(x>=575&&x<606)word_style(1);else if(x>=610&&x<641)word_style(6);else if(x>=645&&x<676)word_style(7);else if(x>=680&&x<789)export_pdf();return 1;}
  if(press&&y>=83&&y<106){word_drag=0;if(x>=10&&x<50)word_clip_action(1);else if(x>=54&&x<108)word_clip_action(2);else if(x>=112&&x<167)word_clip_action(3);else if(x>=171&&x<251)word_all();else if(x>=255&&x<286)word_style(10);else if(x>=290&&x<321)word_style(11);else if(x>=325&&x<356)word_style(12);else if(x>=360&&x<391)word_style(13);else if(x>=395&&x<453)word_style(5);else if(x>=457&&x<527)pro_open(1);else if(x>=531&&x<619){pro_open(1);tool_field=1;}else if(x>=623&&x<654)word_style(2);else if(x>=658&&x<689)word_style(3);else if(x>=693&&x<736)word_move(0,0);else if(x>=740&&x<788){Frame *f=word_target();if(f)word_move(strlen(page_text(&model,f)),0);}return 1;}
- if(press&&office_right(&office_word_ws)&&x>=win_w-222&&y>=110&&y<STATUS_Y){if(story_edit_id){if(y>=165&&y<188)word_style(x-(win_w-222)<108?6:7);else if(y>=200&&y<223)story_edit_end();return 1;}return word_panel_click(x,y);}
+ if(press&&office_dock_hit(&office_word_ws,x)&&y>=110&&y<STATUS_Y){x=office_dock_hit_x(&office_word_ws,x);if(story_edit_id){if(y>=165&&y<188)word_style(x-(office_dock_x(&office_word_ws))<108?6:7);else if(y>=200&&y<223)story_edit_end();return 1;}return word_panel_click(x,y);}
  if((press||word_drag)&&y>=word_y&&y<word_y+word_height&&x>=word_area.x&&x<word_area.x+word_area.w&&x>=word_x-25&&x<word_x+word_width+25&&word_layout()){Frame *f=word_target();size_t j=word_top+(unsigned)(y-word_y)/word_lh;if(j>=word_lines.count)j=word_lines.count-1;ArStoryLine l=word_lines.lines[j];int col=(x-word_origin(f,l)+word_cw/2)/word_cw;if(col<0)col=0;size_t pos=l.start+(size_t)col;if(pos>l.end)pos=l.end;
 #ifdef ARD_LINUX_TYPOGRAPHY
  if(word_shaped){int yy=(int)floor((y-word_y)/word_zoom);j=word_top;while(j+1<word_lines.count&&ar_type_line_y(&word_type,word_top,j+1)<=yy)j++;pos=ar_type_hit(&word_type,j,(int)lround((x-word_x)/word_zoom));}

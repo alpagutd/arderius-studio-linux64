@@ -13,6 +13,7 @@ import time
 
 class Terminal:
     def __init__(self, binary, source, tmp, rows=32, cols=110):
+        self.rows,self.cols=rows,cols
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         env = dict(os.environ, TERM="xterm-256color", LANG="C.UTF-8")
@@ -61,6 +62,16 @@ class Terminal:
                 return
             assert self.proc.poll() is None, f"TUI died: {self.proc.returncode}"
         raise AssertionError(f"Missing result: {description}")
+
+    def wait_screen(self, pattern, timeout=15):
+        # ANSI differential redraws may split even a single word with cursor
+        # moves; assert against the reconstructed screen, not the byte stream.
+        import pyte
+        def visible():
+            screen=pyte.Screen(self.cols,self.rows)
+            pyte.Stream(screen).feed(self.captured.decode("utf-8","replace"))
+            return pattern in "\n".join(screen.display)
+        self.wait_until(visible,"screen text: "+pattern,timeout)
 
     def send(self, data):
         start = len(self.captured)

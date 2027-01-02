@@ -24,4 +24,28 @@ static inline int ar_ws_extent(const ArWorkspace *w,unsigned pane,int total,int 
  int available=total-canvas_min;if(available<panel_min)return 0;
  int want=w->preferred[i];if(want<panel_min)want=panel_min;return want>available?available:want;
 }
+/* Resize a dock without leaking geometry into the document. Keep the saved
+ * preference so Esc can cancel a gesture even when the view was constrained. */
+typedef struct {unsigned pane;int start,extent,saved;} ArWorkspaceResize;
+static inline int ar_ws_drag_begin(ArWorkspaceResize *d,const ArWorkspace *w,unsigned pane,int point,int extent){
+ int i=ar_ws_index(pane);if(i<0||extent<=0||!ar_ws_visible(w,pane))return 0;
+ d->pane=pane;d->start=point;d->extent=extent;d->saved=w->preferred[i];return 1;
+}
+static inline int ar_ws_drag_update(const ArWorkspaceResize *d,ArWorkspace *w,int point,int low,int high){
+ int i=ar_ws_index(d->pane);if(i<0||high<low)return 0;
+ long long delta=(long long)point-d->start;long long want=d->extent+(d->pane==AR_WS_LEFT?delta:-delta);
+ if(want<low)want=low;if(want>high)want=high;
+ int changed=w->preferred[i]!=(int)want;w->preferred[i]=(int)want;return changed;
+}
+static inline void ar_ws_drag_end(ArWorkspaceResize *d,ArWorkspace *w,int cancel){
+ int i=ar_ws_index(d->pane);if(i>=0&&cancel)w->preferred[i]=d->saved;d->pane=0;
+}
+/* Monotone map of design units into the larger dock and inverse hit mapping.
+ * Rectangles map both endpoints, so adjacent controls have no gaps or overlap. */
+static inline int ar_ws_map_axis(int n,int design,int actual){
+ return design>0&&actual>=design?(int)((long long)n*actual/design):n;
+}
+static inline int ar_ws_unmap_axis(int n,int design,int actual){
+ return design>0&&actual>=design&&n>=0?(int)((((long long)n+1)*design-1)/actual):n;
+}
 #endif

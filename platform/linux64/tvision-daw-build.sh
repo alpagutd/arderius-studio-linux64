@@ -36,6 +36,6 @@ source "$HERE/tvision-sdk.sh"
 echo "Tvision DAW: $B/arderius-daw-tui"
 if [[ "${1:-}" == --test ]];then
     py=python3
-    if [[ "${ARDERIUS_REQUIRE_TUI_SCREEN:-0}" == 1 && -x /usr/bin/python3 ]];then py=/usr/bin/python3;fi
+    if [[ -x /usr/bin/python3 ]] && /usr/bin/python3 -c "import pyte" 2>/dev/null;then py=/usr/bin/python3;fi
     "$py" "$HERE/tvision/test_daw_terminal.py" "$B/arderius-daw-tui"
 fi

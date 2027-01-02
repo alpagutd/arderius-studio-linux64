@@ -51,3 +51,21 @@ Recommended presets: IDE (Project, Editor, Properties, Debug/Output);
 Word (Document, Navigation, Styles); Sheet (Grid, Formula, SQL/Pivot/Chart);
 DTP (Toolbox, Canvas, Layers, Object Properties); DAW (Tracks, Arrangement,
 Mixer, Effects); Video (Media Bin, Preview, Timeline, Properties).
+
+## Phase WM3a: live native Office dock splitters
+
+Word, Spreadsheet and DTP right palettes now share a live 4-pixel splitter
+and a bounded preferred width (222–420 pixels). Drag the separator or choose
+Window > Wider Palette / Narrower Palette. Escape reverts an in-progress
+drag. The dock layout maps control geometry and inverse mouse coordinates
+from the same design grid; the canvas is constrained independently. Text
+remains at the normal font size. Focus mode and reset preserve/restore the
+appropriate workspace preference. The three applications keep independent
+in-session widths. No document or PDF content is affected by these controls.
+
+Terminal panel sizing remains through the Window menu; dock repositioning,
+floating window support, tab stacks, per-user persistence and native IDE/media
+panel migration are still planned. Terminal acceptance tests now interpret
+ANSI differential updates using `pyte` (install python3-pyte for these tests).
+
+Related reference: [Engineering lessons from CadZinho](CAD-ENGINE-STUDY.md) for improving existing Studio engines. No CAD product is planned.

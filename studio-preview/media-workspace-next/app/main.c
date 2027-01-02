@@ -59,7 +59,21 @@ static int win_w=W+1,win_h=H+1;
 static ArWorkspace office_word_ws=AR_WORKSPACE_INIT(AR_WS_RIGHT,0,222,0);
 static ArWorkspace office_sheet_ws=AR_WORKSPACE_INIT(AR_WS_RIGHT,0,222,0);
 static ArWorkspace office_dtp_ws=AR_WORKSPACE_INIT(AR_WS_RIGHT,52,222,0);
-static int office_right(const ArWorkspace *w){return ar_ws_extent(w,AR_WS_RIGHT,win_w,320,222);}
+/* All right docks share the same geometry and can reserve space for the
+ * document independently of the built-in controls' 211-unit design grid. */
+enum { OFFICE_DOCK_MIN=222, OFFICE_DOCK_MAX=420, OFFICE_DOCK_DESIGN=211 };
+static int office_right(const ArWorkspace *w){return ar_ws_extent(w,AR_WS_RIGHT,win_w,320+(w==&office_dtp_ws&&ar_ws_visible(w,AR_WS_LEFT)?52:0),OFFICE_DOCK_MIN);}
+static int office_dock_x(const ArWorkspace *w){int n=office_right(w);return win_w-(n?n:10);}
+static int office_dock_width(const ArWorkspace *w){int n=office_right(w);return n?n-11:0;}
+static int office_dock_hit(const ArWorkspace *w,int x){int start=office_dock_x(w),width=office_dock_width(w);return width&&x>=start&&x<start+width;}
+static int office_dock_hit_x(const ArWorkspace *w,int x){int start=office_dock_x(w);return start+ar_ws_unmap_axis(x-start,OFFICE_DOCK_DESIGN,office_dock_width(w));}
+static int dock_origin,dock_draw_width;
+static void office_dock_begin(const ArWorkspace *w){dock_origin=office_dock_x(w);dock_draw_width=office_dock_width(w);}
+static void office_dock_end(void){dock_draw_width=0;}
+static int office_dock_map_x(int x){return dock_draw_width&&x>=dock_origin?dock_origin+ar_ws_map_axis(x-dock_origin,OFFICE_DOCK_DESIGN,dock_draw_width):x;}
+static ArWorkspaceResize office_dock_drag;
+static ArWorkspace *office_drag_owner;
+
 #define CHART_X (win_w-(model.mode==AR_MODE_SHEET?(office_right(&office_sheet_ws)?office_right(&office_sheet_ws):10):sheet_chart_visible()?262:10))
 #define COLS ((unsigned)((CHART_X-GX-10)/CW))
 #define ROWS ((unsigned)((win_h-48-GY-RH)/RH))
@@ -145,8 +159,8 @@ static int editing,dirty,quit,pending,save_after_action;
 static char *input;static size_t length,capacity;
 static char status[128]="Edit any number to see formulas and chart update.";
 static void message(const char *s){snprintf(status,sizeof status,"%s",s);}
-static void rect(int x,int y,int w,int h,unsigned color){if(w<=0||h<=0)return;_ksys4(SF_DRAW_RECT,((unsigned long)x<<16)|(unsigned)(w-1),((unsigned long)y<<16)|(unsigned)(h-1),color,0);}
-static void txt(int x,int y,unsigned color,const char *s,size_t n){if(!s||!n)return;_ksys5(SF_DRAW_TEXT,((unsigned long)x<<16)|(unsigned)y,0x10000000UL|(color&0xffffffUL),(unsigned long)s,0,n);}
+static void rect(int x,int y,int w,int h,unsigned color){if(w<=0||h<=0)return;if(dock_draw_width&&x>=dock_origin){int end=office_dock_map_x(x+w);x=office_dock_map_x(x);w=end-x;}_ksys4(SF_DRAW_RECT,((unsigned long)x<<16)|(unsigned)(w-1),((unsigned long)y<<16)|(unsigned)(h-1),color,0);}
+static void txt(int x,int y,unsigned color,const char *s,size_t n){if(!s||!n)return;x=office_dock_map_x(x);_ksys5(SF_DRAW_TEXT,((unsigned long)x<<16)|(unsigned)y,0x10000000UL|(color&0xffffffUL),(unsigned long)s,0,n);}
 static void label(int x,int y,unsigned color,const char *s){txt(x,y,color,s,strlen(s));}
 static int start_draw(void){const char *mode=!has_doc?"Choose Workspace":model.mode==AR_MODE_WORD?"Word Processor":model.mode==AR_MODE_SHEET?"Spreadsheet":"DTP / Page Layout";const char *name=strrchr(document_path,'/');name=name?name+1:document_path;snprintf(title,sizeof title,"Arderius Office 0.01 - %s%s%.65s",mode,has_doc?" - ":"",has_doc&&*name?name:has_doc?"Untitled":"");_ksys1(SF_REDRAW,SSF_BEGIN_DRAW);_ksys5(SF_CREATE_WINDOW,(30UL<<16)|W,(30UL<<16)|H,0x13000000UL|BG,(unsigned long)title,0);window_metrics();if(TOO_SMALL){label(12,39,INK,"Resize or maximize the window (minimum 800 x 560).");_ksys1(SF_REDRAW,SSF_END_DRAW);return 0;}return 1;}
 static void cliptext(int x,int y,unsigned color,const char *s,size_t limit){size_t n=strlen(s);if(n>limit)n=limit;txt(x,y,color,s,n);}
@@ -157,6 +171,11 @@ static void font_picker_open(void);
 static void word_size_open(void);
 static void word_all(void);
 #endif
+static void office_dock_handle(const ArWorkspace *w,int top){
+ int width=office_right(w);if(!width)return;int x=office_dock_x(w)-5,h=win_h-66-top;
+ rect(x,top,4,h,office_drag_owner==w?ACCENT:EDGE);
+ int y=top+h/2;for(int i=-1;i<=1;i++)rect(x+1,y+i*5,2,3,INK);
+}
 static void palette_rule(int x){rect(x,54,1,22,EDGE);}
 static void side_button(int x,int y,int w,const char *s,int on){rect(x,y,w,23,on?ACCENT:0xFAFCFC);rect(x,y,w,1,on?ACCENT:PAPER);rect(x,y+22,w,1,EDGE);rect(x,y+1,1,21,EDGE);rect(x+w-1,y+1,1,21,EDGE);cliptext(x+5,y+5,on?PAPER:INK,s,(size_t)(w-8)/8);}
 static int reserve(size_t n){if(n<=capacity)return 1;size_t c=capacity?capacity:64;while(c<n){if(c>SIZE_MAX/2)return 0;c*=2;}char *p=realloc(input,c);if(!p)return 0;capacity=c;input=p;return 1;}
@@ -244,7 +263,7 @@ if(office_right(&office_sheet_ws))label(CHART_X+8,78,MUTED,"SPREADSHEET");}
  if(model.mode!=AR_MODE_SHEET||!ar_type_cell_font(ar_linux_cairo_context(),cell,x+4,y,CW-8,RH-1,(ArTextStyle){cell[0]=='#'?WARN:INK,1,0,0},sf.font,sf.point?sf.point:13))
 #endif
  cliptext(x+4,y+(RH-14)/2,cell[0]=='#'?WARN:INK,cell,(size_t)(CW-8)/8);if(selected){rect(x,y,CW-1,1,ACCENT);rect(x,y+RH-2,CW-1,1,ACCENT);rect(x,y,1,RH-1,ACCENT);rect(x+CW-2,y,1,RH-1,ACCENT);}}}
- if(model.mode==AR_MODE_SHEET){if(office_right(&office_sheet_ws))sheet_panel();}else if(sheet_chart_visible())draw_chart();rect(8,STATUS_Y,win_w-20,1,EDGE);cliptext(12,STATUS_Y+9,pending?WARN:MUTED,status,(size_t)(win_w-40)/8);label(12,win_h-20,INK,"Shift+arrows select | Ctrl+C / V | Ctrl+G go to | F2 edit");if(dirty)label(win_w-96,win_h-20,WARN,"Modified");ui_overlay();_ksys1(SF_REDRAW,SSF_END_DRAW);}
+ if(model.mode==AR_MODE_SHEET){if(office_right(&office_sheet_ws)){office_dock_begin(&office_sheet_ws);sheet_panel();office_dock_end();office_dock_handle(&office_sheet_ws,94);}}else if(sheet_chart_visible())draw_chart();rect(8,STATUS_Y,win_w-20,1,EDGE);cliptext(12,STATUS_Y+9,pending?WARN:MUTED,status,(size_t)(win_w-40)/8);label(12,win_h-20,INK,"Shift+arrows select | Ctrl+C / V | Ctrl+G go to | F2 edit");if(dirty)label(win_w-96,win_h-20,WARN,"Modified");ui_overlay();_ksys1(SF_REDRAW,SSF_END_DRAW);}
 static void reset_selection(void){
 #ifdef ARD_LINUX_DATABASE
  office_db_reset();
@@ -293,14 +312,14 @@ static int mouse(void){if(TOO_SMALL)return 0;unsigned long pos=ui_pos,e=ui_event
  sheet_drag=0;
  if(y>=52&&y<78){if(x>=12&&x<76)action(1);else if(x>=81&&x<145)action(2);else if(x>=150&&x<214)action(3);else if(x>=219&&x<283)action(4);
  else if(model.mode==AR_MODE_DTP){if(x>=288&&x<400)action(5);else if(x>=417&&x<517&&commit()){page_mode=1;pending=0;message("Page view: select or add an object.");}else if(x>=525&&x<650)action(7);}
- else if(commit()){if(x>=288&&x<340)history_action(0);else if(x>=345&&x<397)history_action(1);else if(x>=403&&x<455)sheet_calc("SUM");else if(x>=460&&x<512)sheet_calc("AVERAGE");else if(x>=517&&x<569){sheet_multi=0;begin(1);}else if(x>=574&&x<643){sheet_chart=!sheet_chart;ar_ws_show(&office_sheet_ws,AR_WS_RIGHT);}else if(x>=648&&x<714)picker_open(4);else if(x>=719&&x<795){
+ else if(commit()){if(x>=288&&x<340)history_action(0);else if(x>=345&&x<397)history_action(1);else if(x>=403&&x<455)sheet_calc("SUM");else if(x>=460&&x<512)sheet_calc("AVERAGE");else if(x>=517&&x<569){sheet_multi=0;begin(1);}else if(x>=574&&x<643){if(!sheet_chart||ar_ws_visible(&office_sheet_ws,AR_WS_RIGHT))sheet_chart=!sheet_chart;ar_ws_show(&office_sheet_ws,AR_WS_RIGHT);}else if(x>=648&&x<714)picker_open(4);else if(x>=719&&x<795){
 #ifdef ARD_LINUX_DATABASE
  office_db_toggle();
 #else
  if(x<783)sheet_cmd(3);
 #endif
 }}return 1;}
- if(model.mode==AR_MODE_SHEET&&office_right(&office_sheet_ws)&&x>=CHART_X&&y>=94&&y<STATUS_Y)return sheet_panel_click(x,y);
+ if(model.mode==AR_MODE_SHEET&&office_dock_hit(&office_sheet_ws,x)&&y>=94&&y<STATUS_Y)return sheet_panel_click(office_dock_hit_x(&office_sheet_ws,x),y);
  pending=0;if(y>=77&&y<105&&x>=8&&x<100&&model.mode==AR_MODE_SHEET){if(commit()){tool_address[0]=0;pro_open(2);}return 1;}
  #ifdef ARD_LINUX_TYPOGRAPHY
  if(model.mode==AR_MODE_SHEET&&y>=78&&y<104&&x>=CHART_X-184&&x<CHART_X-4){if(commit()){if(x<CHART_X-72)font_picker_open();else if(ar_type_available())word_size_open();else message("Point size needs Linux typography.");}return 1;}
@@ -316,7 +335,7 @@ int main(void){ar_history_init(&history,4u*1024u*1024u);page_init(&model);ui_ini
 #ifdef ARD_LINUX_DATABASE
 if(office_db_dialog)office_db_dialog_key(k);else
 #endif
-if(picker_mode)picker_key(k);else if(tool_dialog)pro_key(k);else if(pending)confirm_key(k);else if(menu.open>=0||((k>>16)&255)==68){int cmd=0;ar_menu_key(&menu,(unsigned)((k>>16)&255),(unsigned)((k>>8)&255),enabled,&cmd);if(cmd)run_menu(cmd);}else if(!has_doc){if(((k>>16)&255)==1){pending=0;}}else if(model.mode==AR_MODE_WORD||story_edit_id)word_key(k);else if(page_mode)page_key(k);else key(k);redraw=1;}else if(event==3){if((_ksys0(SF_GET_BUTTON)>>8)==1){
+if(office_drag_owner){if(((k>>16)&255)==1){ar_ws_drag_end(&office_dock_drag,office_drag_owner,1);office_drag_owner=NULL;message("Palette resize cancelled.");}}else if(picker_mode)picker_key(k);else if(tool_dialog)pro_key(k);else if(pending)confirm_key(k);else if(menu.open>=0||((k>>16)&255)==68){int cmd=0;ar_menu_key(&menu,(unsigned)((k>>16)&255),(unsigned)((k>>8)&255),enabled,&cmd);if(cmd)run_menu(cmd);}else if(!has_doc){if(((k>>16)&255)==1){pending=0;}}else if(model.mode==AR_MODE_WORD||story_edit_id)word_key(k);else if(page_mode)page_key(k);else key(k);redraw=1;}else if(event==3){if((_ksys0(SF_GET_BUTTON)>>8)==1){
 #ifdef ARD_LINUX_DATABASE
  if(office_db_dialog)office_db_dialog=0;else
 #endif

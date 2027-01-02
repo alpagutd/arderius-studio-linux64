@@ -134,6 +134,13 @@ int main(void){
  ar_ws_focus(&ws);ar_ws_show(&ws,AR_WS_BOTTOM);assert(ar_ws_visible(&ws,AR_WS_BOTTOM)&&ar_ws_visible(&ws,AR_WS_RIGHT));
  ar_ws_reset(&ws);assert(ar_ws_visible(&ws,AR_WS_LEFT)&&ar_ws_visible(&ws,AR_WS_RIGHT)&&!ar_ws_visible(&ws,AR_WS_BOTTOM)&&ws.preferred[1]==222);
 
+ ArWorkspaceResize drag={0};assert(ar_ws_drag_begin(&drag,&ws,AR_WS_RIGHT,500,222));
+ assert(ar_ws_drag_update(&drag,&ws,410,222,420)&&ws.preferred[1]==312);
+ assert(ar_ws_drag_update(&drag,&ws,900,222,420)&&ws.preferred[1]==222);
+ assert(ar_ws_drag_update(&drag,&ws,-500,222,420)&&ws.preferred[1]==420);
+ ar_ws_drag_end(&drag,&ws,1);assert(ws.preferred[1]==222&&!drag.pane);
+ for(int n=0;n<211;n++)assert(ar_ws_unmap_axis(ar_ws_map_axis(n,211,409),211,409)==n);
+ assert(ar_ws_drag_begin(&drag,&ws,AR_WS_LEFT,50,52));assert(ar_ws_drag_update(&drag,&ws,70,52,140)&&ws.preferred[0]==72);ar_ws_drag_end(&drag,&ws,0);assert(ws.preferred[0]==72);
  dependencies();pieces();layers();integrated_dtp();
  const ArMenuItem a[]={{"Open",1},{"Save",2},{"Exit",3}},b[]={{"Find",4}};const ArMenuGroup groups[]={{"File",a,3},{"Edit",b,1}};ArMenu menu;ar_menu_init(&menu,groups,2);int cmd;assert(ar_menu_key(&menu,68,0,enabled,&cmd)&&menu.hover==0);assert(ar_menu_key(&menu,80,0,enabled,&cmd)&&menu.hover==2);assert(ar_menu_key(&menu,77,0,enabled,&cmd)&&menu.open==1&&menu.hover==0);assert(ar_menu_key(&menu,28,13,enabled,&cmd)&&cmd==4&&menu.open<0);
  size_t at,n;ArWordStats st=ar_word_stats("Stock stock\n\nStockroom, ten.\n");assert(st.words==4&&st.paragraphs==2&&st.lines==4);

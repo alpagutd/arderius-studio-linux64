@@ -34,7 +34,9 @@ source "$HERE/tvision-sdk.sh"
 "$CXX" -std=c++14 -O2 -Wall -Wextra -Wno-deprecated -Wno-unknown-pragmas -ffunction-sections -fdata-sections -I"$TV/include" -I"$HERE" -I"$S/core" -I"$IDE" -DARTSQL_HOST "$HERE/tvision/office.cpp" "${objs[@]}" "$B/tvision-sdk/build/libtvision.a" "${curses_libs[@]}" -ldl -lm -Wl,--gc-sections -o "$B/arderius-office-tui"
 echo "Tvision Office: $B/arderius-office-tui"
 if [[ "${1:-}" == --test ]];then
-    python3 "$HERE/tvision/test_word_terminal.py" "$B/arderius-office-tui"
-    python3 "$HERE/tvision/test_sheet_terminal.py" "$B/arderius-office-tui"
-    python3 "$HERE/tvision/test_dtp_terminal.py" "$B/arderius-office-tui"
+    py=python3
+    if [[ -x /usr/bin/python3 ]] && /usr/bin/python3 -c "import pyte" 2>/dev/null;then py=/usr/bin/python3;fi
+    "$py" "$HERE/tvision/test_word_terminal.py" "$B/arderius-office-tui"
+    "$py" "$HERE/tvision/test_sheet_terminal.py" "$B/arderius-office-tui"
+    "$py" "$HERE/tvision/test_dtp_terminal.py" "$B/arderius-office-tui"
 fi

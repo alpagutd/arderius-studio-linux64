@@ -16,9 +16,9 @@ with tempfile.TemporaryDirectory(prefix="ard-daw-pty-") as tmp:
         t.wait_for(b"Arrangement")
         t.send(b"\x1bw") # Alt+W opens the Window menu.
         t.pump(.3)
-        t.wait_for(b"Compact track pane",t.send(b"t"))
+        t.send(b"t");t.wait_screen("Compact track pane")
         t.send(b"\x1bw");t.pump(.3)
-        t.wait_for(b"Track pane visible",t.send(b"t"))
+        t.send(b"t");t.wait_screen("Track pane visible")
         t.send(b"\x1b[1;5B") # Ctrl+Down, audio track moves below MIDI track.
         t.pump(.3)
         t.send(b"\x1a") # Undo.

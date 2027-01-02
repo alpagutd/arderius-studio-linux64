@@ -30,5 +30,7 @@ source "$HERE/tvision-sdk.sh"
 "$CXX" -std=c++14 -O2 -Wall -Wextra -Wno-deprecated -Wno-unknown-pragmas -ffunction-sections -fdata-sections -I"$TV/include" "$HERE/tvision/ide.cpp" "${objs[@]}" "$B/tvision-sdk/build/libtvision.a" "${curses_libs[@]}" "${LUALIB[@]}" -ldl -lm -Wl,--gc-sections -o "$B/arderius-ide-tui"
 echo "Tvision IDE: $B/arderius-ide-tui"
 if [[ "${1:-}" == --test ]];then
-    python3 "$HERE/tvision/test_terminal.py" "$B/arderius-ide-tui"
+    py=python3
+    if [[ -x /usr/bin/python3 ]] && /usr/bin/python3 -c "import pyte" 2>/dev/null;then py=/usr/bin/python3;fi
+    "$py" "$HERE/tvision/test_terminal.py" "$B/arderius-ide-tui"
 fi

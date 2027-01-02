@@ -17,9 +17,9 @@ with tempfile.TemporaryDirectory(prefix="ard-tvision-pty-") as tmp:
         t.wait_for(b"Arderius IDE")
         t.send(b"\x1bw") # Alt+W opens the Window menu.
         t.pump(.3)
-        t.wait_for(b"Workspace panel hidden",t.send(b"t"))
+        t.send(b"t");t.wait_screen("Workspace panel hidden")
         t.send(b"\x1bw");t.pump(.3)
-        t.wait_for(b"Workspace panel visible",t.send(b"t"))
+        t.send(b"t");t.wait_screen("Workspace panel visible")
         t.send(b"\x1b[15~")
         t.pump(.3)
         t.wait_for(b"Paused", t.send(b"\x1b[20~"))
