@@ -15,7 +15,7 @@ static void verify(ArTimeline *t,ArSong *s){
     assert(t->count==2&&t->clips[0].track==0&&t->clips[0].start==12000&&t->clips[0].len==48000);
     assert(t->clips[1].track==1&&t->clips[1].kind==AR_VIDEO);
     assert(s->count==1&&s->parts[0].track==0&&s->parts[0].start==480&&s->parts[0].length==960);
-    assert(s->parts[0].notes.count==1&&t->mute==1&&s->solo==1);
+    assert(s->parts[0].pattern->notes.count==1&&t->mute==1&&s->solo==1);
 }
 int main(int argc,char **argv){
     ArTimeline t,u,b;ArSong s,v;ArHistory h;
@@ -33,24 +33,34 @@ int main(int argc,char **argv){
         AmMidi m;am_midi_init(&m);assert(am_midi_load(&m,argv[2])&&m.count==1&&m.notes[0].channel==0);am_midi_free(&m);
         puts("PASS: exported SMF1 conductor and MIDI channel");
     }else if(argc==3&&!strcmp(argv[1],"--check-smf1-import")){
-        assert(ar_session_load(&t,&s,argv[2])&&t.count==0&&s.count==1&&s.parts[0].track==0&&s.parts[0].notes.count==1&&s.parts[0].notes.notes[0].start==480);
+        assert(ar_session_load(&t,&s,argv[2])&&t.count==0&&s.count==1&&s.parts[0].track==0&&s.parts[0].pattern->notes.count==1&&s.parts[0].pattern->notes.notes[0].start==480);
         puts("PASS: imported SMF1 channel persisted");
     }else if(argc==3&&!strcmp(argv[1],"--check-x11-tools")){
         assert(ar_session_load(&t,&s,argv[2])&&t.count==0&&s.count==1);
         ArPart *part=s.parts;
-        assert(part->track==0&&part->start==0&&part->length==1440&&part->notes.count==1);
+        assert(part->track==0&&part->start==0&&part->length==1440&&part->pattern->notes.count==1);
         assert(s.meter.count==1&&s.meter.points[0].tick==0&&s.meter.points[0].numerator==3);
-        assert(part->notes.notes[0].key==83&&part->notes.notes[0].velocity==95);
+        assert(part->pattern->notes.notes[0].key==83&&part->pattern->notes.notes[0].velocity==95);
         assert(am_tempo_has(&s.timing,480)&&ar_song_tempo_at(&s,480)==60000000u/119u);
         assert(s.controls.count==1&&s.controls.items[0].status==0xb0&&s.controls.items[0].data1==7&&s.controls.items[0].data2==80);
         puts("PASS: X11 palette pitch/velocity changes and undo/redo persisted");
     }else if(argc==3&&(!strcmp(argv[1],"--check-step-tui")||!strcmp(argv[1],"--check-step-x11"))){
         int x11=!strcmp(argv[1],"--check-step-x11");
         assert(ar_session_load(&t,&s,argv[2])&&s.count==1&&t.count==(x11?0:2));
-        ArPart *p=s.parts;assert(p->notes.count==2&&p->length==(x11?1440:960));
+        ArPart *p=s.parts;assert(p->pattern->notes.count==2&&p->length==(x11?1440:960));
         assert(ar_song_step_state(&s,p->id,36,16,0)==AR_STEP_ON);
-        assert(p->notes.notes[0].key==(x11?83:60)&&p->notes.notes[1].velocity==(x11?90:96));
+        assert(p->pattern->notes.notes[0].key==(x11?83:60)&&p->pattern->notes.notes[1].velocity==(x11?90:96));
         puts("PASS: Step Editor native note readback, existing Piano Roll data retained");
+    }else if(argc==3&&(!strcmp(argv[1],"--check-link-tui")||!strcmp(argv[1],"--check-link-x11")||!strcmp(argv[1],"--check-unlink-tui")||!strcmp(argv[1],"--check-unlink-x11"))){
+        int x11=strstr(argv[1],"x11")!=NULL,separate=strstr(argv[1],"unlink")!=NULL;
+        assert(ar_session_load(&t,&s,argv[2])&&s.count==2&&t.count==(x11?0:2));
+        ArPart *a=s.parts,*b=s.parts+1;
+        assert(a->length==b->length&&b->start==a->start+a->length);
+        assert((a->pattern==b->pattern)==!separate);
+        unsigned k=x11?38:36;
+        assert(ar_song_step_state(&s,a->id,k,16,0)==AR_STEP_ON);
+        assert(ar_song_step_state(&s,b->id,k,16,0)==(separate?AR_STEP_EMPTY:AR_STEP_ON));
+        puts("PASS: linked/independent native pattern readback");
     }else if(argc==3&&!strcmp(argv[1],"--check-cc")){
         assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
         assert(s.controls.count==1&&s.controls.items[0].status==0xb0&&s.controls.items[0].tick==0&&s.controls.items[0].data1==7&&s.controls.items[0].data2==100);
@@ -65,29 +75,29 @@ int main(int argc,char **argv){
         puts("PASS: terminal tempo map persisted");
     }else if(argc==3&&!strcmp(argv[1],"--check-tools")){
         assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
-        assert(s.parts[0].notes.notes[0].key==61);
+        assert(s.parts[0].pattern->notes.notes[0].key==61);
         puts("PASS: palette batch transform persisted");
     }else if(argc==3&&!strcmp(argv[1],"--check-mixer")){
         assert(ar_session_load(&t,&s,argv[2])&&t.count==2&&s.count==1);
         unsigned a=ar_track_id(AR_LANE_AUDIO,0),m=ar_track_id(AR_LANE_MIDI,0);
         assert(t.mixer.strip[a-1].gain==95&&t.mixer.strip[a-1].pan==10&&t.mixer.strip[a-1].send==5);
         assert(t.mixer.strip[m-1].gain==105&&t.mixer.strip[AR_MIX_MASTER-1].gain==95&&!t.mute&&!s.solo);
-        assert(t.clips[0].len==48000&&s.parts[0].notes.count==1);
+        assert(t.clips[0].len==48000&&s.parts[0].pattern->notes.count==1);
         puts("PASS: saved mixed channel gain/pan/send/mute/solo/master and original content");
     }else if(argc==3&&!strcmp(argv[1],"--check-audio")){
         assert(ar_session_load(&t,&s,argv[2])&&t.count==3&&s.count==1);
         ArClip *left=ar_clip(&t,1),*right=ar_clip(&t,3);
         assert(left&&right&&left->len==24000&&right->len==24000&&left->in==0&&right->in==24000);
         assert(left->gain==110&&left->fadein==2400&&left->start==16800&&right->start==36000);
-        assert(!strcmp(left->path,right->path)&&s.parts[0].notes.count==1);
+        assert(!strcmp(left->path,right->path)&&s.parts[0].pattern->notes.count==1);
         puts("PASS: Audio Editor non-destructive split, gain, fade and move saved");
     }else if(argc==3&&!strcmp(argv[1],"--check-piano")){
         assert(ar_session_load(&t,&s,argv[2]));
-        assert(t.count==2&&t.clips[0].start==12000&&s.count==2&&s.parts[0].notes.count==1);
+        assert(t.count==2&&t.clips[0].start==12000&&s.count==2&&s.parts[0].pattern->notes.count==1);
         ArPart *p=s.parts+1;
-        assert(p->track==1&&p->start==120&&p->length==1920&&p->notes.count==2);
-        assert(p->notes.notes[0].start==0&&p->notes.notes[0].key==60&&p->notes.notes[0].velocity==96);
-        assert(p->notes.notes[1].start==120&&p->notes.notes[1].key==62&&p->notes.notes[1].velocity==104);
+        assert(p->track==1&&p->start==120&&p->length==1920&&p->pattern->notes.count==2);
+        assert(p->pattern->notes.notes[0].start==0&&p->pattern->notes.notes[0].key==60&&p->pattern->notes.notes[0].velocity==96);
+        assert(p->pattern->notes.notes[1].start==120&&p->pattern->notes.notes[1].key==62&&p->pattern->notes.notes[1].velocity==104);
         puts("PASS: saved Piano Roll notes, pitch/velocity and moved part, original audio preserved");
     }else{
         fixture(&t,&s);assert(ar_tracks_valid(&t.layout));
@@ -125,19 +135,19 @@ int main(int argc,char **argv){
         assert(!ar_song_note_update(&s,id,1,(AmNote){1800,240,60,100,0}));
         assert(ar_song_note_update(&s,id,1,(AmNote){120,240,62,104,0}));
         assert(ar_session_record_song(&h,&target,&prior));
-        assert(ar_history_undo(&h,&target)&&ar_part(&s,id)->notes.notes[1].key==60);
+        assert(ar_history_undo(&h,&target)&&ar_part(&s,id)->pattern->notes.notes[1].key==60);
         assert(ar_history_undo(&h,&target)&&!ar_part(&s,id));
         assert(ar_history_undo(&h,&target)&&strcmp(t.layout.names[a-1],"Audio take")!=0);
         assert(ar_history_redo(&h,&target)&&!strcmp(t.layout.names[a-1],"Audio take"));
         assert(ar_history_redo(&h,&target)&&ar_part(&s,id));
-        assert(ar_history_redo(&h,&target)&&ar_part(&s,id)->notes.notes[1].key==62);
+        assert(ar_history_redo(&h,&target)&&ar_part(&s,id)->pattern->notes.notes[1].key==62);
         assert(ar_song_clone(&prior,&s));
         assert(ar_song_note_remove(&s,id,0)&&ar_song_move(&s,id,1,120)&&ar_song_resize(&s,id,1440));
         assert(ar_session_record_song(&h,&target,&prior));
-        assert(ar_history_undo(&h,&target)&&ar_part(&s,id)->start==0&&ar_part(&s,id)->notes.count==2);
-        assert(ar_history_redo(&h,&target)&&ar_part(&s,id)->start==120&&ar_part(&s,id)->notes.count==1);
+        assert(ar_history_undo(&h,&target)&&ar_part(&s,id)->start==0&&ar_part(&s,id)->pattern->notes.count==2);
+        assert(ar_history_redo(&h,&target)&&ar_part(&s,id)->start==120&&ar_part(&s,id)->pattern->notes.count==1);
         assert(ar_song_valid(&s)&&ar_timeline_valid(&t)&&ar_session_save(&t,&s,"notes.arm",0)&&ar_session_load(&u,&v,"notes.arm"));
-        assert(v.count==2&&ar_part(&v,id)->notes.notes[0].key==62&&u.count==2);
+        assert(v.count==2&&ar_part(&v,id)->pattern->notes.notes[0].key==62&&u.count==2);
         ar_song_free(&prior);
         ar_history_clear(&h);
         assert(ar_timeline_clone(&b,&t));

@@ -29,8 +29,12 @@ int main(void){
  ArSong song;ar_song_init(&song);uint32_t part=ar_song_add(&song,0,0,960);assert(part);
  assert(ar_song_note(&song,part,(AmNote){.start=12,.length=96,.key=60,.velocity=70,.channel=0}));
  script("local p=midi.selected(); midi.transpose(p,12); midi.velocity(p,100); midi.add_note(p,240,96,67,90,1); assert(#midi.notes(p)==2)");
- assert(ar_midi_macro(&song,&h,part,file,out,sizeof out,&changed)&&changed);assert(song.parts[0].notes.count==2&&song.parts[0].notes.notes[0].key==72&&song.parts[0].notes.notes[0].velocity==100);
- assert(ar_history_undo(&h,&song)&&song.parts[0].notes.count==1&&song.parts[0].notes.notes[0].key==60);
- script("midi.transpose(midi.selected(),127)");assert(!ar_midi_macro(&song,&h,part,file,out,sizeof out,&changed));assert(song.parts[0].notes.notes[0].key==60);
+ assert(ar_midi_macro(&song,&h,part,file,out,sizeof out,&changed)&&changed);assert(song.parts[0].pattern->notes.count==2&&song.parts[0].pattern->notes.notes[0].key==72&&song.parts[0].pattern->notes.notes[0].velocity==100);
+ assert(ar_history_undo(&h,&song)&&song.parts[0].pattern->notes.count==1&&song.parts[0].pattern->notes.notes[0].key==60);
+ script("midi.transpose(midi.selected(),127)");assert(!ar_midi_macro(&song,&h,part,file,out,sizeof out,&changed));assert(song.parts[0].pattern->notes.notes[0].key==60);
+ script("local p=midi.selected(); local q=midi.copy_part(p,1,960,true); midi.transpose(q,2); assert(midi.notes(p)[1].key==62); assert(midi.parts()[1].pattern==midi.parts()[2].pattern); midi.make_independent(q); midi.transpose(q,1); assert(midi.notes(p)[1].key==62)");
+ assert(ar_midi_macro(&song,&h,part,file,out,sizeof out,&changed)&&changed);
+ assert(song.count==2&&song.parts[0].pattern!=song.parts[1].pattern&&song.parts[0].pattern->notes.notes[0].key==62&&song.parts[1].pattern->notes.notes[0].key==63);
+ assert(ar_history_undo(&h,&song)&&song.count==1&&song.parts[0].pattern->notes.notes[0].key==60);
  ar_history_clear(&h);ar_song_free(&song);remove(file);puts("PASS: MIDI note macros, undo and rollback");return 0;
 }

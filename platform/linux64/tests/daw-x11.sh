@@ -49,6 +49,25 @@ click 185 99
 xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/daw-steps.arm";xdotool key Return
 for i in {1..100};do [[ -s daw-steps.arm ]]&&break;sleep .1;done
 "$B/test-tvision-daw" --check-step-x11 "$W/daw-steps.arm"
+click 40 164 # arrangement
+click 645 548 # linked copy, right palette
+click 120 164 # open copy in piano roll
+click 748 164 # step editor
+click 130 265 # first Snare cell
+click 185 99
+xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/daw-linked.arm";xdotool key Return
+for i in {1..100};do [[ -s daw-linked.arm ]]&&break;sleep .1;done
+"$B/test-tvision-daw" --check-link-x11 "$W/daw-linked.arm"
+click 40 164 # arrangement
+click 645 566 # make independent
+click 120 164
+click 748 164
+click 130 265 # remove Snare only in the detached copy
+click 185 99
+xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/daw-independent.arm";xdotool key Return
+for i in {1..100};do [[ -s daw-independent.arm ]]&&break;sleep .1;done
+"$B/test-tvision-daw" --check-unlink-x11 "$W/daw-independent.arm"
+
 
 "$B/test-x11" --close 'Arderius Media Workspace'
 for i in {1..100};do if ! kill -0 "$pid" 2>/dev/null;then wait "$pid";pid=;echo "PASS: native X11 DAW palette and normal close";exit 0;fi;sleep .1;done

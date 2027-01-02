@@ -11,7 +11,7 @@ enum {
     MM_GAIN_UP,MM_GAIN_DOWN,MM_PAN_LEFT,MM_PAN_RIGHT,MM_FADE,MM_MUTE,MM_SOLO,
     MM_ADD_PART,MM_PIANO,MM_DUP_PART,MM_QUANTIZE,MM_VEL_UP,MM_VEL_DOWN,
     MM_INSPECT,MM_RANGE_A,MM_RANGE_B,MM_RANGE_ALL,MM_SOURCE_OUT,MM_GRAY,MM_BRIGHT,MM_CONTRAST,MM_INVERT,MM_FLIP,MM_UNDO_FX,MM_CLEAR_FX,
-    MM_DELETE_CLIP,MM_BENCH,MM_SOUNDFONTS,MM_LUA_MACRO,MM_EXPORT_SMF0,MM_MIDI_CONTROL,MM_UNAVAILABLE
+    MM_DELETE_CLIP,MM_BENCH,MM_SOUNDFONTS,MM_LUA_MACRO,MM_EXPORT_SMF0,MM_MIDI_CONTROL,MM_LINK_COPY,MM_UNLINK,MM_UNAVAILABLE
 };
 #define MM_ITEM(s,c) {s,MM_##c}
 #define MM_SEP {NULL,0}
@@ -60,7 +60,7 @@ static const ArMenuItem mm_midi[]={
     MM_ITEM("MIDI arrangement",MIDI),MM_ITEM("Open Piano Roll",PIANO),MM_ITEM("Import MIDI SMF0/1...",IMPORT_MIDI),MM_ITEM("Export MIDI SMF1...",EXPORT_MIDI),MM_ITEM("Export MIDI SMF0...",EXPORT_SMF0),
     MM_ITEM("Render MIDI to WAV...",MIDI_WAV),MM_ITEM("Control event at playhead...",MIDI_CONTROL),MM_SEP,MM_ITEM("Insert MIDI part",ADD_PART),MM_ITEM("Duplicate MIDI part",DUP_PART),
     MM_ITEM("Quantize notes",QUANTIZE),MM_ITEM("Increase note velocity",VEL_UP),MM_ITEM("Decrease note velocity",VEL_DOWN),MM_SEP,
-    MM_ITEM("Find system SoundFonts",SOUNDFONTS),MM_ITEM("MIDI ports / instruments",UNAVAILABLE)
+    MM_ITEM("Find system SoundFonts",SOUNDFONTS),MM_ITEM("MIDI ports / instruments",UNAVAILABLE),MM_SEP,MM_ITEM("Linked pattern copy",LINK_COPY),MM_ITEM("Make pattern independent",UNLINK)
 };
 static const ArMenuItem mm_tools[]={
     MM_ITEM("Media Kit",KIT),MM_ITEM("Inspect selected source",INSPECT),MM_SEP,
@@ -106,7 +106,7 @@ static int media_menu_enabled(int action){
 #endif
     case MM_UNDO:return mv?mh.cursor>0:tv&&history.cursor>0;
     case MM_REDO:return mv?mh.cursor<mh.count:tv&&history.cursor<history.count;
-    case MM_DELETE:return mv?(p&&(!piano||mnote<p->notes.count)):tv&&c;
+    case MM_DELETE:return mv?(p&&(!piano||mnote<p->pattern->notes.count)):tv&&c;
     case MM_DELETE_CLIP:return tv&&c;
     case MM_SPLIT:return tv&&c&&cursor>c->start&&cursor-c->start<c->len;
     case MM_TRIM_L:case MM_TRIM_R:return tv&&c&&c->len>AR_VSTEP;
@@ -126,9 +126,10 @@ static int media_menu_enabled(int action){
     case MM_MIDI_WAV:return song.count>0;
     case MM_MIDI_CONTROL:return mv;
     case MM_ADD_PART:return mv&&!piano;
-    case MM_PIANO:case MM_DUP_PART:return mv&&p&&!piano;
+    case MM_PIANO:case MM_DUP_PART:case MM_LINK_COPY:return mv&&p&&!piano;
+    case MM_UNLINK:return mv&&p&&!piano&&p->pattern->refs>1;
     case MM_QUANTIZE:return mv&&p;
-    case MM_VEL_UP:case MM_VEL_DOWN:return mv&&piano&&p&&mnote<p->notes.count;
+    case MM_VEL_UP:case MM_VEL_DOWN:return mv&&piano&&p&&mnote<p->pattern->notes.count;
     case MM_MUTE:case MM_SOLO:return tv||mv;
     case MM_INSPECT:return tv&&c;
     case MM_RANGE_A:return source_view()&&kit_cursor<kit_b;
@@ -229,6 +230,8 @@ static void media_menu_action(int a){
     case MM_ADD_PART:mpart_op(1);break;
     case MM_PIANO:mpiano();break;
     case MM_DUP_PART:mpart_op(2);break;
+    case MM_LINK_COPY:mpart_op(8);break;
+    case MM_UNLINK:mpart_op(9);break;
     case MM_QUANTIZE:mnote_edit(1);break;
     case MM_VEL_UP:mnote_edit(3);break;
     case MM_VEL_DOWN:mnote_edit(4);break;

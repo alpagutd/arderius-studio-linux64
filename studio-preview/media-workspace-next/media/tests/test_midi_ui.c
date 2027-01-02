@@ -36,8 +36,8 @@ int main(void){
     events[n++]=(Ev){3,0,0,0,0};
     assert(!media_main()&&i==n&&draws>20);
     ArSong s;ar_song_init(&s);assert(ar_song_load(&s,"roundtrip.ams")&&s.count==2);
-    assert(s.parts[0].track==0&&s.parts[0].notes.count==1&&s.parts[1].track==1&&s.parts[1].notes.count==1);
-    assert(s.parts[0].notes.notes[0].start==120&&s.parts[0].notes.notes[0].length==240&&s.parts[0].notes.notes[0].key==82);
+    assert(s.parts[0].track==0&&s.parts[0].pattern->notes.count==1&&s.parts[1].track==1&&s.parts[1].pattern->notes.count==1);
+    assert(s.parts[0].pattern->notes.notes[0].start==120&&s.parts[0].pattern->notes.notes[0].length==240&&s.parts[0].pattern->notes.notes[0].key==82);
     AmMidi m;am_midi_init(&m);assert(am_midi_load(&m,"roundtrip.mid")&&m.count==2);ArSource src;assert(ar_source_open(&src,AR_AUDIO,"roundtrip.wav"));ar_source_close(&src);
     am_midi_free(&m);ar_song_free(&s);puts("PASS: actual DAW UI dispatch: two tracks, double-click Piano Roll, note edit, undo/redo, shared Save/Open buttons, MIDI/WAV export and Audio/MIDI switch");return 0;
 }

@@ -68,11 +68,6 @@ static void drop_song(void *p){ar_song_free(p);free(p);}
 static size_t charge(size_t n,size_t count,size_t unit){
  return count>(SIZE_MAX-n)/unit?SIZE_MAX:n+count*unit;
 }
-static size_t song_charge(const ArSong *s){
- size_t n=charge(sizeof *s,s->capacity,sizeof(ArPart));n=charge(n,s->timing.capacity,sizeof(AmTempoPoint));n=charge(n,s->meter.capacity,sizeof(AmMeterPoint));n=charge(n,s->controls.capacity,sizeof(AmControl));
- for(size_t i=0;i<s->count;i++)n=charge(n,s->parts[i].notes.capacity,sizeof(AmNote));
- return n;
-}
 int ar_session_record_timeline(ArHistory *h,ArSessionTarget *target,ArTimeline *before){
  ArTimeline *alt=malloc(sizeof *alt);
  if(alt){
@@ -86,7 +81,7 @@ int ar_session_record_timeline(ArHistory *h,ArSessionTarget *target,ArTimeline *
 int ar_session_record_song(ArHistory *h,ArSessionTarget *target,ArSong *before){
  ArSong *alt=malloc(sizeof *alt);
  if(alt){
-  size_t a=song_charge(before),b=song_charge(target->song);
+  size_t a=ar_song_memory(before),b=ar_song_memory(target->song);
   *alt=*before;
   if(ar_history_record(h,(ArChange){alt,swap_song,drop_song,a>b?a:b})){ar_song_init(before);return 1;}
   free(alt);

@@ -4,7 +4,9 @@
 #include "../../core/history.h"
 #include "../../core/fileio.h"
 #include "timeline.h"
-typedef struct {uint32_t id,track,start,length;AmMidi notes;} ArPart;
+/* Each instance owns one reference; cloned songs never share mutable patterns. */
+typedef struct {uint32_t id;size_t refs;AmMidi notes;} ArPattern;
+typedef struct {uint32_t id,track,start,length;ArPattern *pattern;} ArPart;
 typedef struct {ArPart *parts;size_t count,capacity;uint32_t next,tempo,mute,solo;uint16_t ppqn;AmTempoMap timing;AmMeterMap meter;AmControlList controls;} ArSong;
 /* Enter CC n v, PC n, BEND n, DEL CC n, DEL PC or DEL BEND at channel/tick. */
 int ar_song_control_text(ArSong *s,unsigned channel,uint32_t tick,const char *text);
@@ -26,6 +28,9 @@ uint32_t ar_song_add(ArSong *s,unsigned track,uint32_t start,uint32_t length);
 int ar_song_remove(ArSong *s,uint32_t id);
 int ar_song_move(ArSong *s,uint32_t id,unsigned track,uint32_t start);
 uint32_t ar_song_duplicate(ArSong *s,uint32_t id,unsigned track,uint32_t start);
+uint32_t ar_song_link_duplicate(ArSong *s,uint32_t id,unsigned track,uint32_t start);
+int ar_song_unlink(ArSong *s,uint32_t id);
+size_t ar_song_memory(const ArSong *s);
 int ar_song_resize(ArSong *s,uint32_t id,uint32_t length);
 int ar_song_note(ArSong *s,uint32_t id,AmNote n);
 /* Note indices are local to a part and can change after deletion. */

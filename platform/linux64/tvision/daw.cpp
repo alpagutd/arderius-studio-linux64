@@ -39,7 +39,7 @@ extern "C" {
 #include <unistd.h>
 namespace {
 using namespace ard_tv;
-enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset,cToolPanel,cAllPitchUp,cAllPitchDown,cAllVelocityUp,cAllVelocityDown,cTempoUp,cTempoDown,cTempoRemove,cTempoSet,cMeterCycle,cMeterRemove,cMeterSet,cMidiImport,cMidiExport1,cMidiExport0,cMidiControl,cStepGrid };
+enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset,cToolPanel,cAllPitchUp,cAllPitchDown,cAllVelocityUp,cAllVelocityDown,cTempoUp,cTempoDown,cTempoRemove,cTempoSet,cMeterCycle,cMeterRemove,cMeterSet,cMidiImport,cMidiExport1,cMidiExport0,cMidiControl,cStepGrid,cLinkCopy,cUnlink };
 struct Session {
     ArTimeline timeline;ArSong song;ard_vst3::Rack rack;ArHistory history;ArSessionTarget target{&timeline,&song};
     std::string path,transport;bool dirty=false,transportActive=false;uint64_t transportSample=0;
@@ -79,6 +79,7 @@ const TColorAttr bar=0x1F, field=0x07, audio=0x09, midi=0x0A, selected=0x6F, mut
 static ushort daw_tool_command(ArDawAction action){
     switch(action){
     case AR_DAW_STEPS:return cStepGrid;
+    case AR_DAW_LINK_COPY:return cLinkCopy;case AR_DAW_UNLINK:return cUnlink;
     case AR_DAW_ADD:return cPartAdd;case AR_DAW_EDIT:case AR_DAW_ARRANGE:return cPiano;
     case AR_DAW_DUP:return cPartDuplicate;case AR_DAW_DELETE:return cPartDelete;
     case AR_DAW_MIXER:return cMixer;case AR_DAW_UNDO:return cUndo;case AR_DAW_REDO:return cRedo;
@@ -113,7 +114,7 @@ class Arrangement : public TView {
     unsigned toolsFlags(){
         unsigned f=daw_session_flags(s);ArLaneKind kind;
         if(ar_track_route(id,&kind,nullptr))f|=kind==AR_LANE_MIDI?AR_DAW_MIDI_LANE:AR_DAW_AUDIO_LANE;
-        ArPart *p=part();if(p){f|=AR_DAW_HAS_PART|AR_DAW_CAN_EDIT;if(p->notes.count)f|=AR_DAW_HAS_NOTES;}
+        ArPart *p=part();if(p){f|=AR_DAW_HAS_PART|AR_DAW_CAN_EDIT;if(p->pattern->refs>1)f|=AR_DAW_LINKED;if(p->pattern->notes.count)f|=AR_DAW_HAS_NOTES;}
         if(audioClip())f|=AR_DAW_CAN_EDIT;if(am_tempo_has(&s.song.timing,cursor))f|=AR_DAW_TEMPO_POINT;AmMeterPos pbar{};if(ar_song_meter_at(&s.song,cursor,&pbar)&&am_meter_has(&s.song.meter,(uint32_t)pbar.start))f|=AR_DAW_METER_POINT;return f;
     }
     void drawTools(){
@@ -287,12 +288,17 @@ public:
         if(messageBox("Delete selected MIDI part?",mfConfirmation|mfYesNoCancel)!=cmYes)return;
         status=s.editSong([&]{return ar_song_remove(&s.song,n)!=0;})?"Part removed":"Part removal failed";drawView();
     }
-    void duplicatePart(){
+    void duplicatePart(bool linked=false){
         ArPart *p=part();if(!p){status="Select a MIDI part";drawView();return;}
         uint32_t n=p->id,start=p->start+p->length,newId=0;unsigned slot=p->track;
-        bool ok=s.editSong([&]{newId=ar_song_duplicate(&s.song,n,slot,start);return newId!=0;});
+        bool ok=s.editSong([&]{newId=linked?ar_song_link_duplicate(&s.song,n,slot,start):ar_song_duplicate(&s.song,n,slot,start);return newId!=0;});
         if(ok)selectPart(newId);
-        status=ok?"Part duplicated":"Cannot duplicate: destination overlaps or exceeds timeline";drawView();
+        status=ok?(linked?"Linked pattern copy created":"Independent copy created"):"Cannot duplicate: destination overlaps or exceeds timeline";drawView();
+    }
+    void unlinkPart(){
+        ArPart *p=part();if(!p){status="Select a MIDI part";drawView();return;}
+        uint32_t n=p->id;bool ok=s.editSong([&]{return ar_song_unlink(&s.song,n)!=0;});
+        status=ok?"Pattern made independent":"Part is not linked or allocation failed";drawView();
     }
     void movePart(int direction,bool resize){
         ArPart *p=part();if(!p){status="Select a MIDI part";drawView();return;}
@@ -301,7 +307,7 @@ public:
         if(value<(resize?1:0)||value>UINT32_MAX){status="Part boundary reached";drawView();return;}
         bool ok=s.editSong([&]{return resize?ar_song_resize(&s.song,n,static_cast<uint32_t>(value))!=0:ar_song_move(&s.song,n,slot,static_cast<uint32_t>(value))!=0;});
         if(ok)selectPart(n);
-        status=ok?"Part updated":"Part overlaps or would truncate notes";drawView();
+        status=ok?"Part updated":"Part overlaps, would truncate notes, or linked (make independent to resize)";drawView();
     }
     void zoom(bool in){scale=in?std::min(32u,scale*2):std::max(1u,scale/2);drawView();}
     void draw()override{
@@ -330,14 +336,14 @@ public:
             if(a){
                 for(size_t i=0;i<s.timeline.count;i++){const ArClip &c=s.timeline.clips[i];if(c.track==slot){uint64_t start=ar_session_tick(&s.song,c.start),end=ar_session_tick(&s.song,c.start+c.len);drawClip(b,start,std::max(start+1,end),c.kind==AR_VIDEO?'#':'=',activeAudio==&c?selected:color);}}
             }else{
-                for(size_t i=0;i<s.song.count;i++){const ArPart &p=s.song.parts[i];if(p.track==slot)drawClip(b,p.start,static_cast<uint64_t>(p.start)+p.length,'+',activePart==&p?selected:color);}
+                for(size_t i=0;i<s.song.count;i++){const ArPart &p=s.song.parts[i];if(p.track==slot)drawClip(b,p.start,static_cast<uint64_t>(p.start)+p.length,p.pattern->refs>1?'L':'+',activePart==&p?selected:color);}
             }
             if(lane==id&&cursor>=origin){uint64_t x=(cursor-origin)/step();if(x<static_cast<unsigned>(canvasWidth()-gutter()))b.moveChar(gutter()+static_cast<int>(x),'|',selected,1);}
             if(s.transportActive){uint64_t play=ar_session_tick(&s.song,s.transportSample);if(play>=origin){uint64_t x=(play-origin)/step();if(x<static_cast<unsigned>(canvasWidth()-gutter()))b.moveChar(gutter()+static_cast<int>(x),'>',TColorAttr(0x0E),1);}}
             writeLine(0,y,size.x,1,b);
         }
         drawTools();
-        line(size.y-2,"A = Audio   M = MIDI   = Audio clip   + MIDI part   # Video placeholder",field);
+        line(size.y-2,"A = Audio   M = MIDI   = Audio clip   + MIDI part   L Linked   # Video",field);
         line(size.y-1,s.transportActive?s.transport:status,bar);
     }
     void handleEvent(TEvent &e)override{
@@ -446,6 +452,7 @@ class DawApp:public TApplication{
         for(ushort c=cNoteAdd;c<=cGrid32;c++){if(piano&&!piano->stepMode())enableCommand(c);else disableCommand(c);}
         for(ushort c=cAllPitchUp;c<=cAllVelocityDown;c++){if(piano&&!piano->stepMode())enableCommand(c);else disableCommand(c);}
         if(piano)enableCommand(cStepGrid);else disableCommand(cStepGrid);
+        if(editing()){disableCommand(cLinkCopy);disableCommand(cUnlink);}else{enableCommand(cLinkCopy);enableCommand(cUnlink);}
         if(!editing()||piano)enableCommand(cToolPanel);else disableCommand(cToolPanel);
         for(ushort c=cRename;c<=cMoveDown;c++){if(editing())disableCommand(c);else enableCommand(c);}
         if(editing())disableCommand(cAudioImport);else enableCommand(cAudioImport);
@@ -554,7 +561,7 @@ public:
             *new TMenuItem("New",cNew,kbCtrlN)+*new TMenuItem("Open...",cOpen,kbF3)+*new TMenuItem("Save",cSave,kbF2)+*new TMenuItem("Save As...",cSaveAs,kbShiftF2)+newLine()+*new TMenuItem("~I~mport MIDI...",cMidiImport,kbNoKey)+*new TMenuItem("~E~xport MIDI SMF1...",cMidiExport1,kbNoKey)+*new TMenuItem("Export MIDI SMF0...",cMidiExport0,kbNoKey)+newLine()+*new TMenuItem("Exit",cQuit,kbAltX)+
             *new TSubMenu("~T~rack",kbAltT)+*new TMenuItem("Rename...",cRename,kbF6)+*new TMenuItem("Move Up",cMoveUp,kbCtrlUp)+*new TMenuItem("Move Down",cMoveDown,kbCtrlDown)+*new TMenuItem("~C~ontrol event at cursor...",cMidiControl,kbNoKey)+
             *new TSubMenu("~P~art",kbAltP)+*new TMenuItem("Open Editor / Arrangement",cPiano,kbF4)+
-            *new TMenuItem("New MIDI Part",cPartAdd,kbNoKey)+*new TMenuItem("Delete Part",cPartDelete,kbNoKey)+*new TMenuItem("Duplicate Part",cPartDuplicate,kbCtrlD)+
+            *new TMenuItem("New MIDI Part",cPartAdd,kbNoKey)+*new TMenuItem("Delete Part",cPartDelete,kbNoKey)+*new TMenuItem("Duplicate Part",cPartDuplicate,kbCtrlD)+*new TMenuItem("~L~inked pattern copy",cLinkCopy,kbNoKey)+*new TMenuItem("Make ~I~ndependent",cUnlink,kbNoKey)+
             *new TMenuItem("Move Left",cPartLeft,kbNoKey)+*new TMenuItem("Move Right",cPartRight,kbNoKey)+*new TMenuItem("Shorten",cPartShorter,kbNoKey)+*new TMenuItem("Lengthen",cPartLonger,kbNoKey)+
             *new TSubMenu("~A~udio",kbAltA)+*new TMenuItem("Import WAV...",cAudioImport,kbNoKey)+*new TMenuItem("Split at Cursor",cAudioSplit,kbNoKey)+*new TMenuItem("Trim to Range",cAudioTrim,kbNoKey)+*new TMenuItem("Clip Controls...",cAudioControls,kbNoKey)+
             *new TMenuItem("Find VST3 Plug-ins...",cVstList,kbNoKey)+
@@ -615,6 +622,7 @@ public:
         case cTrackPanel:case cTrackFocus:case cTrackGrow:case cTrackShrink:case cTrackReset:if(!editing())view->windowAction(e.message.command);break;
         case cFxAdd:case cFxList:case cFxParam:case cFxBypass:case cFxRemove:case cFxUp:case cFxDown:case cFxSave:case cFxLoad:effects(e.message.command);break;
         case cPartAdd:if(!editing())view->addPart();break;case cPartDelete:if(!editing())view->removePart();break;case cPartDuplicate:if(!editing())view->duplicatePart();break;
+        case cLinkCopy:if(!editing())view->duplicatePart(true);break;case cUnlink:if(!editing())view->unlinkPart();break;
         case cPartLeft:if(!editing())view->movePart(-1,false);break;case cPartRight:if(!editing())view->movePart(1,false);break;
         case cPartShorter:if(!editing())view->movePart(-1,true);break;case cPartLonger:if(!editing())view->movePart(1,true);break;
         case cNoteAdd:if(piano)piano->add(false);break;case cNoteDelete:if(piano)piano->remove();break;

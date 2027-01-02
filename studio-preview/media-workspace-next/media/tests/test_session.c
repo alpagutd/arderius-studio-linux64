@@ -10,7 +10,7 @@ int main(void){
  ArTimeline t,u;ArSong s,v;ArSynth synth;ar_timeline_init(&t);ar_timeline_init(&u);ar_song_init(&s);ar_song_init(&v);ar_synth_init(&synth);
  assert(ar_add(&t,AR_AUDIO,0,0,AR_RATE,"test.wav"));assert(ar_add(&t,AR_VIDEO,1,0,AR_RATE,"test.arv"));
  uint32_t id=ar_song_add(&s,0,0,1920);assert(id&&ar_song_note(&s,id,(AmNote){0,480,60,100,0}));
- assert(ar_session_save(&t,&s,"combined.arm",0));assert(!ar_session_save(&t,&s,"combined.arm",0));assert(ar_session_load(&u,&v,"combined.arm")&&u.count==2&&v.count==1&&ar_part(&v,id)->notes.count==1);
+ assert(ar_session_save(&t,&s,"combined.arm",0));assert(!ar_session_save(&t,&s,"combined.arm",0));assert(ar_session_load(&u,&v,"combined.arm")&&u.count==2&&v.count==1&&ar_part(&v,id)->pattern->notes.count==1);
  FILE *f=fopen("invalid.arm","wb");assert(f);fputs("ARDMED01",f);fclose(f);assert(!ar_session_load(&u,&v,"invalid.arm")&&u.count==2&&v.count==1);
  uint64_t p;assert(ar_session_sample(&s,480,&p)&&p==24000&&ar_session_tick(&s,p)==480);assert(ar_session_duration(&t,&s)==96000);
  ArMedia m;assert(ar_session_media(&m,&synth,&t,&s));int16_t mix[64];assert(ar_mix(&m,1000,32,mix));int changed=0;for(int i=0;i<64;i++)if(mix[i]!=1000)changed=1;assert(changed);assert(ar_mix(&m,60000,32,mix)&&mix[0]==0);
@@ -156,11 +156,11 @@ int main(void){
  ar_song_free(&s);id=ar_song_add(&s,9,480,1001);assert(id);
  assert(ar_song_step_state(&s,id,36,16,15)==AR_STEP_EMPTY);
  assert(ar_song_step_toggle(&s,id,36,16,15,100));
- assert(ar_part(&s,id)->notes.notes[0].start==938&&ar_part(&s,id)->notes.notes[0].length==63);
+ assert(ar_part(&s,id)->pattern->notes.notes[0].start==938&&ar_part(&s,id)->pattern->notes.notes[0].length==63);
  assert(ar_song_step_state(&s,id,36,16,15)==AR_STEP_ON);
  assert(ar_song_note(&s,id,(AmNote){10,100,38,80,0}));
  assert(ar_song_step_state(&s,id,38,16,0)==AR_STEP_OCCUPIED&&ar_song_step_state(&s,id,38,16,1)==AR_STEP_OCCUPIED);
- assert(!ar_song_step_toggle(&s,id,38,16,0,90)&&ar_part(&s,id)->notes.count==2);
+ assert(!ar_song_step_toggle(&s,id,38,16,0,90)&&ar_part(&s,id)->pattern->notes.count==2);
  assert(!ar_song_step_toggle(&s,id,36,0,0,90)&&!ar_song_step_toggle(&s,id,36,16,16,90)&&!ar_song_step_toggle(&s,id,128,16,0,90));
  assert(ar_song_step_state(&s,id,36,65,0)==AR_STEP_INVALID);
  ar_history_init(&h,1024*1024);ar_song_init(&before);

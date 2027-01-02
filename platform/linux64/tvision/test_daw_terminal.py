@@ -92,6 +92,30 @@ with tempfile.TemporaryDirectory(prefix="ard-step-pty-") as tmp:
         subprocess.run([str(fixture),"--check-step-tui",str(doc)],check=True)
         t.exit()
 print("PASS: terminal Step Editor, Undo/Redo and ARM readback")
+with tempfile.TemporaryDirectory(prefix="ard-linked-pty-") as tmp:
+    doc=Path(tmp)/"session.arm"
+    subprocess.run([str(fixture),"--fixture",str(doc)],check=True)
+    original=doc.read_bytes()
+    with Terminal(binary,doc,tmp,rows=32,cols=110) as t:
+        t.wait_screen("PART TOOLS")
+        t.send(b"\x1b[B");t.pump(.2);t.send(b"\t");t.pump(.2)
+        t.send(b"\x1bp");t.pump(.3);t.send(b"l");t.wait_screen("Linked pattern copy created")
+        t.send(b"\x1bOS");t.wait_screen("NOTE TOOLS")
+        t.send(b"\x1bn");t.pump(.3);t.send(b"s");t.wait_screen("STEP TOOLS")
+        t.send(b" ");t.wait_screen("Step toggled")
+        t.send(b"\x1bOQ");t.wait_until(lambda:doc.read_bytes()!=original,"linked pattern saved")
+        subprocess.run([str(fixture),"--check-link-tui",str(doc)],check=True)
+        linked=doc.read_bytes()
+        t.send(b"\x1b");t.wait_screen("PART TOOLS")
+        t.send(b"\x1bp");t.pump(.3);t.send(b"i");t.wait_screen("Pattern made independent")
+        t.send(b"\x1bOS");t.wait_screen("NOTE TOOLS")
+        t.send(b"\x1bn");t.pump(.3);t.send(b"s");t.wait_screen("STEP TOOLS")
+        t.send(b" ");t.wait_screen("Step toggled")
+        t.send(b"\x1bOQ");t.wait_until(lambda:doc.read_bytes()!=linked,"unlinked pattern saved")
+        subprocess.run([str(fixture),"--check-unlink-tui",str(doc)],check=True)
+        t.exit()
+print("PASS: terminal linked pattern edits and independent copies")
+
 
 with tempfile.TemporaryDirectory(prefix="ard-tempo-pty-") as tmp:
     doc=Path(tmp)/"session.arm"

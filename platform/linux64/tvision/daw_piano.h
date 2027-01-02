@@ -8,7 +8,7 @@ class PianoRoll : public TView {
     ArWorkspace noteWorkspace=AR_WORKSPACE_INIT(AR_WS_RIGHT,0,20,0);
     int dockWidth()const{return size.x>=84?ar_ws_extent(&noteWorkspace,AR_WS_RIGHT,size.x,64,16):0;}
     int canvasWidth()const{return size.x-dockWidth();}
-    unsigned toolsFlags()const{unsigned f=daw_session_flags(s);ArPart *p=part();if(p){f|=AR_DAW_HAS_PART;if(p->notes.count)f|=AR_DAW_HAS_NOTES;}return f;}
+    unsigned toolsFlags()const{unsigned f=daw_session_flags(s);ArPart *p=part();if(p){f|=AR_DAW_HAS_PART;if(p->pattern->notes.count)f|=AR_DAW_HAS_NOTES;}return f;}
     void drawTools(){
         int w=dockWidth();if(!w)return;int x=canvasWidth();size_t n;const ArDawTool *tools=ar_daw_tools(steps?2:1,&n);unsigned flags=toolsFlags();
         for(int y=2;y<size.y-2;y++){TDrawBuffer b;const char *label=y==2?(steps?"STEP TOOLS":"NOTE TOOLS"):y-3<(int)n?tools[y-3].label:"";
@@ -79,7 +79,7 @@ public:
     std::string status="Arrows navigate | Space toggle | Esc arrangement";
     PianoRoll(const TRect &r,Session &ss,uint32_t partId):TView(r),s(ss),id(partId){
         options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;
-        ArPart *p=part();if(p&&p->notes.count){tick=p->notes.notes[0].start;key=p->notes.notes[0].key;}
+        ArPart *p=part();if(p&&p->pattern->notes.count){tick=p->pattern->notes.notes[0].start;key=p->pattern->notes.notes[0].key;}
     }
     ArPart *part()const{return ar_part(&s.song,id);}
     void toggleTools(){ar_ws_toggle(&noteWorkspace,AR_WS_RIGHT);ensure();drawView();}
@@ -116,7 +116,7 @@ public:
             else status="Select a note first";
             drawView();return;
         }
-        AmNote n=p->notes.notes[i];int64_t start=static_cast<int64_t>(n.start)+static_cast<int64_t>(dx)*grid();
+        AmNote n=p->pattern->notes.notes[i];int64_t start=static_cast<int64_t>(n.start)+static_cast<int64_t>(dx)*grid();
         int64_t len=static_cast<int64_t>(n.length)+static_cast<int64_t>(duration)*grid();
         int pitch=static_cast<int>(n.key)+dy;
         if(start<0||start>=p->length||len<1||len>p->length-start||pitch<0||pitch>127){status="Note would exceed part or pitch bounds";drawView();return;}
@@ -129,9 +129,9 @@ public:
         ArPart *p=part();if(!p){line(0,"Piano Roll | Part unavailable - Esc to arrangement",bar);return;}
         if(steps){drawSteps();return;}
         ensure();
-        char btext[160];std::snprintf(btext,sizeof btext,"Piano Roll | MIDI %02u | Part %u | %s%s",p->track+1,p->id,s.path.empty()?"Untitled":s.path.c_str(),s.dirty?" *":"");
+        char btext[160];std::snprintf(btext,sizeof btext,"Piano Roll | MIDI %02u | Part %u | Pattern %u x%zu | %s%s",p->track+1,p->id,p->pattern->id,p->pattern->refs,s.path.empty()?"Untitled":s.path.c_str(),s.dirty?" *":"");
         line(0,safe(btext),bar);
-        size_t n=hit();std::snprintf(btext,sizeof btext,"Tick %u / %u | Pitch %u | Velocity %u | Grid 1/%u | Notes %zu",tick,p->length,key,n==SIZE_MAX?velocity:p->notes.notes[n].velocity,division*4,p->notes.count);line(1,btext,field);
+        size_t n=hit();std::snprintf(btext,sizeof btext,"Tick %u / %u | Pitch %u | Velocity %u | Grid 1/%u | Notes %zu",tick,p->length,key,n==SIZE_MAX?velocity:p->pattern->notes.notes[n].velocity,division*4,p->pattern->notes.count);line(1,btext,field);
         static const char *names[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
         const unsigned width=static_cast<unsigned>(canvasWidth()-ruler);
         const uint64_t span=(static_cast<uint64_t>(width)+zoomCells-1)/zoomCells*grid(),end=static_cast<uint64_t>(origin)+span;
@@ -147,8 +147,8 @@ public:
                 char ch=t>=p->length?' ':(x%zoomCells==0?(t%s.song.ppqn==0?'|':'.'):' ');
                 b.moveChar(ruler+x,ch,field,1);
             }
-            for(size_t i=0;i<p->notes.count;i++){
-                AmNote note=p->notes.notes[i];uint64_t z=static_cast<uint64_t>(note.start)+note.length;
+            for(size_t i=0;i<p->pattern->notes.count;i++){
+                AmNote note=p->pattern->notes.notes[i];uint64_t z=static_cast<uint64_t>(note.start)+note.length;
                 if(note.key!=pitch||z<=origin||note.start>=end)continue;
                 unsigned left=static_cast<unsigned>((std::max<uint64_t>(note.start,origin)-origin)/grid()*zoomCells);
                 unsigned right=static_cast<unsigned>(((std::min(z,end)-origin+grid()-1)/grid())*zoomCells);

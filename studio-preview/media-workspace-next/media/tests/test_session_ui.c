@@ -29,6 +29,6 @@ int main(void){
  click(85,45);type("ui-session.arm");click(300,17);click(390,45);key(60,0);type("ui-song.wav");
  ev[n++]=(Ev){3,0,0,0,0};
  assert(!media_main()&&i==n&&draws>10&&pics>0&&pool>0&&seen_lane>0);
- ArTimeline t;ArSong s;ar_timeline_init(&t);ar_song_init(&s);assert(ar_session_load(&t,&s,"ui-session.arm")&&t.count>=2&&s.count==1&&s.parts[0].notes.count==1);ar_timeline_free(&t);ar_song_free(&s);
+ ArTimeline t;ArSong s;ar_timeline_init(&t);ar_song_init(&s);assert(ar_session_load(&t,&s,"ui-session.arm")&&t.count>=2&&s.count==1&&s.parts[0].pattern->notes.count==1);ar_timeline_free(&t);ar_song_free(&s);
  ArSource src;assert(ar_source_open(&src,AR_AUDIO,"ui-song.wav"));ar_source_close(&src);FILE *f=fopen("ui-session.avi","rb");assert(f);fclose(f);puts("PASS: unified UI tabs, MIDI note, shared Audio/Video import, pool, save, reset/reopen, combined AVI and MIDI WAV outputs");return 0;
 }
