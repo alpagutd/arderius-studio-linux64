@@ -14,7 +14,7 @@
 #define DTP_FIRST_ID 1u
 typedef enum { F_TEXT=1,F_TABLE,F_CHART,F_IMAGE,F_RECT,F_ELLIPSE,F_PATH } FrameKind;
 typedef struct {
- uint32_t id,page,next,text_root,layer; FrameKind kind; ArTransform transform;
+ uint32_t id,page,next,text_root,layer,parent; FrameKind kind; ArTransform transform;
  unsigned color; ArTextStyle style; uint32_t row,col; ArPieceText *story; ArImage image; ArRich rich; ArPath path;
 } Frame;
 typedef enum { AR_MODE_DTP=1, AR_MODE_WORD=2, AR_MODE_SHEET=3, AR_MODE_VECTOR=4 } ArOfficeMode;
@@ -35,7 +35,13 @@ typedef struct {const char *font;unsigned point;} ArSheetFont;
 #define AR_LAYER_LIMIT 64u
 enum { AR_LAYER_VISIBLE=1,AR_LAYER_LOCKED=2,AR_LAYER_PRINT=4 };
 typedef struct {uint32_t id,flags;char name[64];} ArLayer;
-typedef struct {OfficeDoc data; ArOfficeLayout layout; ArOfficeMode mode; Frame *frames; size_t count,capacity;uint32_t page_count,next_id;ArSheetStyle *sheet_styles;size_t sheet_style_count,sheet_style_cap;ArLayer *layers;size_t layer_count;} PageDoc;
+/* Logical containers, sharing the monotonic ID namespace with frames.
+ * Paint order remains the flat leaf order; every group is a contiguous
+ * interval within its own page/layer. */
+#define AR_GROUP_LIMIT 1024u
+#define AR_GROUP_DEPTH 16u
+typedef struct {uint32_t id,parent,page,layer;} ArGroup;
+typedef struct {OfficeDoc data; ArOfficeLayout layout; ArOfficeMode mode; Frame *frames; size_t count,capacity;uint32_t page_count,next_id;ArSheetStyle *sheet_styles;size_t sheet_style_count,sheet_style_cap;ArLayer *layers;size_t layer_count;ArGroup *groups;size_t group_count;} PageDoc;
 int page_sheet_style_append(PageDoc *,ArSheetStyle);
 ArSheetFont page_sheet_font(const PageDoc *,uint32_t,uint32_t);
 void page_init(PageDoc *d);
@@ -75,6 +81,16 @@ int page_frame_visible(const PageDoc *,const Frame *,int print);
 int page_layer_step(PageDoc *d,uint32_t id,int forward);
 int page_layer(PageDoc *d,uint32_t id,int front);
 uint32_t page_hit(PageDoc *d,uint32_t page,int x,int y);
+const ArGroup *page_group(const PageDoc *,uint32_t);
+int page_groups_valid(const PageDoc *);
+uint32_t page_object_parent(const PageDoc *,uint32_t);
+uint32_t page_object_in_scope(const PageDoc *,uint32_t id,uint32_t scope);
+uint32_t page_frame_in_scope(const PageDoc *,const Frame *,uint32_t scope);
+int page_object_contains(const PageDoc *,uint32_t id,const Frame *);
+int page_object_bounds(const PageDoc *,uint32_t id,ArRect *);
+int page_object_editable(const PageDoc *,uint32_t page,uint32_t id);
+uint32_t page_object_hit(const PageDoc *,uint32_t page,uint32_t scope,int x,int y);
+uint32_t page_object_hit_cycle(const PageDoc *,uint32_t page,uint32_t scope,int x,int y,uint32_t after);
 int page_demo(PageDoc *d);
 int page_import_image(PageDoc *d,uint32_t page,const char *path,uint32_t *id);
 int page_save(const PageDoc *d,const char *path);

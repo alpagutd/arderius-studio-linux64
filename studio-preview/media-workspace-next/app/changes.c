@@ -5,6 +5,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <limits.h>
+#include <math.h>
 typedef struct {unsigned kind;uint32_t id,row,col,before_color,after_color;ArTransform before_t,after_t;ArTextStyle before_s,after_s;ArOfficeLayout before_l,after_l;char *before,*after;size_t at,before_n,after_n;ArRich before_r,after_r;} Delta;
 static void release(void *v){Delta *d=v;if(d){free(d->before);free(d->after);ar_rich_free(&d->before_r);ar_rich_free(&d->after_r);free(d);}}
 static char *duplicate(const char *s){size_t n=strlen(s)+1;char *p=malloc(n);if(p)memcpy(p,s,n);return p;}
@@ -156,8 +157,8 @@ int change_paragraph_preset(PageDoc *d,ArHistory *h,uint32_t id,size_t a,size_t 
 
 /* Xara-inspired object operations: validate a complete set of changes
    before modifying the document; one undo entry restores all positions. */
-typedef struct {uint32_t id;ArTransform before,after;ArRect bounds;} ArrangeItem;
-struct ArDtpArrangePlan {PageDoc *owner;uint32_t page;int pw,ph;size_t count;ArrangeItem items[];};
+typedef struct {uint32_t id;ArTransform before,after;ArRect bounds;uint32_t parent,root;} ArrangeItem;
+struct ArDtpArrangePlan {PageDoc *owner;uint32_t page,scope;int pw,ph;size_t count;ArrangeItem items[];};
 typedef struct ArDtpArrangePlan ArrangeBatch;
 static int arrange_apply(void *ctx,void *payload,int forward){
  PageDoc *d=ctx;ArrangeBatch *b=payload;
@@ -177,49 +178,98 @@ const ArDtpActionInfo *ar_dtp_action_info(ArDtpAction a){for(size_t i=0;i<sizeof
 int ar_dtp_action_available(const PageDoc *d,uint32_t page,ArDtpAction a){return d&&ar_graphics_mode(d->mode)&&page<d->page_count&&ar_dtp_action_info(a)!=NULL;}
 const char *ar_arrange_label(ArArrangeMode a){return (unsigned)a<AR_ARR_COUNT?arrange_labels[a]:"";}
 int ar_dtp_selection_contains(const ArDtpSelection *s,uint32_t id){if(!s||s->count>AR_DTP_SELECTION_MAX)return 0;for(size_t i=0;i<s->count;i++)if(s->ids[i]==id)return 1;return 0;}
-void ar_dtp_selection_reset(ArDtpSelection *s,uint32_t page){if(s){s->count=0;s->page=page;}}
-static int eligible(const PageDoc *d,uint32_t page,uint32_t id){if(!d||!id||!ar_graphics_mode(d->mode)||page>=d->page_count)return 0;for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;if(f->id==id)return f->page==page&&page_frame_editable(d,f);}return 0;}
+void ar_dtp_selection_reset(ArDtpSelection *s,uint32_t page){if(s){s->count=0;s->page=page;s->scope=0;}}
+static int eligible(const PageDoc *d,uint32_t page,uint32_t id){return page_object_editable(d,page,id);}
+static int scope_valid(const PageDoc *d,const ArDtpSelection *s){return !s->scope||(page_group(d,s->scope)&&eligible(d,s->page,s->scope));}
+int ar_dtp_selection_valid(const PageDoc *d,const ArDtpSelection *s){
+ if(!s||!ar_dtp_action_available(d,s->page,AR_DTP_ARRANGE)||s->count>AR_DTP_SELECTION_MAX||!scope_valid(d,s))return 0;
+ for(size_t i=0;i<s->count;i++){if(!eligible(d,s->page,s->ids[i])||page_object_in_scope(d,s->ids[i],s->scope)!=s->ids[i])return 0;for(size_t j=0;j<i;j++)if(s->ids[j]==s->ids[i])return 0;}return 1;
+}
 int ar_dtp_selection_toggle(const PageDoc *d,ArDtpSelection *s,uint32_t id){
- if(!s||s->count>AR_DTP_SELECTION_MAX||!eligible(d,s->page,id))return 0;
+ if(!s||s->count>AR_DTP_SELECTION_MAX||!scope_valid(d,s)||!eligible(d,s->page,id))return 0;
+ id=page_object_in_scope(d,id,s->scope);if(!id)return 0;
  for(size_t i=0;i<s->count;i++)if(s->ids[i]==id){memmove(s->ids+i,s->ids+i+1,(--s->count-i)*sizeof *s->ids);return 1;}
  if(s->count==AR_DTP_SELECTION_MAX)return 0;s->ids[s->count++]=id;return 1;
 }
+int ar_dtp_selection_frame(const PageDoc *d,const ArDtpSelection *s,const Frame *f){
+ return f&&s&&f->page==s->page&&ar_dtp_selection_contains(s,page_frame_in_scope(d,f,s->scope));
+}
 int ar_dtp_selection_all(const PageDoc *d,ArDtpSelection *s){
- if(!s||!ar_dtp_action_available(d,s->page,AR_DTP_ARRANGE))return 0;
- ArDtpSelection next={0};next.page=s->page;
- for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;if(f->page==s->page&&page_frame_editable(d,f)){if(next.count==AR_DTP_SELECTION_MAX)return 0;next.ids[next.count++]=f->id;}}
+ if(!s||!ar_dtp_action_available(d,s->page,AR_DTP_ARRANGE)||!scope_valid(d,s))return 0;
+ ArDtpSelection next={0};next.page=s->page;next.scope=s->scope;
+ for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;if(f->page==s->page&&page_frame_editable(d,f)){
+  uint32_t id=page_frame_in_scope(d,f,s->scope);if(id&&!ar_dtp_selection_contains(&next,id)){if(next.count==AR_DTP_SELECTION_MAX)return 0;next.ids[next.count++]=id;}}}
  *s=next;return 1;
 }
 void ar_dtp_selection_prune(const PageDoc *d,ArDtpSelection *s){
- if(!s)return;if(s->count>AR_DTP_SELECTION_MAX){s->count=0;return;}size_t n=0;
- for(size_t i=0;i<s->count;i++)if(eligible(d,s->page,s->ids[i]))s->ids[n++]=s->ids[i];s->count=n;
+ if(!s)return;if(s->count>AR_DTP_SELECTION_MAX||!scope_valid(d,s)){s->count=0;s->scope=0;return;}size_t n=0;
+ for(size_t i=0;i<s->count;i++)if(eligible(d,s->page,s->ids[i])){
+  uint32_t id=page_object_in_scope(d,s->ids[i],s->scope);int seen=0;for(size_t j=0;j<n;j++)if(s->ids[j]==id)seen=1;
+  if(id&&!seen)s->ids[n++]=id;
+ }s->count=n;
+}
+int ar_dtp_selection_similar(const PageDoc *d,ArDtpSelection *s,uint32_t id){
+ if(!ar_dtp_selection_valid(d,s)||!eligible(d,s->page,id))return 0;
+ id=page_object_in_scope(d,id,s->scope);if(!id)return 0;
+ const ArGroup *g=page_group(d,id);const Frame *sample=NULL;
+ if(!g)for(size_t i=0;i<d->count;i++)if(d->frames[i].id==id){sample=d->frames+i;break;}
+ if(!g&&!sample)return 0;ArDtpSelection next=*s;next.count=0;
+ for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;if(f->page!=s->page||!page_frame_editable(d,f))continue;
+  uint32_t k=page_frame_in_scope(d,f,s->scope);if(!k||ar_dtp_selection_contains(&next,k))continue;
+  if(g?!page_group(d,k):(k!=f->id||f->kind!=sample->kind))continue;
+  if(next.count==AR_DTP_SELECTION_MAX)return 0;next.ids[next.count++]=k;
+ }
+ *s=next;return 1;
+}
+int ar_dtp_selection_box(const PageDoc *d,ArDtpSelection *s,int x0,int y0,int x1,int y1,int append){
+ if(!ar_dtp_selection_valid(d,s))return 0;int cross=x1<x0;
+ int pw=page_canvas_width(d),ph=page_canvas_height(d);
+ if(x0<0)x0=0;if(x0>pw)x0=pw;if(x1<0)x1=0;if(x1>pw)x1=pw;
+ if(y0<0)y0=0;if(y0>ph)y0=ph;if(y1<0)y1=0;if(y1>ph)y1=ph;
+ ArRect box={x0<x1?x0:x1,y0<y1?y0:y1,abs(x1-x0),abs(y1-y0)};
+ ArDtpSelection next=*s;if(!append)next.count=0;
+ if(!box.w||!box.h){*s=next;return 1;}
+ for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;if(f->page!=s->page||!page_frame_editable(d,f))continue;
+  uint32_t id=page_frame_in_scope(d,f,s->scope);if(!id||ar_dtp_selection_contains(&next,id))continue;
+  ArRect b,z;if(!page_object_bounds(d,id,&b))continue;
+  int hit=cross?ar_intersect(box,b,&z):(b.x>=box.x&&b.y>=box.y&&b.x+b.w<=box.x+box.w&&b.y+b.h<=box.y+box.h);
+  if(hit){if(next.count==AR_DTP_SELECTION_MAX)return 0;next.ids[next.count++]=id;}
+ }
+ *s=next;return 1;
+}
+int ar_dtp_selection_enter(const PageDoc *d,ArDtpSelection *s,uint32_t id){
+ if(!s||!page_group(d,id)||!eligible(d,s->page,id)||page_object_in_scope(d,id,s->scope)!=id)return 0;
+ s->scope=id;s->count=0;return 1;
+}
+int ar_dtp_selection_leave(const PageDoc *d,ArDtpSelection *s){
+ if(!s||!s->scope)return 0;uint32_t id=s->scope;s->scope=page_object_parent(d,id);s->count=0;
+ if(eligible(d,s->page,id))s->ids[s->count++]=id;return 1;
 }
 int ar_dtp_arrange_available(const PageDoc *d,const ArDtpSelection *s,ArArrangeMode action){
- if(!s||!ar_dtp_action_available(d,s->page,AR_DTP_ARRANGE)||(unsigned)action>=AR_ARR_COUNT||!s->count||s->count>AR_DTP_SELECTION_MAX||((action==AR_ARR_DIST_X||action==AR_ARR_DIST_Y)&&s->count<3))return 0;
- for(size_t i=0;i<s->count;i++){if(!eligible(d,s->page,s->ids[i]))return 0;for(size_t j=0;j<i;j++)if(s->ids[j]==s->ids[i])return 0;}return 1;
+ return ar_dtp_selection_valid(d,s)&&s->count&&(unsigned)action<AR_ARR_COUNT&&((action!=AR_ARR_DIST_X&&action!=AR_ARR_DIST_Y)||s->count>=3);
 }
 ArDtpActionResult ar_dtp_arrange_prepare(PageDoc *d,const ArDtpSelection *s,ArArrangeMode action,ArDtpArrangePlan **out){
  if(!out)return AR_DTP_REJECTED;*out=NULL;
  if(!ar_dtp_arrange_available(d,s,action))return AR_DTP_REJECTED;
  uint32_t page=s->page;const uint32_t *ids=s->ids;size_t n=s->count;
- size_t bytes=sizeof(ArrangeBatch)+n*sizeof(ArrangeItem);ArrangeBatch *batch=calloc(1,bytes);if(!batch)return AR_DTP_REJECTED;
- batch->owner=d;batch->page=page;batch->count=n;int pw=batch->pw=page_canvas_width(d),ph=batch->ph=page_canvas_height(d);
+ ArrangeItem objects[AR_DTP_SELECTION_MAX]={0};
+ int pw=page_canvas_width(d),ph=page_canvas_height(d);
  int left=INT_MAX,top=INT_MAX,right=INT_MIN,bottom=INT_MIN;
  for(size_t i=0;i<n;i++){
-  Frame *f=page_find(d,ids[i]);if(!page_frame_editable(d,f)||f->page!=page)goto bad;
-  ArRect b=ar_bounds(f->transform);batch->items[i]=(ArrangeItem){f->id,f->transform,f->transform,b};
+  ArRect b;if(!page_object_bounds(d,ids[i],&b))return AR_DTP_REJECTED;
+  Frame *f=page_find(d,ids[i]);ArTransform t=f?f->transform:(ArTransform){b,0,0};objects[i]=(ArrangeItem){ids[i],t,t,b,0,0};
   if(b.x<left)left=b.x;if(b.y<top)top=b.y;if(b.x+b.w>right)right=b.x+b.w;if(b.y+b.h>bottom)bottom=b.y+b.h;
  }
  if(n==1){left=top=0;right=pw;bottom=ph;}
  if(action==AR_ARR_DIST_X||action==AR_ARR_DIST_Y){
-  int horizontal=action==AR_ARR_DIST_X;qsort(batch->items,n,sizeof(ArrangeItem),horizontal?arrange_x:arrange_y);
-  int occupied=0;for(size_t i=0;i<n;i++)occupied+=horizontal?batch->items[i].bounds.w:batch->items[i].bounds.h;
-  int span=horizontal?right-left:bottom-top;if(occupied>span)goto bad;
+  int horizontal=action==AR_ARR_DIST_X;qsort(objects,n,sizeof(ArrangeItem),horizontal?arrange_x:arrange_y);
+  int occupied=0;for(size_t i=0;i<n;i++)occupied+=horizontal?objects[i].bounds.w:objects[i].bounds.h;
+  int span=horizontal?right-left:bottom-top;if(occupied>span)return AR_DTP_REJECTED;
   int base=horizontal?left:top,space=span-occupied,used=0;
-  for(size_t i=0;i<n;i++){ArrangeItem *p=batch->items+i;int dest=base+used+(int)((int64_t)space*i/(n-1));
+  for(size_t i=0;i<n;i++){ArrangeItem *p=objects+i;int dest=base+used+(int)((int64_t)space*i/(n-1));
    if(horizontal){p->after.rect.x+=dest-p->bounds.x;used+=p->bounds.w;}else{p->after.rect.y+=dest-p->bounds.y;used+=p->bounds.h;}}
  }else for(size_t i=0;i<n;i++){
-  ArrangeItem *p=batch->items+i;ArRect b=p->bounds;
+  ArrangeItem *p=objects+i;ArRect b=p->bounds;
   switch(action){
    case AR_ARR_LEFT:p->after.rect.x+=ar_constraint_anchor(left,right-left,b.w,AR_ANCHOR_START)-b.x;break;
    case AR_ARR_HCENTER:p->after.rect.x+=ar_constraint_anchor(left,right-left,b.w,AR_ANCHOR_CENTER)-b.x;break;
@@ -228,9 +278,21 @@ ArDtpActionResult ar_dtp_arrange_prepare(PageDoc *d,const ArDtpSelection *s,ArAr
    case AR_ARR_VCENTER:p->after.rect.y+=ar_constraint_anchor(top,bottom-top,b.h,AR_ANCHOR_CENTER)-b.y;break;
    case AR_ARR_BOTTOM:p->after.rect.y+=ar_constraint_anchor(top,bottom-top,b.h,AR_ANCHOR_END)-b.y;break;
    case AR_ARR_SNAP:p->after.rect.x=ar_constraint_snap_i(p->after.rect.x,10);p->after.rect.y=ar_constraint_snap_i(p->after.rect.y,10);break;
-   default:goto bad;
+   default:return AR_DTP_REJECTED;
   }
  }
+ size_t leaves=0;for(size_t i=0;i<d->count;i++)if(ar_dtp_selection_frame(d,s,d->frames+i))leaves++;
+ if(!leaves||leaves>(SIZE_MAX-sizeof(ArrangeBatch))/sizeof(ArrangeItem))return AR_DTP_REJECTED;
+ ArrangeBatch *batch=calloc(1,sizeof *batch+leaves*sizeof(ArrangeItem));if(!batch)return AR_DTP_REJECTED;
+ batch->owner=d;batch->page=page;batch->scope=s->scope;batch->pw=pw;batch->ph=ph;batch->count=leaves;size_t j=0;
+ for(size_t i=0;i<d->count;i++){Frame *f=d->frames+i;uint32_t id=page_frame_in_scope(d,f,s->scope);
+  for(size_t k=0;k<n;k++)if(f->page==page&&objects[k].id==id){
+   ArrangeItem *p=batch->items+j++;*p=(ArrangeItem){f->id,f->transform,f->transform,ar_bounds(f->transform),0,0};
+   p->parent=f->parent;p->root=id;
+   p->after.rect.x+=objects[k].after.rect.x-objects[k].before.rect.x;p->after.rect.y+=objects[k].after.rect.y-objects[k].before.rect.y;break;
+  }
+ }
+ n=leaves;
  int changed=0;
  for(size_t i=0;i<n;i++){ArrangeItem *p=batch->items+i;ArRect r=p->after.rect,b=ar_bounds(p->after);
   /* Reject rather than silently clamp a group (which would break alignment). */
@@ -269,7 +331,7 @@ ArDtpActionResult ar_dtp_arrange_commit(PageDoc *d,ArHistory *h,ArDtpArrangePlan
  /* Recheck the complete read set, including unchanged anchor frames.
     A changed transform or protection state invalidates the plan. */
  for(size_t i=0;i<plan->count;i++){const ArrangeItem *p=plan->items+i;Frame *f=page_find(d,p->id);
-  if(!f||f->page!=plan->page||!page_frame_editable(d,f)||!same_transform(f->transform,p->before))goto bad;
+  if(!f||f->page!=plan->page||!page_frame_editable(d,f)||!same_transform(f->transform,p->before)||f->parent!=p->parent||page_frame_in_scope(d,f,plan->scope)!=p->root)goto bad;
  }
  size_t bytes=sizeof *plan+plan->count*sizeof(ArrangeItem);
  if(!ar_history_record(h,(ArChange){plan,arrange_apply,free,bytes}))goto bad;
@@ -291,7 +353,7 @@ static ArDtpActionResult arrange_text(PageDoc *d,ArHistory *h,uint32_t page,cons
  while(*spec){while(isspace((unsigned char)*spec))spec++;if(!*spec)break;
   if(!isdigit((unsigned char)*spec)||selection.count==AR_DTP_SELECTION_MAX)return AR_DTP_REJECTED;char *q;errno=0;unsigned long v=strtoul(spec,&q,10);
   if(errno||!v||v>UINT32_MAX||(*q&&!isspace((unsigned char)*q))||ar_dtp_selection_contains(&selection,(uint32_t)v))return AR_DTP_REJECTED;
-  selection.ids[selection.count++]=(uint32_t)v;spec=q;
+  if(ar_dtp_selection_contains(&selection,page_object_in_scope(d,(uint32_t)v,0))||!ar_dtp_selection_toggle(d,&selection,(uint32_t)v))return AR_DTP_REJECTED;spec=q;
  }
  return ar_dtp_action_arrange(d,h,&selection,(ArArrangeMode)action);
 }
@@ -339,7 +401,7 @@ int change_named_layers(PageDoc *d,ArHistory *h,const char *spec){
  }else if(op==1){
   /* Moving into or out of a protected layer requires unlocking first. */
   if(!(a->layers[idx].flags&AR_LAYER_VISIBLE)||(a->layers[idx].flags&AR_LAYER_LOCKED))goto bad;
-  size_t edits=0;while(!layer_end(spec)){uint32_t object;if(!layer_number(&spec,&object))goto bad;Frame *f=page_find(d,object);if(!page_frame_editable(d,f))goto bad;a->items[f-d->frames].layer=id;edits++;}
+  size_t edits=0;while(!layer_end(spec)){uint32_t object;if(!layer_number(&spec,&object))goto bad;Frame *f=page_find(d,object);if(!page_frame_editable(d,f)||f->parent)goto bad;a->items[f-d->frames].layer=id;edits++;}
   if(!edits)goto bad;
  }else if(op==2){
   uint32_t v,l,p;if(!id||!layer_number(&spec,&v)||!layer_number(&spec,&l)||!layer_number(&spec,&p)||v>1||l>1||p>1||!layer_end(spec))goto bad;
@@ -357,4 +419,92 @@ ArDtpActionResult ar_dtp_action_text(PageDoc *d,ArHistory *h,uint32_t page,ArDtp
  if(action==AR_DTP_ARRANGE)return arrange_text(d,h,page,spec);
  if(action==AR_DTP_NAMED_LAYERS)return change_named_layers(d,h,spec)?AR_DTP_CHANGED:AR_DTP_REJECTED;
  return AR_DTP_REJECTED;
+}
+
+/* Group edits store only ID/parent pairs and a small container table.
+ * Swap twice for preflight; history ownership transfers only on success. */
+typedef struct {uint32_t id,parent;} ParentPair;
+typedef struct {ArGroup *groups;size_t count,n;ParentPair items[];} GroupDelta;
+static void group_free(void *v){GroupDelta *g=v;free(g->groups);free(g);}
+static int group_swap(void *ctx,void *v,int forward){
+ (void)forward;PageDoc *d=ctx;GroupDelta *g=v;
+ if(d->count!=g->n)return 0;
+ for(size_t i=0;i<g->n;i++)if(d->frames[i].id!=g->items[i].id)return 0;
+ ArGroup *a=d->groups;size_t n=d->group_count;d->groups=g->groups;d->group_count=g->count;g->groups=a;g->count=n;
+ for(size_t i=0;i<g->n;i++){uint32_t p=d->frames[i].parent;d->frames[i].parent=g->items[i].parent;g->items[i].parent=p;}
+ return 1;
+}
+static GroupDelta *group_copy(const PageDoc *d,size_t extra){
+ if(d->count>(SIZE_MAX-sizeof(GroupDelta))/sizeof(ParentPair))return NULL;
+ GroupDelta *v=calloc(1,sizeof *v+d->count*sizeof(ParentPair));if(!v)return NULL;
+ v->count=d->group_count;v->n=d->count;
+ if(v->count+extra){v->groups=calloc(v->count+extra,sizeof *v->groups);if(!v->groups){free(v);return NULL;}}
+ if(v->count)memcpy(v->groups,d->groups,v->count*sizeof *v->groups);
+ for(size_t i=0;i<d->count;i++)v->items[i]=(ParentPair){d->frames[i].id,d->frames[i].parent};
+ return v;
+}
+static int group_commit(PageDoc *d,ArHistory *h,GroupDelta *g,uint32_t next){
+ uint32_t old=d->next_id;size_t bytes=sizeof *g+g->n*sizeof(ParentPair)+(d->group_count+g->count)*sizeof(ArGroup);
+ if(!group_swap(d,g,1))return 0;d->next_id=next;
+ int ok=page_groups_valid(d);group_swap(d,g,0);d->next_id=old;
+ if(!ok||!ar_history_record(h,(ArChange){g,group_swap,group_free,bytes}))return 0;
+ d->next_id=next;return group_swap(d,g,1);
+}
+ArDtpActionResult ar_dtp_group(PageDoc *d,ArHistory *h,ArDtpSelection *s){
+ if(!h||!ar_dtp_selection_valid(d,s)||s->count<2||d->group_count==AR_GROUP_LIMIT||d->next_id==UINT32_MAX)return AR_DTP_REJECTED;
+ uint32_t id=d->next_id,layer=UINT32_MAX;
+ for(size_t i=0;i<s->count;i++){const ArGroup *g=page_group(d,s->ids[i]);Frame *f=page_find(d,s->ids[i]);uint32_t l=g?g->layer:f->layer;if(i&&layer!=l)return AR_DTP_REJECTED;layer=l;}
+ GroupDelta *g=group_copy(d,1);if(!g)return AR_DTP_REJECTED;
+ g->groups[g->count++]=(ArGroup){id,s->scope,s->page,layer};
+ for(size_t i=0;i<g->count-1;i++)if(ar_dtp_selection_contains(s,g->groups[i].id))g->groups[i].parent=id;
+ for(size_t i=0;i<g->n;i++)if(ar_dtp_selection_contains(s,g->items[i].id))g->items[i].parent=id;
+ /* Grouping every child of an existing group would leave it unary.
+  * Reject; the user can simply keep the original parent. */
+ if(!group_commit(d,h,g,id+1)){group_free(g);return AR_DTP_REJECTED;}
+ s->count=1;s->ids[0]=id;return AR_DTP_CHANGED;
+}
+ArDtpActionResult ar_dtp_ungroup(PageDoc *d,ArHistory *h,ArDtpSelection *s){
+ if(!h||!ar_dtp_selection_valid(d,s)||!s->count)return AR_DTP_REJECTED;
+ GroupDelta *g=group_copy(d,0);if(!g)return AR_DTP_REJECTED;
+ ArDtpSelection next=*s;next.count=0;size_t n=0;
+ for(size_t i=0;i<g->count;i++){
+  ArGroup a=g->groups[i];if(ar_dtp_selection_contains(s,a.id))continue;
+  if(ar_dtp_selection_contains(s,a.parent)){a.parent=s->scope;if(next.count==AR_DTP_SELECTION_MAX)goto bad;next.ids[next.count++]=a.id;}
+  g->groups[n++]=a;
+ }
+ if(n==g->count)goto bad;g->count=n;
+ for(size_t i=0;i<g->n;i++)if(ar_dtp_selection_contains(s,g->items[i].parent)){g->items[i].parent=s->scope;if(next.count==AR_DTP_SELECTION_MAX)goto bad;next.ids[next.count++]=g->items[i].id;}
+ if(!group_commit(d,h,g,d->next_id))goto bad;
+ *s=next;return AR_DTP_CHANGED;
+ bad:group_free(g);return AR_DTP_REJECTED;
+}
+ArDtpActionResult ar_dtp_transform_selection(PageDoc *d,ArHistory *h,const ArDtpSelection *s,int dx,int dy,double scale,int angle){
+ if(!h||!ar_dtp_selection_valid(d,s)||!s->count||!isfinite(scale)||scale<.05||scale>20||angle<-360||angle>360)return AR_DTP_REJECTED;
+ size_t n=0;ArRect box={0};
+ for(size_t i=0;i<s->count;i++){ArRect b;if(!page_object_bounds(d,s->ids[i],&b))return AR_DTP_REJECTED;
+  if(!i)box=b;else{int x=box.x<b.x?box.x:b.x,y=box.y<b.y?box.y:b.y,z=box.x+box.w>b.x+b.w?box.x+box.w:b.x+b.w,w=box.y+box.h>b.y+b.h?box.y+box.h:b.y+b.h;box=(ArRect){x,y,z-x,w-y};}}
+ for(size_t i=0;i<d->count;i++)if(ar_dtp_selection_frame(d,s,d->frames+i))n++;
+ if(!n||n>(SIZE_MAX-sizeof(ArrangeBatch))/sizeof(ArrangeItem))return AR_DTP_REJECTED;
+ ArrangeBatch *b=calloc(1,sizeof *b+n*sizeof(ArrangeItem));if(!b)return AR_DTP_REJECTED;
+ b->owner=d;b->page=s->page;b->scope=s->scope;b->pw=page_canvas_width(d);b->ph=page_canvas_height(d);b->count=n;
+ double cx=box.x+box.w/2.,cy=box.y+box.h/2.,rad=angle*3.141592653589793/180.,c=cos(rad),sn=sin(rad);
+ size_t j=0;int changed=0;
+ for(size_t i=0;i<d->count;i++){Frame *f=d->frames+i;if(!ar_dtp_selection_frame(d,s,f))continue;
+  if(angle&&f->kind<=F_CHART)goto bad;
+  ArTransform t=f->transform;ArRect r=t.rect;
+  if(scale!=1.||angle){double x=(r.x+r.w/2.-cx)*scale,y=(r.y+r.h/2.-cy)*scale;
+   t.rect.w=(int)lround(r.w*scale);t.rect.h=(int)lround(r.h*scale);
+   t.rect.x=(int)lround(cx+x*c-y*sn-t.rect.w/2.);t.rect.y=(int)lround(cy+x*sn+y*c-t.rect.h/2.);
+   t.angle=ar_angle(t.angle+angle);
+  }
+  int64_t x=(int64_t)t.rect.x+dx,y=(int64_t)t.rect.y+dy;
+  if(x<0||y<0||x+t.rect.w>b->pw||y+t.rect.h>b->ph||t.rect.w<FRAME_MIN||t.rect.h<FRAME_MIN)goto bad;
+  t.rect.x=(int)x;t.rect.y=(int)y;ArRect z=ar_bounds(t);
+  if(z.x<0||z.y<0||z.x+z.w>b->pw||z.y+z.h>b->ph)goto bad;
+  b->items[j++]=(ArrangeItem){f->id,f->transform,t,ar_bounds(f->transform),f->parent,page_frame_in_scope(d,f,s->scope)};
+  changed|=!same_transform(f->transform,t);
+ }
+ if(!changed){free(b);return AR_DTP_UNCHANGED;}
+ return ar_dtp_arrange_commit(d,h,b);
+ bad:free(b);return AR_DTP_REJECTED;
 }

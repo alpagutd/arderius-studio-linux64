@@ -124,6 +124,7 @@ static void word_clip_free(void);
 static int layer_view=1; /* 0 properties, 1 object/layer list, 2 Arrange */
 static ArDtpSelection arrange_selection;
 static size_t arrange_first;
+static int selection_gesture,selection_x,selection_y,selection_end_x,selection_end_y,selection_append;
 static size_t layer_first;
 static void free_page_preview(void);
 static void draw_home(void);
@@ -282,7 +283,7 @@ static void reset_selection(void){path_ui_reset();
 #ifdef ARD_LINUX_DATABASE
  office_db_reset();
 #endif
- sheet_multi=sheet_drag=tool_dialog=0;word_view_zoom=-1;dtp_view_zoom=0;word_pan_x=dtp_pan_x=dtp_pan_y=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;ar_dtp_selection_reset(&arrange_selection,0);arrange_first=0;inline_edit=place_kind=placing=dragging=modal=editing=0;story_edit_id=0;word_reset();}
+ sheet_multi=sheet_drag=tool_dialog=0;word_view_zoom=-1;dtp_view_zoom=0;word_pan_x=dtp_pan_x=dtp_pan_y=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;ar_dtp_selection_reset(&arrange_selection,0);arrange_first=0;selection_gesture=0;inline_edit=place_kind=placing=dragging=modal=editing=0;story_edit_id=0;word_reset();}
 static void activate_document(void){has_doc=1;page_mode=ar_graphics_mode(model.mode);sheet_chart=0;free_page_preview();mode_refresh();}
 /* execute_action never prompts. Call only after a clean document or an explicit
    Discard / successful Save choice. Open/import remain transactional. */
@@ -309,7 +310,7 @@ static void action(int a){
  if(dirty){pending=a;menu.open=menu.hover=-1;message("Unsaved changes. Save, discard or cancel.");return;}
  execute_action(a);
 }
-static int history_action(int redo){int ok=redo?ar_history_redo(&history,&model):ar_history_undo(&history,&model);if(ok){if(ar_graphics_mode(model.mode)&&!page_frame_editable(&model,page_find(&model,selected)))selected=table_focus=inline_edit=link_from=0;dirty=1;message(redo?"Redo complete.":"Undo complete.");}else message(redo?"Nothing to redo.":"Nothing to undo (structural changes reset history).");return ok;}
+static int history_action(int redo){int ok=redo?ar_history_redo(&history,&model):ar_history_undo(&history,&model);if(ok){if(ar_graphics_mode(model.mode))ar_dtp_selection_prune(&model,&arrange_selection);if(ar_graphics_mode(model.mode)&&(!page_frame_editable(&model,page_find(&model,selected))||(selected&&page_object_in_scope(&model,selected,arrange_selection.scope)!=selected)))selected=table_focus=inline_edit=link_from=0;dirty=1;message(redo?"Redo complete.":"Undo complete.");}else message(redo?"Nothing to redo.":"Nothing to undo (structural changes reset history).");return ok;}
 static void key(unsigned long k){if(k&255)return;unsigned ch=(k>>8)&255,scan=(k>>16)&255,mods=(unsigned)_ksys1(66,3);int ctrl=!!(mods&12),shift=!!(mods&3);
  if(scan==1){editing=sheet_multi=0;pending=0;message("Cancelled.");return;}if(pending)pending=0;
  if(editing){if(scan==28||ch==13||scan==15){if(commit()){sheet_multi=0;move(scan==15?(shift?-1:1):0,scan==15?0:1);}}else if(scan==14||ch==8){if(length)input[--length]=0;}else if(ch>=32&&ch<=126&&!ctrl){if(reserve(length+2)){input[length++]=(char)ch;input[length]=0;}else message("Not enough memory.");}return;}

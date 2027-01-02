@@ -19,6 +19,7 @@ typedef struct {
     uint32_t row,col,anchor_row,anchor_col;
     ArSheetClip clip;
     uint32_t dtp_page,dtp_selected;
+    ArDtpSelection dtp_selection;
 } ArOfficeSession;
 int ar_office_init(ArOfficeSession *,ArOfficeMode);
 void ar_office_free(ArOfficeSession *);

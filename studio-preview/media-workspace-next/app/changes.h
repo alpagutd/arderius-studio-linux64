@@ -11,7 +11,7 @@ int change_paragraph_preset(PageDoc *,ArHistory *,uint32_t,size_t,size_t,ArParag
  * UI selection is transient; no model mutation occurs while editing it. */
 typedef enum { AR_ARR_LEFT,AR_ARR_HCENTER,AR_ARR_RIGHT,AR_ARR_TOP,AR_ARR_VCENTER,AR_ARR_BOTTOM,AR_ARR_DIST_X,AR_ARR_DIST_Y,AR_ARR_SNAP,AR_ARR_COUNT } ArArrangeMode;
 enum { AR_DTP_SELECTION_MAX=128 };
-typedef struct { uint32_t ids[AR_DTP_SELECTION_MAX]; size_t count; uint32_t page; } ArDtpSelection;
+typedef struct { uint32_t ids[AR_DTP_SELECTION_MAX]; size_t count; uint32_t page,scope; } ArDtpSelection;
 typedef enum { AR_DTP_ARRANGE=1, AR_DTP_NAMED_LAYERS=2 } ArDtpAction;
 #define AR_DTP_ARRANGE_LABEL "Arrange Objects..."
 #define AR_DTP_LAYERS_LABEL "Named Layers..."
@@ -25,6 +25,15 @@ void ar_dtp_selection_reset(ArDtpSelection *,uint32_t page);
 int ar_dtp_selection_toggle(const PageDoc *,ArDtpSelection *,uint32_t id);
 int ar_dtp_selection_all(const PageDoc *,ArDtpSelection *);
 void ar_dtp_selection_prune(const PageDoc *,ArDtpSelection *);
+int ar_dtp_selection_frame(const PageDoc *,const ArDtpSelection *,const Frame *);
+int ar_dtp_selection_similar(const PageDoc *,ArDtpSelection *,uint32_t id);
+int ar_dtp_selection_box(const PageDoc *,ArDtpSelection *,int x0,int y0,int x1,int y1,int append);
+int ar_dtp_selection_enter(const PageDoc *,ArDtpSelection *,uint32_t group);
+int ar_dtp_selection_leave(const PageDoc *,ArDtpSelection *);
+int ar_dtp_selection_valid(const PageDoc *,const ArDtpSelection *);
+ArDtpActionResult ar_dtp_group(PageDoc *,ArHistory *,ArDtpSelection *);
+ArDtpActionResult ar_dtp_ungroup(PageDoc *,ArHistory *,ArDtpSelection *);
+ArDtpActionResult ar_dtp_transform_selection(PageDoc *,ArHistory *,const ArDtpSelection *,int dx,int dy,double scale,int angle);
 int ar_dtp_arrange_available(const PageDoc *,const ArDtpSelection *,ArArrangeMode);
 /* A prepared operation is a bounded, read-only plan until commit.
  * Commit consumes the plan on either result; discard cancels it.

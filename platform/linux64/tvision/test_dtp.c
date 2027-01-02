@@ -18,6 +18,12 @@ int main(int argc,char **argv){
         assert(!strcmp(frame_text(f),"Hello DTP"));assert(ar_rich_at(&f->rich,0).bold);
         page_free(&d);return 0;
     }
+    if(argc==3&&!strcmp(argv[1],"--check-group")){
+        PageDoc d;page_init(&d);assert(page_load(&d,argv[2])&&d.count==2&&d.group_count==1);
+        assert(d.frames[0].parent==d.groups[0].id&&d.frames[1].parent==d.groups[0].id);
+        assert(d.frames[0].transform.rect.x==18&&d.frames[1].transform.rect.x==30);
+        page_free(&d);return 0;
+    }
     if(argc==3&&!strcmp(argv[1],"--check-vector")){
         PageDoc d;page_init(&d);assert(page_load(&d,argv[2])&&d.mode==AR_MODE_VECTOR&&d.count==2&&d.frames[0].kind==F_RECT&&d.frames[1].kind==F_ELLIPSE);page_free(&d);return 0;
     }
@@ -33,6 +39,14 @@ int main(int argc,char **argv){
         assert(ar_office_undo(&v,0)&&ar_office_undo(&v,1));
         assert(page_save(&v.doc,argv[2]));ar_office_free(&v);return 0;
     }
+    ArOfficeSession grouped;assert(ar_office_init(&grouped,AR_MODE_VECTOR));uint32_t ga=add(&grouped,F_RECT),gb=add(&grouped,F_ELLIPSE);
+    assert(ar_dtp_selection_all(&grouped.doc,&grouped.dtp_selection));
+    assert(ar_dtp_group(&grouped.doc,&grouped.history,&grouped.dtp_selection)==AR_DTP_CHANGED);
+    uint32_t gid=grouped.dtp_selection.ids[0];assert(ar_dtp_select(&grouped,ga)&&grouped.dtp_selected==gid&&!ar_dtp_selected(&grouped));
+    assert(ar_dtp_step(&grouped,8,0,0)&&page_find(&grouped.doc,ga)->transform.rect.x==18&&page_find(&grouped.doc,gb)->transform.rect.x==30);
+    assert(ar_office_undo(&grouped,0)&&ar_office_undo(&grouped,1));
+    assert(ar_dtp_selection_enter(&grouped.doc,&grouped.dtp_selection,gid)&&ar_dtp_select(&grouped,ga)&&ar_dtp_selected(&grouped)->id==ga);
+    assert(ar_dtp_selection_leave(&grouped.doc,&grouped.dtp_selection)&&ar_dtp_select(&grouped,gid)&&!ar_dtp_selected(&grouped));ar_office_free(&grouped);
     char tmp[]="/tmp/ard-dtp-test.XXXXXX";assert(mkdtemp(tmp));assert(!chdir(tmp));
     ArOfficeSession pathdoc;assert(ar_office_init(&pathdoc,AR_MODE_VECTOR));
     assert(!ar_dtp_path(&pathdoc,"fill M 0 0 L 10000 10000"));

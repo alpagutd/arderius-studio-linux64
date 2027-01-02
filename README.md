@@ -69,6 +69,7 @@ undoable control-point editing and variable stroke width. Advanced node
 constraints and Boolean operations remain staged in the
 [Arderius Vector Engine plan](docs/VECTOR-ENGINE.md). The earlier binary
 measurements above predate this workspace; no new footprint is claimed.
+DTP and Vector share the [Selection & Group Engine](docs/SELECTION-GROUP-ENGINE.md), with scoped multi-selection, nested groups, reversible transforms and native/SVG persistence.
 
 ## Screenshots
 

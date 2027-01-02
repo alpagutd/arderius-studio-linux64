@@ -96,14 +96,21 @@ int page_svg(PageDoc *d,const char *path){
  ArPaperGeometry g;if(!page_paper_geometry(d->mode,d->layout,&g))return 0;
  ArFile *f=ar_stage_open(path,0);if(!f)return 0;
  int ok=ar_fprintf(f,"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%u.%umm\" height=\"%u.%umm\" viewBox=\"0 0 %d %d\">\n",g.mm_w10/10,g.mm_w10%10,g.mm_h10/10,g.mm_h10%10,g.w,g.h)>0;
+ uint32_t stack[AR_GROUP_DEPTH];size_t depth=0;
  for(size_t l=0;ok&&l<page_layers_count(d);l++)for(size_t i=0;ok&&i<d->count;i++){
   const Frame *p=d->frames+i;if(p->layer!=page_layer_at(d,l)->id||!page_frame_visible(d,p,1))continue;
+  uint32_t chain[AR_GROUP_DEPTH];size_t count=0;for(uint32_t id=p->parent;id;id=page_object_parent(d,id))chain[count++]=id;
+  size_t common=0;while(common<depth&&common<count&&stack[common]==chain[count-1-common])common++;
+  while(ok&&depth>common){ok=ar_fprintf(f,"  </g>\n")>0;depth--;}
+  while(ok&&depth<count){uint32_t id=chain[count-1-depth];stack[depth++]=id;ok=ar_fprintf(f,"  <g id=\"group-%u\">\n",id)>0;}
+  if(!ok)break;
   ArRect r=p->transform.rect;int cx=2*r.x+r.w,cy=2*r.y+r.h;
   if(p->kind==F_PATH){ok=svg_path(f,p);continue;}
   if(p->kind==F_RECT)ok=ar_fprintf(f,"  <rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\"",r.x,r.y,r.w,r.h)>0;
   else ok=ar_fprintf(f,"  <ellipse cx=\"%d.%d\" cy=\"%d.%d\" rx=\"%d.%d\" ry=\"%d.%d\"",cx/2,cx%2*5,cy/2,cy%2*5,r.w/2,r.w%2*5,r.h/2,r.h%2*5)>0;
   if(ok)ok=ar_fprintf(f," fill=\"#%06X\" transform=\"rotate(%d %d.%d %d.%d)\"/>\n",p->color,p->transform.angle,cx/2,cx%2*5,cy/2,cy%2*5)>0;
  }
+ while(ok&&depth){ok=ar_fprintf(f,"  </g>\n")>0;depth--;}
  if(ok)ok=ar_fprintf(f,"</svg>\n")>0;
  return ar_stage_finish(f,path,ok,0);
 }

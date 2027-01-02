@@ -13,7 +13,7 @@ static void reset(ArOfficeSession *s){
     s->cursor=s->anchor=0;s->selecting=s->dirty=0;
     s->pending_font[0]=0;s->pending_point=0;
     s->row=s->col=s->anchor_row=s->anchor_col=0;
-    s->dtp_page=s->dtp_selected=0;
+    s->dtp_page=s->dtp_selected=0;ar_dtp_selection_reset(&s->dtp_selection,0);
 }
 int ar_office_init(ArOfficeSession *s,ArOfficeMode m){
     memset(s,0,sizeof *s);page_init(&s->doc);ar_history_init(&s->history,ar_resource_history_budget(ar_resource_profile(getenv("ARDERIUS_RESOURCE_PROFILE")),4u*1024u*1024u));
@@ -50,6 +50,7 @@ int ar_office_save(ArOfficeSession *s,const char *path,int replace){
 }
 int ar_office_undo(ArOfficeSession *s,int redo){
     if(!(redo?ar_history_redo(&s->history,&s->doc):ar_history_undo(&s->history,&s->doc)))return 0;
+    ar_dtp_selection_prune(&s->doc,&s->dtp_selection);if(ar_graphics_mode(s->doc.mode)){if(!page_object_editable(&s->doc,s->dtp_page,s->dtp_selected))s->dtp_selected=0;else s->dtp_selected=page_object_in_scope(&s->doc,s->dtp_selected,s->dtp_selection.scope);}
     s->dirty=1;return 1;
 }
 int ar_office_pdf(ArOfficeSession *s,const char *path){return path&&*path&&!ar_fs_exists(path)&&page_pdf(&s->doc,path);}

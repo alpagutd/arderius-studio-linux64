@@ -145,7 +145,7 @@ Current controls (shared by DTP and Vector Drawing):
   Ordinary shape creation/conversion and deletion retain the previous
   structural history contract.
 
-ARDPG12 is written only for documents that use non-default stroke widths.
+Without groups, ARDPG12 is written only for documents that use non-default stroke widths. Documents containing groups use ARDPG13.
 Older ARDPG11 paths load at width 2; files with default widths retain the
 previous format. Real vector PDF/SVG output and clipped X11/TUI raster output
 all consume the same width. The existing 128-segment limit remains; at most
@@ -155,3 +155,8 @@ Next: shape-preserving segment split/join/delete, smooth/symmetric and
 auto-smooth node constraints, multi-node selection, rebasing the normalized
 frame when dragging outside it, simultaneous fill/stroke and style flags,
 then compound/Boolean operations. These are not implemented in V3a.
+
+## Shared Selection and Groups
+
+See [Selection & Group Engine](SELECTION-GROUP-ENGINE.md) for the persistent
+container model, selection scopes, controls and staged restrictions.

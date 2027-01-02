@@ -89,3 +89,21 @@ with tempfile.TemporaryDirectory(prefix="ard-vector-pty-") as tmp:
         subprocess.run([str(fixture),"--check-vector-edit",str(doc)],check=True)
         t.exit()
 print("PASS: real Tvision fourth vector workspace, multi-object arrangement, Pen and Node Tool, native document roundtrip")
+
+with tempfile.TemporaryDirectory(prefix="ard-groups-pty-") as tmp:
+    doc=Path(tmp)/"groups.arp"
+    subprocess.run([str(fixture),"--vector-fixture",str(doc)],check=True)
+    with Terminal(binary,doc,tmp) as t:
+        t.wait_screen("Vector Drawing")
+        t.send(b"\x1bw");t.pump(.3)
+        t.send(b"a");t.wait_screen("Arrange / select objects")
+        t.send(b"a");t.wait_screen("Selected: 2")
+        t.send(b"g");t.wait_screen("Group created")
+        t.send(b"\x1b[C");t.wait_screen("Selection transformed")
+        t.send(b"\r");t.wait_screen("Inside group")
+        t.send(b"\x1b");t.wait_screen("Parent scope")
+        original=doc.read_bytes();t.send(b"\x1bOQ")
+        t.wait_until(lambda:doc.read_bytes()!=original,"saved group ARP")
+        subprocess.run([str(fixture),"--check-group",str(doc)],check=True)
+        t.exit()
+print("PASS: Tvision group creation, movement, scope entry/exit and persistent group ARP")

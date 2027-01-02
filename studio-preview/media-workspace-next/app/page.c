@@ -7,7 +7,7 @@
 #include <errno.h>
 void page_init(PageDoc *d){memset(d,0,sizeof *d);office_init(&d->data);d->page_count=1;d->next_id=DTP_FIRST_ID;d->mode=AR_MODE_DTP;d->layout=(ArOfficeLayout){.word_margin=35,.sheet_width=80,.sheet_height=28,.sheet_grid=1};}
 static void frame_free(Frame *f){ar_piece_free(f->story);ar_rich_free(&f->rich);ar_image_free(&f->image);ar_path_free(&f->path);}
-void page_free(PageDoc *d){for(size_t i=0;i<d->count;i++)frame_free(&d->frames[i]);free(d->frames);free(d->sheet_styles);free(d->layers);office_free(&d->data);memset(d,0,sizeof *d);}
+void page_free(PageDoc *d){for(size_t i=0;i<d->count;i++)frame_free(&d->frames[i]);free(d->frames);free(d->sheet_styles);free(d->layers);free(d->groups);office_free(&d->data);memset(d,0,sizeof *d);}
 static const ArLayer default_layer={0,AR_LAYER_VISIBLE|AR_LAYER_PRINT,"Default"};
 size_t page_layers_count(const PageDoc *d){return d->layer_count?d->layer_count:1;}
 const ArLayer *page_layer_at(const PageDoc *d,size_t i){return d->layer_count?(i<d->layer_count?d->layers+i:NULL):i?NULL:&default_layer;}
@@ -106,13 +106,14 @@ int page_type_frame(PageDoc *d,const Frame *f,ArTypeLayout *out,size_t *start,si
  return 0;
 }
 #endif
-int page_delete(PageDoc *d,uint32_t id){Frame *f=page_find(d,id);if(!page_frame_editable(d,f))return 0;size_t i=(size_t)(f-d->frames);if(f->kind==F_TEXT){Frame *next=page_find(d,f->next);if(f->text_root==id&&next){next->story=f->story;f->story=NULL;next->rich=f->rich;f->rich=(ArRich){0};for(size_t k=0;k<d->count;k++)if(d->frames[k].text_root==id)d->frames[k].text_root=next->id;}else if(f->text_root!=id){for(size_t k=0;k<d->count;k++)if(d->frames[k].next==id)d->frames[k].next=f->next;}}
+int page_delete(PageDoc *d,uint32_t id){Frame *f=page_find(d,id);if(!page_frame_editable(d,f)||f->parent)return 0;size_t i=(size_t)(f-d->frames);if(f->kind==F_TEXT){Frame *next=page_find(d,f->next);if(f->text_root==id&&next){next->story=f->story;f->story=NULL;next->rich=f->rich;f->rich=(ArRich){0};for(size_t k=0;k<d->count;k++)if(d->frames[k].text_root==id)d->frames[k].text_root=next->id;}else if(f->text_root!=id){for(size_t k=0;k<d->count;k++)if(d->frames[k].next==id)d->frames[k].next=f->next;}}
  frame_free(f);memmove(d->frames+i,d->frames+i+1,(d->count-i-1)*sizeof *f);d->count--;return 1;}
 int page_layer(PageDoc *d,uint32_t id,int front){
- Frame *f=page_find(d,id);if(!page_frame_editable(d,f))return 0;
+ Frame *f=page_find(d,id);if(!page_frame_editable(d,f)||f->parent)return 0;
  size_t i=(size_t)(f-d->frames),j=i;
  if(front){for(size_t k=i+1;k<d->count;k++)if(d->frames[k].layer==f->layer&&d->frames[k].page==f->page)j=k;}
  else{for(size_t k=0;k<i;k++)if(d->frames[k].layer==f->layer&&d->frames[k].page==f->page){j=k;break;}}
+ for(size_t k=i<j?i:j;k<=(i>j?i:j);k++)if(d->frames[k].page==f->page&&d->frames[k].layer==f->layer&&d->frames[k].parent)return 0;
  Frame saved=*f;if(j>i)memmove(d->frames+i,d->frames+i+1,(j-i)*sizeof *f);else if(j<i)memmove(d->frames+j+1,d->frames+j,(i-j)*sizeof *f);
  d->frames[j]=saved;return 1;
 }
@@ -164,7 +165,7 @@ int page_layout_fits(const PageDoc *d,ArOfficeLayout l){
  return 1;
 }
 int page_mode_valid(const PageDoc *d){
- if(!layers_valid(d)||!page_layout_fits(d,d->layout)||d->sheet_style_count>AR_SHEET_STYLE_LIMIT||(d->sheet_style_count&&(!d->sheet_styles||d->mode!=AR_MODE_SHEET)))return 0;
+ if(!layers_valid(d)||!page_groups_valid(d)||!page_layout_fits(d,d->layout)||d->sheet_style_count>AR_SHEET_STYLE_LIMIT||(d->sheet_style_count&&(!d->sheet_styles||d->mode!=AR_MODE_SHEET)))return 0;
  for(size_t i=0;i<d->sheet_style_count;i++)if(!sheet_style_valid(d->sheet_styles[i]))return 0;
  for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;if(f->kind==F_PATH){if(!ar_graphics_mode(d->mode)||!ar_path_valid(&f->path))return 0;}else if(f->path.items||f->path.count||f->path.style||f->path.width)return 0;}
  if(d->mode==AR_MODE_DTP)return 1;
@@ -210,8 +211,96 @@ int page_table_hit(const Frame *f,int x,int y,uint32_t *row,uint32_t *col){
 }
 
 int page_layer_step(PageDoc *d,uint32_t id,int forward){
- Frame *f=page_find(d,id);if(!page_frame_editable(d,f))return 0;size_t i=(size_t)(f-d->frames),j=i;
+ Frame *f=page_find(d,id);if(!page_frame_editable(d,f)||f->parent)return 0;size_t i=(size_t)(f-d->frames),j=i;
  if(forward){while(++j<d->count)if(d->frames[j].page==f->page&&d->frames[j].layer==f->layer)break;if(j==d->count)return 0;}
  else{while(j>0){--j;if(d->frames[j].page==f->page&&d->frames[j].layer==f->layer)break;}if(d->frames[j].page!=f->page||d->frames[j].layer!=f->layer||j==i)return 0;}
- Frame v=*f;*f=d->frames[j];d->frames[j]=v;return 1;
+ if(d->frames[j].parent)return 0;Frame v=*f;*f=d->frames[j];d->frames[j]=v;return 1;
+}
+
+/* Group nodes carry no paint or asset payload. Walk at most AR_GROUP_DEPTH
+ * parents, even when inspecting malformed input. */
+const ArGroup *page_group(const PageDoc *d,uint32_t id){
+ if(d&&id){size_t a=0,b=d->group_count;while(a<b){size_t m=a+(b-a)/2;if(d->groups[m].id<id)a=m+1;else b=m;}if(a<d->group_count&&d->groups[a].id==id)return d->groups+a;}
+ return NULL;
+}
+uint32_t page_object_parent(const PageDoc *d,uint32_t id){
+ const ArGroup *g=page_group(d,id);if(g)return g->parent;
+ if(d&&id)for(size_t i=0;i<d->count;i++)if(d->frames[i].id==id)return d->frames[i].parent;
+ return 0;
+}
+uint32_t page_object_in_scope(const PageDoc *d,uint32_t id,uint32_t scope){
+ if(!id||id==scope)return 0;if(!d->group_count)return scope?0:id;
+ for(unsigned i=0;i<=AR_GROUP_DEPTH;i++){
+  uint32_t p=page_object_parent(d,id);
+  if(p==scope)return id;if(!p)return 0;id=p;
+ }
+ return 0;
+}
+uint32_t page_frame_in_scope(const PageDoc *d,const Frame *f,uint32_t scope){
+ if(!f)return 0;if(f->parent==scope)return f->id;
+ return f->parent?page_object_in_scope(d,f->parent,scope):0;
+}
+int page_object_contains(const PageDoc *d,uint32_t id,const Frame *f){
+ if(!id||!f)return 0;
+ if(f->id==id)return 1;
+ uint32_t p=f->parent;
+ for(unsigned i=0;p&&i<AR_GROUP_DEPTH;i++){
+  if(p==id)return 1;const ArGroup *g=page_group(d,p);if(!g)return 0;p=g->parent;
+ }
+ return 0;
+}
+int page_object_editable(const PageDoc *d,uint32_t page,uint32_t id){
+ if(!d||!id||page>=d->page_count||!ar_graphics_mode(d->mode))return 0;
+ const ArGroup *g=page_group(d,id);
+ if(g){const ArLayer *l=page_layer_info(d,g->layer);return g->page==page&&l&&(l->flags&AR_LAYER_VISIBLE)&&!(l->flags&AR_LAYER_LOCKED);}
+ for(size_t i=0;i<d->count;i++)if(d->frames[i].id==id)return d->frames[i].page==page&&page_frame_editable(d,d->frames+i);
+ return 0;
+}
+int page_object_bounds(const PageDoc *d,uint32_t id,ArRect *out){
+ if(!d||!id||!out)return 0;int have=0;
+ for(size_t i=0;i<d->count;i++)if(page_object_contains(d,id,d->frames+i)){
+  ArRect r=ar_bounds(d->frames[i].transform);
+  if(!have){*out=r;have=1;}else{
+   int x=out->x<r.x?out->x:r.x,y=out->y<r.y?out->y:r.y;
+   int z=out->x+out->w>r.x+r.w?out->x+out->w:r.x+r.w,b=out->y+out->h>r.y+r.h?out->y+out->h:r.y+r.h;
+   *out=(ArRect){x,y,z-x,b-y};
+  }
+ }
+ return have;
+}
+uint32_t page_object_hit_cycle(const PageDoc *d,uint32_t page,uint32_t scope,int x,int y,uint32_t after){
+ if(!d||page>=d->page_count)return 0;uint32_t first=0,previous=0;int found=!after;
+ for(size_t l=page_layers_count(d);l;l--)for(size_t i=d->count;i;i--){
+  const Frame *f=d->frames+i-1;
+  if(f->page!=page||f->layer!=page_layer_at(d,l-1)->id||!page_frame_editable(d,f))continue;
+  uint32_t id=page_frame_in_scope(d,f,scope);if(!id||id==previous)continue;
+  if(!(f->kind==F_PATH?ar_path_hit(&f->path,f->transform,x,y):ar_shape_hit(f->transform,f->kind==F_ELLIPSE,x,y)))continue;
+  previous=id;if(!first)first=id;if(found)return id;if(id==after)found=1;
+ }
+ return first;
+}
+uint32_t page_object_hit(const PageDoc *d,uint32_t page,uint32_t scope,int x,int y){return page_object_hit_cycle(d,page,scope,x,y,0);}
+int page_groups_valid(const PageDoc *d){
+ if(d->group_count>AR_GROUP_LIMIT||(d->group_count&&(!d->groups||!ar_graphics_mode(d->mode))))return 0;
+ for(size_t i=1;i<d->group_count;i++)if(d->groups[i-1].id>=d->groups[i].id)return 0;
+ for(size_t i=0;i<d->group_count;i++){
+  const ArGroup *g=d->groups+i;
+  if(!g->id||g->id>=d->next_id||g->page>=d->page_count||!page_layer_info(d,g->layer))return 0;
+  uint32_t p=g->parent;unsigned depth=1;
+  while(p){const ArGroup *a=page_group(d,p);if(!a||a->id==g->id||a->page!=g->page||a->layer!=g->layer||++depth>AR_GROUP_DEPTH)return 0;p=a->parent;}
+  size_t children=0;int interval=0;
+  for(size_t j=0;j<d->group_count;j++)if(d->groups[j].parent==g->id)children++;
+  for(size_t j=0;j<d->count;j++){
+   const Frame *f=d->frames+j;if(f->id==g->id)return 0;
+   if(f->parent==g->id)children++;
+   if(f->page!=g->page||f->layer!=g->layer)continue;
+   if(page_object_contains(d,g->id,f)){if(interval==2)return 0;interval=1;}else if(interval==1)interval=2;
+  }
+  if(children<2||!interval)return 0;
+ }
+ for(size_t i=0;i<d->count;i++)if(d->frames[i].parent){
+  const Frame *f=d->frames+i;const ArGroup *g=page_group(d,f->parent);
+  if(!g||g->page!=f->page||g->layer!=f->layer)return 0;
+ }
+ return 1;
 }

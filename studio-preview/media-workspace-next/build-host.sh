@@ -74,6 +74,13 @@ echo "===== OFFICE PRODUCTIVITY REGRESSION ====="
 mkdir -p pro-test
 cc "${FLAGS[@]}" -DAR_HOST_TEST "${COMMON[@]}" tests/test_office_pro.c -lm -o test-office-pro
 (cd pro-test && ../test-office-pro)
+echo "===== SELECTION AND GROUP ENGINE ====="
+mkdir -p group-test
+cc "${FLAGS[@]}" -DAR_HOST_TEST "${COMMON[@]}" tests/test_groups.c -lm -o test-groups
+(cd group-test && ../test-groups)
+mkdir -p group-ui-test
+cc "${FLAGS[@]}" -DAR_HOST_TEST -Itests/mock "${COMMON[@]}" tests/test_group_ui.c main-mock.o -lm -o test-group-ui
+(cd group-ui-test && ../test-group-ui)
 echo "===== SHARED FILE SYSTEM REGRESSION ====="
 mkdir -p fs-test
 cc "${FLAGS[@]}" -DAR_HOST_TEST -DAR_FS_FAULT_TEST core/fileio.c tests/test_fileio.c -o test-fileio
