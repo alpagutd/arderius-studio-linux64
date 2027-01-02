@@ -25,11 +25,12 @@ static void pro_word_action(int op){
 static void pro_find_next(void){if(!tool_find[0]){pro_open(1);return;}pro_word_action(1);if(tool_dialog==0&&tool_note[0])message(tool_note);}
 static void pro_go(void){uint32_t r,c;if(!ar_cell_address(tool_address,&r,&c)){pro_note("Enter a valid cell address, for example B25.");return;}row=r;col=c;sheet_anchor_row=r;sheet_anchor_col=c;sheet_multi=0;visible();tool_dialog=0;message("Cell selected.");}
 static void pro_arrange(void){
- if(!change_arrange_objects(&model,&history,current_page,tool_address)){pro_note("Invalid IDs, operation or geometry. No objects moved.");return;}
- dirty=1;tool_dialog=0;message("Objects arranged. Undo restores the whole operation.");
+ ArDtpActionResult result=ar_dtp_action_text(&model,&history,current_page,AR_DTP_ARRANGE,tool_address);
+ if(result==AR_DTP_REJECTED){pro_note("Invalid IDs, operation or geometry. No objects moved.");return;}
+ if(result==AR_DTP_CHANGED)dirty=1;tool_dialog=0;message(result==AR_DTP_CHANGED?"Objects arranged. Undo restores the whole operation.":"Objects already arranged.");
 }
 static void pro_layers(void){
- if(!change_named_layers(&model,&history,tool_address)){pro_note("Invalid layer command, IDs, name or flags.");return;}
+ if(ar_dtp_action_text(&model,&history,current_page,AR_DTP_NAMED_LAYERS,tool_address)==AR_DTP_REJECTED){pro_note("Invalid layer command, IDs, name or flags.");return;}
  if(!page_frame_editable(&model,page_find(&model,selected)))selected=table_focus=inline_edit=link_from=0;
  dirty=1;tool_address[0]=0;pro_note("Layer updated. Undo/Redo available.");
 }

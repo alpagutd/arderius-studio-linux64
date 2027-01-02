@@ -1,4 +1,5 @@
 #include "changes.h"
+#include "../core/constraints.h"
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
@@ -90,7 +91,8 @@ int change_paragraph_preset(PageDoc *d,ArHistory *h,uint32_t id,size_t a,size_t 
 /* Xara-inspired object operations: validate a complete set of changes
    before modifying the document; one undo entry restores all positions. */
 typedef struct {uint32_t id;ArTransform before,after;ArRect bounds;} ArrangeItem;
-typedef struct {uint32_t page;size_t count;ArrangeItem items[];} ArrangeBatch;
+struct ArDtpArrangePlan {PageDoc *owner;uint32_t page;int pw,ph;size_t count;ArrangeItem items[];};
+typedef struct ArDtpArrangePlan ArrangeBatch;
 static int arrange_apply(void *ctx,void *payload,int forward){
  PageDoc *d=ctx;ArrangeBatch *b=payload;
  for(size_t i=0;i<b->count;i++){Frame *f=page_find(d,b->items[i].id);if(!f||f->page!=b->page)return 0;}
@@ -99,21 +101,43 @@ static int arrange_apply(void *ctx,void *payload,int forward){
 }
 static int arrange_x(const void *a,const void *b){const ArrangeItem *x=a,*y=b;if(x->bounds.x!=y->bounds.x)return x->bounds.x<y->bounds.x?-1:1;return (x->id>y->id)-(x->id<y->id);}
 static int arrange_y(const void *a,const void *b){const ArrangeItem *x=a,*y=b;if(x->bounds.y!=y->bounds.y)return x->bounds.y<y->bounds.y?-1:1;return (x->id>y->id)-(x->id<y->id);}
-int change_arrange_objects(PageDoc *d,ArHistory *h,uint32_t page,const char *spec){
- if(!d||!h||!spec||d->mode!=AR_MODE_DTP||page>=d->page_count)return 0;
- static const char *const names[]={"left","hcenter","right","top","vcenter","bottom","distribute-x","distribute-y","snap"};
- enum { LEFT,HCENTER,RIGHT,TOP,VCENTER,BOTTOM,DIST_X,DIST_Y,SNAP };
- while(isspace((unsigned char)*spec))spec++;const char *end=spec;while(*end&&!isspace((unsigned char)*end))end++;
- size_t len=(size_t)(end-spec);int action=-1;for(int k=0;k<9;k++)if(strlen(names[k])==len&&!strncmp(spec,names[k],len)){action=k;break;}
- if(action<0)return 0;spec=end;uint32_t ids[128];size_t n=0;
- while(*spec){while(isspace((unsigned char)*spec))spec++;if(!*spec)break;
-  if(!isdigit((unsigned char)*spec)||n==128)return 0;char *q;errno=0;unsigned long v=strtoul(spec,&q,10);
-  if(errno||!v||v>UINT32_MAX||(*q&&!isspace((unsigned char)*q)))return 0;
-  for(size_t i=0;i<n;i++)if(ids[i]==v)return 0;ids[n++]=(uint32_t)v;spec=q;
- }
- if(!n||((action==DIST_X||action==DIST_Y)&&n<3))return 0;
- size_t bytes=sizeof(ArrangeBatch)+n*sizeof(ArrangeItem);ArrangeBatch *batch=calloc(1,bytes);if(!batch)return 0;
- batch->page=page;batch->count=n;int pw=page_canvas_width(d),ph=page_canvas_height(d);
+static const ArDtpActionInfo action_info[]={
+ {AR_DTP_ARRANGE,AR_DTP_ARRANGE_LABEL,"dtp.arrange"},
+ {AR_DTP_NAMED_LAYERS,AR_DTP_LAYERS_LABEL,"dtp.layers"}
+};
+static const char *const arrange_keys[]={"left","hcenter","right","top","vcenter","bottom","distribute-x","distribute-y","snap"};
+static const char *const arrange_labels[]={"Left","H Ctr","Right","Top","V Ctr","Bottom","Dist X","Dist Y","Snap Grid"};
+const ArDtpActionInfo *ar_dtp_action_info(ArDtpAction a){for(size_t i=0;i<sizeof action_info/sizeof *action_info;i++)if(action_info[i].id==a)return action_info+i;return NULL;}
+int ar_dtp_action_available(const PageDoc *d,uint32_t page,ArDtpAction a){return d&&d->mode==AR_MODE_DTP&&page<d->page_count&&ar_dtp_action_info(a)!=NULL;}
+const char *ar_arrange_label(ArArrangeMode a){return (unsigned)a<AR_ARR_COUNT?arrange_labels[a]:"";}
+int ar_dtp_selection_contains(const ArDtpSelection *s,uint32_t id){if(!s||s->count>AR_DTP_SELECTION_MAX)return 0;for(size_t i=0;i<s->count;i++)if(s->ids[i]==id)return 1;return 0;}
+void ar_dtp_selection_reset(ArDtpSelection *s,uint32_t page){if(s){s->count=0;s->page=page;}}
+static int eligible(const PageDoc *d,uint32_t page,uint32_t id){if(!d||!id||d->mode!=AR_MODE_DTP||page>=d->page_count)return 0;for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;if(f->id==id)return f->page==page&&page_frame_editable(d,f);}return 0;}
+int ar_dtp_selection_toggle(const PageDoc *d,ArDtpSelection *s,uint32_t id){
+ if(!s||s->count>AR_DTP_SELECTION_MAX||!eligible(d,s->page,id))return 0;
+ for(size_t i=0;i<s->count;i++)if(s->ids[i]==id){memmove(s->ids+i,s->ids+i+1,(--s->count-i)*sizeof *s->ids);return 1;}
+ if(s->count==AR_DTP_SELECTION_MAX)return 0;s->ids[s->count++]=id;return 1;
+}
+int ar_dtp_selection_all(const PageDoc *d,ArDtpSelection *s){
+ if(!s||!ar_dtp_action_available(d,s->page,AR_DTP_ARRANGE))return 0;
+ ArDtpSelection next={0};next.page=s->page;
+ for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;if(f->page==s->page&&page_frame_editable(d,f)){if(next.count==AR_DTP_SELECTION_MAX)return 0;next.ids[next.count++]=f->id;}}
+ *s=next;return 1;
+}
+void ar_dtp_selection_prune(const PageDoc *d,ArDtpSelection *s){
+ if(!s)return;if(s->count>AR_DTP_SELECTION_MAX){s->count=0;return;}size_t n=0;
+ for(size_t i=0;i<s->count;i++)if(eligible(d,s->page,s->ids[i]))s->ids[n++]=s->ids[i];s->count=n;
+}
+int ar_dtp_arrange_available(const PageDoc *d,const ArDtpSelection *s,ArArrangeMode action){
+ if(!s||!ar_dtp_action_available(d,s->page,AR_DTP_ARRANGE)||(unsigned)action>=AR_ARR_COUNT||!s->count||s->count>AR_DTP_SELECTION_MAX||((action==AR_ARR_DIST_X||action==AR_ARR_DIST_Y)&&s->count<3))return 0;
+ for(size_t i=0;i<s->count;i++){if(!eligible(d,s->page,s->ids[i]))return 0;for(size_t j=0;j<i;j++)if(s->ids[j]==s->ids[i])return 0;}return 1;
+}
+ArDtpActionResult ar_dtp_arrange_prepare(PageDoc *d,const ArDtpSelection *s,ArArrangeMode action,ArDtpArrangePlan **out){
+ if(!out)return AR_DTP_REJECTED;*out=NULL;
+ if(!ar_dtp_arrange_available(d,s,action))return AR_DTP_REJECTED;
+ uint32_t page=s->page;const uint32_t *ids=s->ids;size_t n=s->count;
+ size_t bytes=sizeof(ArrangeBatch)+n*sizeof(ArrangeItem);ArrangeBatch *batch=calloc(1,bytes);if(!batch)return AR_DTP_REJECTED;
+ batch->owner=d;batch->page=page;batch->count=n;int pw=batch->pw=page_canvas_width(d),ph=batch->ph=page_canvas_height(d);
  int left=INT_MAX,top=INT_MAX,right=INT_MIN,bottom=INT_MIN;
  for(size_t i=0;i<n;i++){
   Frame *f=page_find(d,ids[i]);if(!page_frame_editable(d,f)||f->page!=page)goto bad;
@@ -121,8 +145,8 @@ int change_arrange_objects(PageDoc *d,ArHistory *h,uint32_t page,const char *spe
   if(b.x<left)left=b.x;if(b.y<top)top=b.y;if(b.x+b.w>right)right=b.x+b.w;if(b.y+b.h>bottom)bottom=b.y+b.h;
  }
  if(n==1){left=top=0;right=pw;bottom=ph;}
- if(action==DIST_X||action==DIST_Y){
-  int horizontal=action==DIST_X;qsort(batch->items,n,sizeof(ArrangeItem),horizontal?arrange_x:arrange_y);
+ if(action==AR_ARR_DIST_X||action==AR_ARR_DIST_Y){
+  int horizontal=action==AR_ARR_DIST_X;qsort(batch->items,n,sizeof(ArrangeItem),horizontal?arrange_x:arrange_y);
   int occupied=0;for(size_t i=0;i<n;i++)occupied+=horizontal?batch->items[i].bounds.w:batch->items[i].bounds.h;
   int span=horizontal?right-left:bottom-top;if(occupied>span)goto bad;
   int base=horizontal?left:top,space=span-occupied,used=0;
@@ -131,13 +155,14 @@ int change_arrange_objects(PageDoc *d,ArHistory *h,uint32_t page,const char *spe
  }else for(size_t i=0;i<n;i++){
   ArrangeItem *p=batch->items+i;ArRect b=p->bounds;
   switch(action){
-   case LEFT:p->after.rect.x+=left-b.x;break;
-   case HCENTER:p->after.rect.x+=left+(right-left-b.w)/2-b.x;break;
-   case RIGHT:p->after.rect.x+=right-b.x-b.w;break;
-   case TOP:p->after.rect.y+=top-b.y;break;
-   case VCENTER:p->after.rect.y+=top+(bottom-top-b.h)/2-b.y;break;
-   case BOTTOM:p->after.rect.y+=bottom-b.y-b.h;break;
-   case SNAP:p->after.rect.x=(p->after.rect.x+5)/10*10;p->after.rect.y=(p->after.rect.y+5)/10*10;break;
+   case AR_ARR_LEFT:p->after.rect.x+=ar_constraint_anchor(left,right-left,b.w,AR_ANCHOR_START)-b.x;break;
+   case AR_ARR_HCENTER:p->after.rect.x+=ar_constraint_anchor(left,right-left,b.w,AR_ANCHOR_CENTER)-b.x;break;
+   case AR_ARR_RIGHT:p->after.rect.x+=ar_constraint_anchor(left,right-left,b.w,AR_ANCHOR_END)-b.x;break;
+   case AR_ARR_TOP:p->after.rect.y+=ar_constraint_anchor(top,bottom-top,b.h,AR_ANCHOR_START)-b.y;break;
+   case AR_ARR_VCENTER:p->after.rect.y+=ar_constraint_anchor(top,bottom-top,b.h,AR_ANCHOR_CENTER)-b.y;break;
+   case AR_ARR_BOTTOM:p->after.rect.y+=ar_constraint_anchor(top,bottom-top,b.h,AR_ANCHOR_END)-b.y;break;
+   case AR_ARR_SNAP:p->after.rect.x=ar_constraint_snap_i(p->after.rect.x,10);p->after.rect.y=ar_constraint_snap_i(p->after.rect.y,10);break;
+   default:goto bad;
   }
  }
  int changed=0;
@@ -146,11 +171,65 @@ int change_arrange_objects(PageDoc *d,ArHistory *h,uint32_t page,const char *spe
   if(r.x<0||r.y<0||r.x+r.w>pw||r.y+r.h>ph||b.x<0||b.y<0||b.x+b.w>pw||b.y+b.h>ph)goto bad;
   changed|=p->before.rect.x!=r.x||p->before.rect.y!=r.y;
  }
- if(!changed){free(batch);return 1;}
- if(!ar_history_record(h,(ArChange){batch,arrange_apply,free,bytes}))goto bad;
- return arrange_apply(d,batch,1);
- bad:free(batch);return 0;
+ if(!changed){free(batch);return AR_DTP_UNCHANGED;}
+ *out=batch;return AR_DTP_CHANGED;
+ bad:free(batch);return AR_DTP_REJECTED;
 }
+static int same_transform(ArTransform a,ArTransform b){
+ return a.rect.x==b.rect.x&&a.rect.y==b.rect.y&&a.rect.w==b.rect.w&&a.rect.h==b.rect.h&&a.angle==b.angle&&a.flip==b.flip;
+}
+size_t ar_dtp_arrange_changes(const ArDtpArrangePlan *plan,ArDtpGeometryChange *out,size_t cap){
+ if(!plan)return 0;size_t n=0;
+ for(size_t i=0;i<plan->count;i++){const ArrangeItem *p=plan->items+i;if(same_transform(p->before,p->after))continue;
+  if(out&&n<cap)out[n]=(ArDtpGeometryChange){p->id,p->bounds,ar_bounds(p->after)};n++;
+ }return n;
+}
+int ar_dtp_arrange_damage(const ArDtpArrangePlan *plan,ArRect *damage){
+ if(!plan||!damage)return 0;int left=plan->pw,top=plan->ph,right=0,bottom=0;
+ for(size_t i=0;i<plan->count;i++){const ArrangeItem *p=plan->items+i;
+  if(same_transform(p->before,p->after))continue;
+  ArRect bounds[2]={p->bounds,ar_bounds(p->after)};
+  for(size_t j=0;j<2;j++){ArRect b=bounds[j];if(b.x<left)left=b.x;if(b.y<top)top=b.y;
+   if(b.x+b.w>right)right=b.x+b.w;if(b.y+b.h>bottom)bottom=b.y+b.h;}
+ }
+ if(right<=left||bottom<=top)return 0;
+ *damage=(ArRect){left,top,right-left,bottom-top};return 1;
+}
+void ar_dtp_arrange_discard(ArDtpArrangePlan *plan){free(plan);}
+ArDtpActionResult ar_dtp_arrange_commit(PageDoc *d,ArHistory *h,ArDtpArrangePlan *plan){
+ if(!plan)return AR_DTP_REJECTED;
+ if(!h||!d||plan->owner!=d||d->mode!=AR_MODE_DTP||plan->page>=d->page_count||
+    plan->pw!=page_canvas_width(d)||plan->ph!=page_canvas_height(d))goto bad;
+ /* Recheck the complete read set, including unchanged anchor frames.
+    A changed transform or protection state invalidates the plan. */
+ for(size_t i=0;i<plan->count;i++){const ArrangeItem *p=plan->items+i;Frame *f=page_find(d,p->id);
+  if(!f||f->page!=plan->page||!page_frame_editable(d,f)||!same_transform(f->transform,p->before))goto bad;
+ }
+ size_t bytes=sizeof *plan+plan->count*sizeof(ArrangeItem);
+ if(!ar_history_record(h,(ArChange){plan,arrange_apply,free,bytes}))goto bad;
+ for(size_t i=0;i<plan->count;i++)page_find(d,plan->items[i].id)->transform=plan->items[i].after;
+ return AR_DTP_CHANGED;
+ bad:free(plan);return AR_DTP_REJECTED;
+}
+ArDtpActionResult ar_dtp_action_arrange(PageDoc *d,ArHistory *h,const ArDtpSelection *s,ArArrangeMode action){
+ if(!h)return AR_DTP_REJECTED;
+ ArDtpArrangePlan *plan=NULL;ArDtpActionResult r=ar_dtp_arrange_prepare(d,s,action,&plan);
+ return r==AR_DTP_CHANGED?ar_dtp_arrange_commit(d,h,plan):r;
+}
+
+static ArDtpActionResult arrange_text(PageDoc *d,ArHistory *h,uint32_t page,const char *spec){
+ if(!spec)return AR_DTP_REJECTED;
+ while(isspace((unsigned char)*spec))spec++;const char *end=spec;while(*end&&!isspace((unsigned char)*end))end++;
+ size_t len=(size_t)(end-spec);int action=-1;for(int k=0;k<AR_ARR_COUNT;k++)if(strlen(arrange_keys[k])==len&&!strncmp(spec,arrange_keys[k],len)){action=k;break;}
+ if(action<0)return AR_DTP_REJECTED;spec=end;ArDtpSelection selection={0};selection.page=page;
+ while(*spec){while(isspace((unsigned char)*spec))spec++;if(!*spec)break;
+  if(!isdigit((unsigned char)*spec)||selection.count==AR_DTP_SELECTION_MAX)return AR_DTP_REJECTED;char *q;errno=0;unsigned long v=strtoul(spec,&q,10);
+  if(errno||!v||v>UINT32_MAX||(*q&&!isspace((unsigned char)*q))||ar_dtp_selection_contains(&selection,(uint32_t)v))return AR_DTP_REJECTED;
+  selection.ids[selection.count++]=(uint32_t)v;spec=q;
+ }
+ return ar_dtp_action_arrange(d,h,&selection,(ArArrangeMode)action);
+}
+int change_arrange_objects(PageDoc *d,ArHistory *h,uint32_t page,const char *spec){return ar_dtp_action_text(d,h,page,AR_DTP_ARRANGE,spec)!=AR_DTP_REJECTED;}
 
 /* Layer metadata and assignments are a single reversible operation. The
  * snapshot contains no images, story buffers or worksheet data. */
@@ -205,4 +284,11 @@ int change_named_layers(PageDoc *d,ArHistory *h,const char *spec){
  if(!ar_history_record(h,(ArChange){a,layer_swap,layer_free,bytes+2*AR_LAYER_LIMIT*sizeof(ArLayer)}))goto bad;
  return layer_swap(d,a,1);
 bad:layer_free(a);return 0;
+}
+
+ArDtpActionResult ar_dtp_action_text(PageDoc *d,ArHistory *h,uint32_t page,ArDtpAction action,const char *spec){
+ if(!h||!spec||!ar_dtp_action_available(d,page,action))return AR_DTP_REJECTED;
+ if(action==AR_DTP_ARRANGE)return arrange_text(d,h,page,spec);
+ if(action==AR_DTP_NAMED_LAYERS)return change_named_layers(d,h,spec)?AR_DTP_CHANGED:AR_DTP_REJECTED;
+ return AR_DTP_REJECTED;
 }

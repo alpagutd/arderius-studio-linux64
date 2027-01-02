@@ -15,6 +15,7 @@
 #include "../../core/filebrowse.h"
 #include "../../core/fileio.h"
 #include "../../core/timeview.h"
+#include "../../core/resources.h"
 #include "../../core/toolbar.h"
 #ifndef AR_UNIFIED
 #define AR_UNIFIED 0
@@ -250,7 +251,11 @@ static int mouse(void){unsigned long pos=_ksys1(SF_MOUSE_GET,SSF_WINDOW_POSITION
  if(y>=286&&y<TY&&x>=TX){cursor=timeat(x);return 1;}
  if(AR_UNIFIED&&y>=TY+TH*AR_TRACKS&&y<525&&x>=TX&&x<TX+TW){cursor=timeat(x);session_cursor(2);return 1;}
  if(y>=TY&&y<TY+TH*AR_TRACKS){track=(unsigned)(y-TY)/TH;if(x>=49&&x<112){ArTimeline b;if(snapshot(&b)){if(x<81)tl.mute^=1u<<track;else tl.solo^=1u<<track;done(&b,1,"Track routing changed.");}return 1;}if(x>=TX&&x<TX+TW){cursor=timeat(x);selected=0;for(size_t j=tl.count;j>0;j--){ArClip *c=tl.clips+j-1;if(c->track==track&&cursor>=c->start&&cursor-c->start<c->len){selected=c->id;drag=left;drag_x=x;drag_start=c->start;break;}}wave_ok=0;return 1;}}return 0;}
-int main(void){ar_synth_init(&session_synth);unified_mode=AR_UNIFIED?2:(AR_VIDEO_APP?1:0);ar_song_init(&song);ar_history_init(&mh,1024u*1024);midi_mode=AR_UNIFIED||!VIDEO_MODE;ar_file_init(&browser);ar_file_home(home,sizeof home,AR_UNIFIED?"media-work.kex":VIDEO_MODE?"video.kex":"daw-midi.kex");ar_timeline_init(&tl);ar_history_init(&history,4u*1024*1024);snprintf(project,sizeof project,"%s",VIDEO_MODE?"video.atl":"audio.atl");_ksys2(66,1,0);_ksys1(SF_SET_EVENTS_MASK,0xC0000027UL);draw();
+int main(void){ArResourceProfile profile=AR_RESOURCE_BALANCED;
+#ifdef AR_HOST_TEST
+ profile=ar_resource_profile(getenv("ARDERIUS_RESOURCE_PROFILE"));
+#endif
+ ar_synth_init(&session_synth);unified_mode=AR_UNIFIED?2:(AR_VIDEO_APP?1:0);ar_song_init(&song);ar_history_init(&mh,ar_resource_history_budget(profile,1024u*1024));midi_mode=AR_UNIFIED||!VIDEO_MODE;ar_file_init(&browser);ar_file_home(home,sizeof home,AR_UNIFIED?"media-work.kex":VIDEO_MODE?"video.kex":"daw-midi.kex");ar_timeline_init(&tl);ar_history_init(&history,ar_resource_history_budget(profile,4u*1024*1024));snprintf(project,sizeof project,"%s",VIDEO_MODE?"video.atl":"audio.atl");_ksys2(66,1,0);_ksys1(SF_SET_EVENTS_MASK,0xC0000027UL);draw();
  while(!quit){unsigned long ev=(playing||midi_playing)?_ksys1(23,5):_ksys0(SF_WAIT_EVENT);int redraw=0;if(ev==1)redraw=1;else if(ev==2)redraw=key(_ksys0(SF_GET_KEY));else if(ev==3&&((_ksys0(SF_GET_BUTTON)>>8)==1)){if(modal)modal=0;else exit_action();redraw=1;}else if(ev==6)redraw=mouse();
  if(playing){uint32_t now=(uint32_t)_ksys1(26,9),delta=now-last_tick;if(delta>=5){last_tick=now;uint64_t end=session_end(),advance=(uint64_t)delta*480;if(cursor>=end||advance>=end-cursor){cursor=end;playing=0;}else cursor+=advance;reveal();redraw=1;}}
  if(midi_mode&&madvance())redraw=1;

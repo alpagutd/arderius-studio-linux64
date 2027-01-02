@@ -64,10 +64,34 @@ appropriate workspace preference. The three applications keep independent
 in-session widths. No document or PDF content is affected by these controls.
 
 Terminal panel sizing remains through the Window menu; dock repositioning,
-floating window support, tab stacks, per-user persistence and native IDE/media
+floating window support, additional tab stacks, per-user persistence and native IDE/media
 panel migration are still planned. Terminal acceptance tests now interpret
 ANSI differential updates using `pyte` (install python3-pyte for these tests).
 
 Related reference: [Engineering lessons from CadZinho](CAD-ENGINE-STUDY.md) for improving existing Studio engines. No CAD product is planned.
 
 The command registry (WM2) and tool/property integration belong to the [Unified Engine project](UNIFIED-ENGINE-PROJECT.md); existing panel work continues in parallel.
+
+
+## Phase WM3b: DTP Arrange palette
+
+Native DTP now provides **Layers**, **Object**, and **Arrange** inspector
+tabs. Window > Arrange Palette restores the pane from Focus Mode.
+The Arrange tab has a paged list of objects, checkboxes, All/None,
+six alignment actions, two distributions and Snap Grid. Click rows or
+canvas objects to select them. The engine rejects hidden or locked objects
+and group moves that would exceed the page. With one frame, alignment is
+relative to the page; with multiple frames it is relative to the group.
+A group action creates one reversible history record; repeating an already
+satisfied operation creates none.
+
+Terminal DTP (84+ columns): Alt+W, A opens the Arrange palette. Tab selects
+a candidate; Space toggles it, A selects all eligible objects, N clears,
+1–9 invokes the listed operations, and Esc returns to the Object palette.
+The cap is 128 editable frames on one page; All rejects a larger set
+without silently truncating it. A disabled command does not alter the
+document. Existing text command dialogs remain available.
+
+This is a real shared engine integration, not a mockup. Other tool modes,
+dock repositioning, floating utility windows, and persistent named workspace
+presets remain separate roadmap work.

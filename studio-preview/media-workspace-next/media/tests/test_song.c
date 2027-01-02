@@ -9,6 +9,8 @@ int main(void){
     ArTimeView v;assert(ar_timeview_init(&v,100,400,6,120));assert(ar_timeview_pixel(v,120)==100&&ar_timeview_time(v,120)==240);
     assert(ar_timeview_pixel(v,119)==99&&ar_timeview_pixel(v,UINT64_MAX)==500);
     assert(ar_timeview_snap(179,120,1)==120&&ar_timeview_snap(180,120,1)==240);
+    assert(ar_timeview_snap(UINT64_MAX,2,1)==UINT64_MAX-1);
+    assert(ar_timeview_snap(1,3,1)==0&&ar_timeview_snap(2,3,1)==3);
     assert(ar_timeview_init(&v,100,400,480,UINT64_MAX)&&ar_timeview_time(v,500)==UINT64_MAX);
     ArSong s,b,t;ar_song_init(&s);ar_song_init(&b);ar_song_init(&t);ArHistory h;ar_history_init(&h,128*1024);
     uint32_t a=ar_song_add(&s,0,0,1920),c=ar_song_add(&s,1,1920,1920);assert(a&&c&&a!=c);

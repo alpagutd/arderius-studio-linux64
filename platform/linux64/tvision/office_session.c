@@ -1,6 +1,7 @@
 #define _XOPEN_SOURCE 700
 #include "office_session.h"
 #include "../../../studio-preview/media-workspace-next/core/fileio.h"
+#include "../../../studio-preview/media-workspace-next/core/resources.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +16,7 @@ static void reset(ArOfficeSession *s){
     s->dtp_page=s->dtp_selected=0;
 }
 int ar_office_init(ArOfficeSession *s,ArOfficeMode m){
-    memset(s,0,sizeof *s);page_init(&s->doc);ar_history_init(&s->history,4u*1024u*1024u);
+    memset(s,0,sizeof *s);page_init(&s->doc);ar_history_init(&s->history,ar_resource_history_budget(ar_resource_profile(getenv("ARDERIUS_RESOURCE_PROFILE")),4u*1024u*1024u));
     return supported(m)&&page_new(&s->doc,m);
 }
 void ar_office_free(ArOfficeSession *s){reset(s);page_free(&s->doc);}

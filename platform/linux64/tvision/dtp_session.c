@@ -69,7 +69,7 @@ int ar_dtp_step(ArOfficeSession *s,int dx,int dy,int resize){
     return ar_dtp_transform(s,t);
 }
 int ar_dtp_arrange(ArOfficeSession *s,const char *spec){
- if(!mode(s)||!change_arrange_objects(&s->doc,&s->history,s->dtp_page,spec))return 0;s->dirty=1;return 1;
+ if(!mode(s))return 0;ArDtpActionResult r=ar_dtp_action_text(&s->doc,&s->history,s->dtp_page,AR_DTP_ARRANGE,spec);if(r==AR_DTP_CHANGED)s->dirty=1;return r!=AR_DTP_REJECTED;
 }
 int ar_dtp_delete(ArOfficeSession *s){
     Frame *f=ar_dtp_selected(s);if(!f||!page_delete(&s->doc,f->id))return 0;

@@ -37,3 +37,22 @@ int page_render(PageDoc *d,uint32_t page,ArPainter *p,int guides){if(!d||page>=d
  page_flow_basic(d,f,story_line,&l,&over);
 #endif
  if(guides){if(!*page_text(d,f)){fill(p,r.x+1,r.y+1,r.w-2,r.h-2,0xEDF6F6);ArTextStyle hint={0x668184,1,0,AR_TEXT_LEFT};const char *note="Type text / F2";ar_text_fit(p,r.x+TEXT_PAD,r.y+TEXT_PAD,r.w-2*TEXT_PAD,note,strlen(note),hint);}ar_border(p,r,0x708A92);fill(p,r.x+r.w-17,r.y+r.h-10,8,8,over?WARN:f->next?ACCENT:0xA8BCC2);}break;}case F_TABLE:table(d,p,f,guides);break;case F_CHART:chart(d,p,f,guides);break;case F_IMAGE:p->image(p->ctx,&f->image,f->transform);break;case F_RECT:case F_ELLIPSE:p->shape(p->ctx,f->kind==F_ELLIPSE,f->transform,f->color);break;}}return 1;}
+
+int page_render_rect_damage(PageDoc *d,uint32_t page,ArPainter *p,ArRect damage){
+ if(!d||page>=d->page_count||!p||!p->fill||!p->shape)return 0;
+ ArRect clip;if(!ar_intersect(damage,(ArRect){0,0,page_canvas_width(d),page_canvas_height(d)},&clip))return 0;
+ /* Mixed pages may have linked text, tables and font overhangs: use the
+    canonical full render instead of making an unsafe bound assumption.
+    Rotated/elliptical rasterization is also left to the full renderer;
+    clipping its floating-point scan origin can change edge pixels. */
+ for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;
+  if(f->page==page&&page_frame_visible(d,f,0)&&(f->kind!=F_RECT||f->transform.angle))return 0;
+ }
+ fill(p,clip.x,clip.y,clip.w,clip.h,PAPER);
+ for(size_t l=0;l<page_layers_count(d);l++)for(size_t i=0;i<d->count;i++){
+  const Frame *f=d->frames+i;ArRect overlap;
+  if(f->page==page&&f->layer==page_layer_at(d,l)->id&&page_frame_visible(d,f,0)&&ar_intersect(ar_bounds(f->transform),clip,&overlap))
+   p->shape(p->ctx,f->kind==F_ELLIPSE,f->transform,f->color);
+ }
+ return 1;
+}

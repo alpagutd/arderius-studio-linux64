@@ -21,6 +21,7 @@
 #include "../core/story.h"
 #include "../core/toolbar.h"
 #include "../core/workspace.h"
+#include "../core/resources.h"
 #ifdef ARD_LINUX_OFFICE_LIBS
 #include "office_libraries.h"
 #define IMAGE_FILTER ".bmp|.png|.jpg|.jpeg"
@@ -110,12 +111,15 @@ static void story_edit_begin(uint32_t);
 #endif
 static void story_edit_end(void);
 static void word_clip_free(void);
-static int layer_view=1;
+static int layer_view=1; /* 0 properties, 1 object/layer list, 2 Arrange */
+static ArDtpSelection arrange_selection;
+static size_t arrange_first;
 static size_t layer_first;
 static void free_page_preview(void);
 static void draw_home(void);
 static int home_mouse(void);
 static ArHistory history;
+static ArResourceProfile resource_profile=AR_RESOURCE_BALANCED;
 static void barrier(void){ar_history_clear(&history);}
 static ArTransform drag_before;
 #define doc model.data
@@ -268,7 +272,7 @@ static void reset_selection(void){
 #ifdef ARD_LINUX_DATABASE
  office_db_reset();
 #endif
- sheet_multi=sheet_drag=tool_dialog=0;word_view_zoom=-1;dtp_view_zoom=0;word_pan_x=dtp_pan_x=dtp_pan_y=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;inline_edit=place_kind=placing=dragging=modal=editing=0;story_edit_id=0;word_reset();}
+ sheet_multi=sheet_drag=tool_dialog=0;word_view_zoom=-1;dtp_view_zoom=0;word_pan_x=dtp_pan_x=dtp_pan_y=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;ar_dtp_selection_reset(&arrange_selection,0);arrange_first=0;inline_edit=place_kind=placing=dragging=modal=editing=0;story_edit_id=0;word_reset();}
 static void activate_document(void){has_doc=1;page_mode=model.mode==AR_MODE_DTP;sheet_chart=0;if(model.mode!=AR_MODE_DTP)free_page_preview();mode_refresh();}
 /* execute_action never prompts. Call only after a clean document or an explicit
    Discard / successful Save choice. Open/import remain transactional. */
@@ -331,7 +335,11 @@ static int mouse(void){if(TOO_SMALL)return 0;unsigned long pos=ui_pos,e=ui_event
 #include "office_pro.inc"
 #include "ui_common.inc"
 static void draw_active(void){unsigned long pos=_ksys1(SF_MOUSE_GET,SSF_WINDOW_POSITION);ar_tool_begin((int16_t)(pos>>16),(int16_t)pos,110,!picker_mode&&!tool_dialog&&!modal&&!pending&&menu.open<0&&!(_ksys1(SF_MOUSE_GET,2)&1));if(!has_doc)draw_home();else if(model.mode==AR_MODE_WORD||story_edit_id)draw_word();else if(page_mode)draw_page();else draw_sheet();}
-int main(void){ar_history_init(&history,4u*1024u*1024u);page_init(&model);ui_initialize();mode_refresh();message("Choose a workspace or open an existing document.");_ksys2(66,1,0);_ksys1(SF_SET_EVENTS_MASK,0xC0000027UL);draw_active();while(!quit){unsigned long event=_ksys0(SF_WAIT_EVENT);int redraw=0;if(event==1)redraw=1;else if(event==2){unsigned long k=_ksys0(SF_GET_KEY);
+int main(void){
+#ifdef AR_HOST_TEST
+ resource_profile=ar_resource_profile(getenv("ARDERIUS_RESOURCE_PROFILE"));
+#endif
+ ar_history_init(&history,ar_resource_history_budget(resource_profile,4u*1024u*1024u));page_init(&model);ui_initialize();mode_refresh();message("Choose a workspace or open an existing document.");_ksys2(66,1,0);_ksys1(SF_SET_EVENTS_MASK,0xC0000027UL);draw_active();while(!quit){unsigned long event=_ksys0(SF_WAIT_EVENT);int redraw=0;if(event==1)redraw=1;else if(event==2){unsigned long k=_ksys0(SF_GET_KEY);
 #ifdef ARD_LINUX_DATABASE
 if(office_db_dialog)office_db_dialog_key(k);else
 #endif

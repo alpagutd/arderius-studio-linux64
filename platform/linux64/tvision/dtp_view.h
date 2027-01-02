@@ -3,7 +3,18 @@
 class DtpView : public TView {
     struct Box {int x,y,w,h;};
     Box canvas{};
-    bool guides=true;
+    bool guides=true,arranging=false;
+    ArDtpSelection arrangement{};
+    void syncArrange(){if(arrangement.page!=doc.dtp_page)ar_dtp_selection_reset(&arrangement,doc.dtp_page);ar_dtp_selection_prune(&doc.doc,&arrangement);}
+    bool arrangeActive()const{return arranging&&sidebar>0;}
+    void toggleCandidate(uint32_t id){syncArrange();if(id&&!ar_dtp_selection_toggle(&doc.doc,&arrangement,id))status="Protected object or selection full";}
+    void applyArrange(ArArrangeMode op){
+        syncArrange();ArDtpArrangePlan *plan=nullptr;auto r=ar_dtp_arrange_prepare(&doc.doc,&arrangement,op,&plan);
+        size_t moved=ar_dtp_arrange_changes(plan,nullptr,0);
+        if(r==AR_DTP_CHANGED)r=ar_dtp_arrange_commit(&doc.doc,&doc.history,plan);
+        if(r==AR_DTP_CHANGED){doc.dirty=1;status="Objects arranged | "+std::to_string(moved)+" moved | one Undo";}
+        else status=r==AR_DTP_UNCHANGED?"Objects already arranged":"Selection or geometry rejected";
+    }
     int sidebar=0;
     ArWorkspace &workspace;
     void geometry(){
@@ -67,13 +78,19 @@ public:
     std::string status="Ready";
     DtpView(const TRect &r,ArOfficeSession &d,ArWorkspace &w):TView(r),workspace(w),doc(d){options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;hideCursor();}
     void toggleGuides(){guides=!guides;drawView();}
+    void toggleArrange(){
+        arranging=!arranging;syncArrange();
+        if(arranging){ar_ws_show(&workspace,AR_WS_RIGHT);if(!arrangement.count&&doc.dtp_selected)toggleCandidate(doc.dtp_selected);geometry();status=sidebar?"Arrange palette | Tab, Space, A/N, 1-9":"Enlarge terminal to 84 columns";}
+        else status="Object palette";
+        drawView();
+    }
     void draw() override{
         hideCursor();if(size.x<28||size.y<10){line(0,"Enlarge terminal",bar);return;}
-        geometry();auto all=items();
+        geometry();if(arranging)syncArrange();auto all=items();
         line(0,std::string("Arderius Office | DTP | ")+(doc.path[0]?safe(doc.path):"Untitled")+(doc.dirty?" *":""),bar);
         line(1,"Page "+std::to_string(doc.dtp_page+1)+"/"+std::to_string(doc.doc.page_count)+" | "+std::string(page_paper_name(doc.doc.layout.paper))+(doc.doc.layout.dtp_portrait?" P":" L")+" | F8 Paper | F4 Story",bar);
-        size_t first=0;
-        if(sidebar&&all.size()>static_cast<size_t>(std::max(1,canvas.h-1)))for(size_t i=0;i<all.size();i++)if(all[i].f->id==doc.dtp_selected){if(i>=static_cast<size_t>(canvas.h-1))first=i-(canvas.h-2);break;}
+        size_t first=0;int rows=std::max(1,arrangeActive()?size.y-10:canvas.h-1);
+        if(sidebar&&all.size()>static_cast<size_t>(rows))for(size_t i=0;i<all.size();i++)if(all[i].f->id==doc.dtp_selected){if(i>=static_cast<size_t>(rows))first=i-(rows-1);break;}
         for(int y=2;y<size.y-2;y++){
             TDrawBuffer b;b.moveChar(0,' ',bar,size.x);
             if(y==2&&guides){
@@ -89,7 +106,7 @@ public:
                 for(auto &item:all){
                     const Box r=item.box;Frame &f=*item.f;
                     if(!r.w||!r.h||y<r.y||y>=r.y+r.h)continue;
-                    bool selected=f.id==doc.dtp_selected&&page_frame_editable(&doc.doc,&f);
+                    bool selected=(arrangeActive()?ar_dtp_selection_contains(&arrangement,f.id):f.id==doc.dtp_selected)&&page_frame_editable(&doc.doc,&f);
                     TColorAttr a=selected?selection:paper;const int n=y-r.y;
                     b.moveChar(r.x,(n==0||n==r.h-1)?'-':' ',a,r.w);
                     b.moveChar(r.x,(n==0||n==r.h-1)?'+':'|',a,1);
@@ -103,9 +120,13 @@ public:
             }
             if(sidebar){
                 int x=size.x-sidebar;size_t idx=first+static_cast<size_t>(std::max(0,y-3));
-                if(y==2)b.moveStr(x,"Objects / back to front",bar,sidebar);
-                else if(idx<all.size()){
+                if(y==2)b.moveStr(x,arrangeActive()?"Arrange / select objects":"Objects / back to front",bar,sidebar);
+                else if(arrangeActive()&&y>=size.y-7){
+                    std::string a=y==size.y-7?"Selected: "+std::to_string(arrangement.count):y==size.y-6?"1 Left 2 H-Ctr 3 Right":y==size.y-5?"4 Top 5 V-Ctr 6 Bottom":y==size.y-4?"7 Dist-X 8 Dist-Y 9 Snap":"A All | N None | Space";
+                    b.moveStr(x,tv(a),bar,sidebar);
+                }else if(idx<all.size()){
                     Frame &f=*all[idx].f;auto text=label(f);
+                    if(arrangeActive())text=std::string(ar_dtp_selection_contains(&arrangement,f.id)?"[x] ":"[ ] ")+text;
                     b.moveChar(x,' ',f.id==doc.dtp_selected?selection:bar,sidebar);
                     b.moveStr(x,tv(text),f.id==doc.dtp_selected?selection:bar,sidebar);
                 }
@@ -118,7 +139,9 @@ public:
         if(e.what==evMouseDown){
             geometry();TPoint p=makeLocal(e.mouse.where);
             if(p.x>=canvas.x&&p.x<canvas.x+canvas.w&&p.y>=canvas.y&&p.y<canvas.y+canvas.h){
-                ar_dtp_select(&doc,page_hit(&doc.doc,doc.dtp_page,(p.x-canvas.x)*page_canvas_width(&doc.doc)/canvas.w,(p.y-canvas.y)*page_canvas_height(&doc.doc)/canvas.h));
+                uint32_t hit=page_hit(&doc.doc,doc.dtp_page,(p.x-canvas.x)*page_canvas_width(&doc.doc)/canvas.w,(p.y-canvas.y)*page_canvas_height(&doc.doc)/canvas.h);
+                if(arrangeActive()){if(hit&&ar_dtp_select(&doc,hit))toggleCandidate(hit);drawView();clearEvent(e);return;}
+                ar_dtp_select(&doc,hit);
                 Frame *f=ar_dtp_selected(&doc);
                 if(f){
                     ArTransform before=f->transform;Box r=projection(before);
@@ -136,12 +159,29 @@ public:
                     ar_dtp_transform(&doc,final);
                 }
             }else if(sidebar&&p.x>=size.x-sidebar&&p.y>=3){
-                auto all=items();size_t first=0;if(all.size()>static_cast<size_t>(std::max(1,canvas.h-1)))for(size_t i=0;i<all.size();i++)if(all[i].f->id==doc.dtp_selected){if(i>=static_cast<size_t>(canvas.h-1))first=i-(canvas.h-2);break;}
-                size_t idx=first+p.y-3;if(idx<all.size())ar_dtp_select(&doc,all[idx].f->id);
+                if(arrangeActive()&&p.y>=size.y-7){clearEvent(e);return;}
+                auto all=items();size_t first=0;int rows=std::max(1,arrangeActive()?size.y-10:canvas.h-1);
+                if(all.size()>static_cast<size_t>(rows))for(size_t i=0;i<all.size();i++)if(all[i].f->id==doc.dtp_selected){if(i>=static_cast<size_t>(rows))first=i-(rows-1);break;}
+                size_t idx=first+p.y-3;if(idx<all.size()){auto id=all[idx].f->id;if(ar_dtp_select(&doc,id)&&arrangeActive())toggleCandidate(id);}
             }
             drawView();clearEvent(e);return;
         }
         if(e.what!=evKeyDown){TView::handleEvent(e);return;}
+        geometry();
+        if(arrangeActive()){
+            syncArrange();
+            if(e.keyDown.keyCode==kbEsc){ar_dtp_selection_reset(&arrangement,doc.dtp_page);arranging=false;status="Object palette";drawView();clearEvent(e);return;}
+            if(e.keyDown.textLength==1&&!(e.keyDown.controlKeyState&(kbCtrlShift|kbAltShift))){
+                char c=e.keyDown.text[0];
+                if(c>='1'&&c<='9')applyArrange(static_cast<ArArrangeMode>(c-'1'));
+                else if(c==' '){if(doc.dtp_selected)toggleCandidate(doc.dtp_selected);}
+                else if(c=='a'||c=='A'){if(!ar_dtp_selection_all(&doc.doc,&arrangement))status="Selection exceeds 128 objects";}
+                else if(c=='n'||c=='N')ar_dtp_selection_reset(&arrangement,doc.dtp_page);
+                else {TView::handleEvent(e);return;}
+                drawView();clearEvent(e);return;
+            }
+            if(e.keyDown.keyCode==kbLeft||e.keyDown.keyCode==kbRight||e.keyDown.keyCode==kbUp||e.keyDown.keyCode==kbDown){clearEvent(e);return;}
+        }
         bool used=true,shift=!!(e.keyDown.controlKeyState&kbShift);
         switch(e.keyDown.keyCode){
         case kbTab:ar_dtp_cycle(&doc,!shift);break;

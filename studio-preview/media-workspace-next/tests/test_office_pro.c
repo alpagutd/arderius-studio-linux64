@@ -1,4 +1,5 @@
 #include "../core/workspace.h"
+#include "../core/resources.h"
 #include "../app/office_tools.h"
 #include "../app/export.h"
 #include "../core/dropmenu.h"
@@ -88,6 +89,86 @@ static void layers(void){
  ar_history_clear(&h);page_free(&d);puts("PASS: named layer order, assignment, visibility, lock, print filter, ARP10 and undo/redo");
 }
 
+typedef struct {uint32_t *pixels;int w,h;ArRect clip;} DamageSurface;
+static void damage_fill(void *v,ArRect r,unsigned color){
+ DamageSurface *s=v;ArRect q;if(!ar_intersect(r,s->clip,&q))return;
+ for(int y=q.y;y<q.y+q.h;y++)for(int x=q.x;x<q.x+q.w;x++)s->pixels[(size_t)y*s->w+x]=color;
+}
+static void damage_text(void *v,int x,int y,const char *s,size_t n,ArTextStyle style){(void)v;(void)x;(void)y;(void)s;(void)n;(void)style;assert(0);}
+static void damage_image(void *v,const ArImage *im,ArTransform t){(void)v;(void)im;(void)t;assert(0);}
+static void damage_shape(void *v,int ellipse,ArTransform t,unsigned color){assert(!ellipse&&!t.angle);damage_fill(v,t.rect,color);}
+static void incremental_arrange(void){
+ PageDoc d;page_init(&d);ArHistory h;ar_history_init(&h,1024*1024);
+ Frame *f=page_add(&d,0,F_RECT,(ArRect){20,20,80,80});assert(f);f->color=0x225599;
+ f=page_add(&d,0,F_RECT,(ArRect){120,60,70,60});assert(f);f->color=0xAACC22;
+ f=page_add(&d,0,F_RECT,(ArRect){55,65,120,120});assert(f);f->color=0x992255;
+ int w=page_canvas_width(&d),height=page_canvas_height(&d);size_t bytes=(size_t)w*height*sizeof(uint32_t);
+ DamageSurface a={malloc(bytes),w,height,{0,0,w,height}},b={malloc(bytes),w,height,{0,0,w,height}};
+ assert(a.pixels&&b.pixels);
+ ArPainter p={&a,damage_fill,damage_text,damage_image,damage_shape};
+ assert(page_render(&d,0,&p,1));
+ ArDtpSelection sel={0};assert(ar_dtp_selection_toggle(&d,&sel,1)&&ar_dtp_selection_toggle(&d,&sel,2));
+ ArDtpArrangePlan *plan=NULL;ArRect damage;
+ assert(ar_dtp_arrange_prepare(&d,&sel,AR_ARR_LEFT,&plan)==AR_DTP_CHANGED);
+ assert(ar_dtp_arrange_damage(plan,&damage)&&damage.x==20&&damage.y==60&&damage.w==170&&damage.h==60);
+ assert(ar_dtp_arrange_commit(&d,&h,plan)==AR_DTP_CHANGED);
+ a.clip=damage;assert(page_render_rect_damage(&d,0,&p,damage));
+ p.ctx=&b;assert(page_render(&d,0,&p,1));
+ assert(!memcmp(a.pixels,b.pixels,bytes)); /* Includes unaffected overlapping foreground rectangle. */
+ assert(page_add(&d,0,F_TEXT,(ArRect){300,100,100,80}));
+ assert(!page_render_rect_damage(&d,0,&p,damage)&&!memcmp(a.pixels,b.pixels,bytes));
+ free(a.pixels);free(b.pixels);ar_history_clear(&h);page_free(&d);
+ puts("PASS: incremental Arrange rectangle redraw exactly equals full render, mixed page fallback");
+}
+
+static void resource_profiles(void){
+ assert(ar_resource_profile(NULL)==AR_RESOURCE_BALANCED&&ar_resource_profile("bad")==AR_RESOURCE_BALANCED);
+ assert(ar_resource_history_budget(ar_resource_profile("low"),4u*1024*1024)==1024u*1024);
+ assert(ar_resource_history_budget(ar_resource_profile("high"),4u*1024*1024)==8u*1024*1024);
+ assert(ar_resource_history_budget(AR_RESOURCE_HIGH,SIZE_MAX)==SIZE_MAX);
+ assert(!ar_resource_keep_preview(AR_RESOURCE_LOW)&&ar_resource_keep_preview(AR_RESOURCE_BALANCED));
+}
+static void prepared_arrange(void){
+ PageDoc d;page_init(&d);ArHistory h;ar_history_init(&h,1024*1024);
+ assert(page_add(&d,0,F_RECT,(ArRect){20,20,40,40}));
+ assert(page_add(&d,0,F_RECT,(ArRect){100,80,40,40}));
+ assert(page_add(&d,0,F_RECT,(ArRect){220,120,40,40}));
+ ArDtpSelection s={0};ar_dtp_selection_reset(&s,0);
+ assert(ar_dtp_action_info(AR_DTP_ARRANGE)&&ar_dtp_selection_all(&d,&s)&&s.count==3);
+ ArDtpArrangePlan *p=NULL;ArDtpGeometryChange delta[3];
+ assert(ar_dtp_arrange_prepare(&d,&s,AR_ARR_LEFT,&p)==AR_DTP_CHANGED&&p);
+ assert(ar_dtp_arrange_changes(p,NULL,0)==2&&ar_dtp_arrange_changes(p,delta,3)==2);
+ assert(delta[0].id==2&&delta[0].before.x==100&&delta[0].after.x==20);
+ assert(!h.count&&page_find(&d,2)->transform.rect.x==100);
+ /* A moved anchor invalidates every dependent primitive. */
+ page_find(&d,1)->transform.rect.x=30;
+ assert(ar_dtp_arrange_commit(&d,&h,p)==AR_DTP_REJECTED&&!h.count&&page_find(&d,2)->transform.rect.x==100);
+ page_find(&d,1)->transform.rect.x=20;
+ assert(ar_dtp_arrange_prepare(&d,&s,AR_ARR_LEFT,&p)==AR_DTP_CHANGED);
+ assert(ar_dtp_arrange_commit(&d,&h,p)==AR_DTP_CHANGED&&h.count==1);
+ assert(page_find(&d,3)->transform.rect.x==20);
+ assert(ar_dtp_action_arrange(&d,&h,&s,AR_ARR_LEFT)==AR_DTP_UNCHANGED&&h.count==1);
+ assert(ar_history_undo(&h,&d)&&page_find(&d,3)->transform.rect.x==220);
+ assert(ar_history_redo(&h,&d)&&page_find(&d,3)->transform.rect.x==20);
+ s.ids[1]=s.ids[0];assert(ar_dtp_action_arrange(&d,&h,&s,AR_ARR_TOP)==AR_DTP_REJECTED&&h.count==1);
+ ar_dtp_selection_reset(&s,0);assert(ar_dtp_selection_toggle(&d,&s,1)&&s.count==1);
+ assert(!ar_dtp_arrange_available(&d,&s,AR_ARR_DIST_X));
+ assert(ar_dtp_arrange_prepare(&d,&s,AR_ARR_RIGHT,&p)==AR_DTP_CHANGED);ar_dtp_arrange_discard(p);
+ assert(page_find(&d,1)->transform.rect.x==20&&h.count==1);
+ /* Reject a batch if history cannot account for it; do not destroy redo. */
+ assert(ar_history_undo(&h,&d));size_t saved=h.bytes;
+ assert(page_add(&d,0,F_RECT,(ArRect){300,140,40,40}));
+ assert(ar_dtp_selection_all(&d,&s)&&s.count==4);h.bytes=SIZE_MAX;
+ assert(ar_dtp_arrange_prepare(&d,&s,AR_ARR_TOP,&p)==AR_DTP_CHANGED);
+ assert(ar_dtp_arrange_commit(&d,&h,p)==AR_DTP_REJECTED&&h.count==1&&h.cursor==0);
+ h.bytes=saved;assert(ar_history_redo(&h,&d)&&page_find(&d,1)->transform.rect.x==20);
+ ar_dtp_selection_reset(&s,0);assert(ar_dtp_selection_toggle(&d,&s,1));
+ for(size_t i=4;i<=AR_DTP_SELECTION_MAX;i++)assert(page_add(&d,0,F_RECT,(ArRect){20,20,40,40}));
+ assert(!ar_dtp_selection_all(&d,&s)&&s.count==1&&s.ids[0]==1);
+ s.count=AR_DTP_SELECTION_MAX+1;assert(ar_dtp_action_arrange(&d,&h,&s,AR_ARR_LEFT)==AR_DTP_REJECTED);
+ ar_history_clear(&h);page_free(&d);
+ puts("PASS: typed selection, prepared change bounds, stale-plan rejection, cancellation, no-op and one-step undo/redo");
+}
 static void integrated_dtp(void){
  PageDoc d;page_init(&d);ArHistory h;ar_history_init(&h,1024*1024);
  Frame *rect=page_add(&d,0,F_RECT,(ArRect){20,20,80,80});assert(rect);uint32_t rid=rect->id;
@@ -141,7 +222,7 @@ int main(void){
  ar_ws_drag_end(&drag,&ws,1);assert(ws.preferred[1]==222&&!drag.pane);
  for(int n=0;n<211;n++)assert(ar_ws_unmap_axis(ar_ws_map_axis(n,211,409),211,409)==n);
  assert(ar_ws_drag_begin(&drag,&ws,AR_WS_LEFT,50,52));assert(ar_ws_drag_update(&drag,&ws,70,52,140)&&ws.preferred[0]==72);ar_ws_drag_end(&drag,&ws,0);assert(ws.preferred[0]==72);
- dependencies();pieces();layers();integrated_dtp();
+ dependencies();pieces();layers();resource_profiles();incremental_arrange();prepared_arrange();integrated_dtp();
  const ArMenuItem a[]={{"Open",1},{"Save",2},{"Exit",3}},b[]={{"Find",4}};const ArMenuGroup groups[]={{"File",a,3},{"Edit",b,1}};ArMenu menu;ar_menu_init(&menu,groups,2);int cmd;assert(ar_menu_key(&menu,68,0,enabled,&cmd)&&menu.hover==0);assert(ar_menu_key(&menu,80,0,enabled,&cmd)&&menu.hover==2);assert(ar_menu_key(&menu,77,0,enabled,&cmd)&&menu.open==1&&menu.hover==0);assert(ar_menu_key(&menu,28,13,enabled,&cmd)&&cmd==4&&menu.open<0);
  size_t at,n;ArWordStats st=ar_word_stats("Stock stock\n\nStockroom, ten.\n");assert(st.words==4&&st.paragraphs==2&&st.lines==4);
  assert(ar_word_find("Stock stock STOCKROOM","stock",1,0,1,&at)&&at==6);assert(!ar_word_find("Stockroom","stock",0,0,1,&at));assert(!ar_word_find("Stock","stock",0,1,0,&at));

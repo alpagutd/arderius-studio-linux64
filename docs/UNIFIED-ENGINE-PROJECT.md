@@ -1,6 +1,7 @@
 # Arderius Unified Engine (AUE) — implementation and research plan
 
-Status: proposed, implementation not yet started as a unified engine.
+Status: DTP vertical slice implemented; shared constraint and resource policy
+adapters implemented. Full Studio-wide rollout remains staged.
 Scope: improve the existing IDE, Word Processor, Spreadsheet, DTP, DAW and
 Video Maker. No CAD product, AI dependency, new UI toolkit, new document
 format or application rewrite. Keep C11/C++14, Lua as an optional client,
@@ -153,6 +154,48 @@ First user-visible milestone: a robust shared Arrange/Align action and accurate
 context controls, not an empty generic engine. Then prioritize grouped
 spreadsheet changes and DTP/RAD placement. Next use Word range reflow and
 DAW/Video snap/trim, keeping their existing output engines authoritative.
+
+### Implemented vertical slice (development branch)
+
+- **M1 / WM2:** DTP action IDs and metadata, typed page-scoped selection (up
+  to 128 editable frames), shared availability and three-way outcomes.
+  Native Object/Arrange tabs and terminal Window > Arrange Palette use the
+  same planner. The original text-dialog and Lua arrange entry points remain
+  compatible. Named Layers uses the same semantic action entry point with its
+  existing text argument adapter. No-op Arrange does not dirty the document.
+- **M2:** `ar_dtp_arrange_prepare`, `ar_dtp_arrange_commit` and
+  `ar_dtp_arrange_discard` expand one action to bounded geometry primitives.
+  Preparation does not mutate the document. Commit rechecks page dimensions,
+  frame identities, protection and the complete original transform read set,
+  and allocates history before applying changes. The plan is synchronous;
+  never retain it across replacement of a document. No generic generation
+  protocol or allocator fault-injection framework exists yet.
+- **M3 (first consumer):** `ar_dtp_arrange_changes` returns changed frame IDs
+  and old/new bounds; `ar_dtp_arrange_damage` returns a conservative union.
+  The native scaled preview reuses its existing buffer for Arrange on
+  axis-aligned rectangle-only pages; redraw intersects the union and preserves
+  layer order. Mixed/rotated/elliptical pages, absent buffers, undo/redo and
+  other actions use the canonical full redraw. Pixel equivalence is tested.
+  Terminal redraw stays full. No claim of generalized invalidation.
+- **M4:** `core/constraints.h` shares integer anchor positioning and
+  nearest/floor grid snapping with DTP, native IDE RAD and the exact integer
+  media time viewport. Original geometry and time units are retained.
+- **M5 (initial policy):** Linux `ARDERIUS_RESOURCE_PROFILE=low|balanced|high`
+  configures soft undo memory budgets at 1/4, original, or 2x respectively
+  for native/TUI Office and native Media/terminal DAW. Low releases the
+  optional native DTP scaled preview buffer after presenting it. The
+  document, alignment behavior and authoritative PDF/export are unchanged.
+  The latest undo action is retained even above the soft budget. IDE resource
+  integration, background work budgets and benchmark measurements remain open.
+- **M6:** additional Word/Sheet/IDE/DAW/Video command families and full
+  cross-frontend dependency consumers remain to be migrated.
+
+The three profile names are optional process environment values; invalid
+names select balanced. For example:
+```sh
+ARDERIUS_RESOURCE_PROFILE=low ./build/linux64/arderius-office-tui
+```
+There is no extra mandatory runtime dependency or file-format change.
 
 ## 5. Evaluation protocol for a research jury
 

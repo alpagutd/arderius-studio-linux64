@@ -7,7 +7,38 @@ int change_sheet_style(PageDoc *,ArHistory *,ArSheetStyle);
 int change_font(PageDoc *,ArHistory *,uint32_t,size_t,size_t,const char *);
 int change_format(PageDoc *,ArHistory *,uint32_t,size_t,size_t,ArFormat,unsigned);
 int change_paragraph_preset(PageDoc *,ArHistory *,uint32_t,size_t,size_t,ArParagraphPreset);
-/* Explicit object IDs on one page. See change_arrange_objects for syntax. */
+/* First Unified Engine command family: stable action ID and typed payload.
+ * UI selection is transient; no model mutation occurs while editing it. */
+typedef enum { AR_ARR_LEFT,AR_ARR_HCENTER,AR_ARR_RIGHT,AR_ARR_TOP,AR_ARR_VCENTER,AR_ARR_BOTTOM,AR_ARR_DIST_X,AR_ARR_DIST_Y,AR_ARR_SNAP,AR_ARR_COUNT } ArArrangeMode;
+enum { AR_DTP_SELECTION_MAX=128 };
+typedef struct { uint32_t ids[AR_DTP_SELECTION_MAX]; size_t count; uint32_t page; } ArDtpSelection;
+typedef enum { AR_DTP_ARRANGE=1, AR_DTP_NAMED_LAYERS=2 } ArDtpAction;
+#define AR_DTP_ARRANGE_LABEL "Arrange Objects..."
+#define AR_DTP_LAYERS_LABEL "Named Layers..."
+typedef struct { ArDtpAction id; const char *label; const char *key; } ArDtpActionInfo;
+typedef enum { AR_DTP_REJECTED=0, AR_DTP_UNCHANGED=1, AR_DTP_CHANGED=2 } ArDtpActionResult;
+const ArDtpActionInfo *ar_dtp_action_info(ArDtpAction);
+int ar_dtp_action_available(const PageDoc *,uint32_t page,ArDtpAction);
+const char *ar_arrange_label(ArArrangeMode);
+int ar_dtp_selection_contains(const ArDtpSelection *,uint32_t);
+void ar_dtp_selection_reset(ArDtpSelection *,uint32_t page);
+int ar_dtp_selection_toggle(const PageDoc *,ArDtpSelection *,uint32_t id);
+int ar_dtp_selection_all(const PageDoc *,ArDtpSelection *);
+void ar_dtp_selection_prune(const PageDoc *,ArDtpSelection *);
+int ar_dtp_arrange_available(const PageDoc *,const ArDtpSelection *,ArArrangeMode);
+/* A prepared operation is a bounded, read-only plan until commit.
+ * Commit consumes the plan on either result; discard cancels it.
+ * Inspect only the actually moved frames for preview/invalidation. */
+typedef struct ArDtpArrangePlan ArDtpArrangePlan;
+typedef struct {uint32_t id; ArRect before,after;} ArDtpGeometryChange;
+ArDtpActionResult ar_dtp_arrange_prepare(PageDoc *,const ArDtpSelection *,ArArrangeMode,ArDtpArrangePlan **);
+size_t ar_dtp_arrange_changes(const ArDtpArrangePlan *,ArDtpGeometryChange *,size_t);
+int ar_dtp_arrange_damage(const ArDtpArrangePlan *,ArRect *);
+void ar_dtp_arrange_discard(ArDtpArrangePlan *);
+ArDtpActionResult ar_dtp_arrange_commit(PageDoc *,ArHistory *,ArDtpArrangePlan *);
+ArDtpActionResult ar_dtp_action_arrange(PageDoc *,ArHistory *,const ArDtpSelection *,ArArrangeMode);
+ArDtpActionResult ar_dtp_action_text(PageDoc *,ArHistory *,uint32_t page,ArDtpAction,const char *);
+ /* Compatibility adapters for the existing CLI/Lua/dialog callers. */
 int change_named_layers(PageDoc *,ArHistory *,const char *);
 int change_arrange_objects(PageDoc *,ArHistory *,uint32_t,const char *);
 int change_text_with_rich(PageDoc *,ArHistory *,uint32_t,size_t,size_t,const char *,size_t,const ArRich *);

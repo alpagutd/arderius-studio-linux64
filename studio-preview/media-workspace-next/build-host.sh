@@ -54,7 +54,15 @@ cc "${FLAGS[@]}" -DAR_HOST_TEST -Itests/mock "${COMMON[@]}" tests/test_table_gua
 echo "===== WORKSPACE PALETTE AND LAYOUT REGRESSION ====="
 mkdir -p palettes-test
 cc "${FLAGS[@]}" -DAR_HOST_TEST -Itests/mock "${COMMON[@]}" tests/test_palettes.c main-mock.o -lm -o test-palettes
-(cd palettes-test && ../test-palettes)
+(cd palettes-test && ARDERIUS_RESOURCE_PROFILE=balanced ../test-palettes)
+for profile in low high; do
+    mkdir "palettes-$profile"
+    (cd "palettes-$profile" && ARDERIUS_RESOURCE_PROFILE="$profile" ../test-palettes)
+    for file in document.arp worksheet.arp studio.arp document.pdf; do
+        cmp "palettes-test/$file" "palettes-$profile/$file"
+    done
+done
+echo "PASS: resource profiles preserve exact native Office ARP and PDF output"
 if command -v pdfinfo >/dev/null; then
     pdfinfo palettes-test/document.pdf | grep -E "^Page size: +595\.276 x 419\.528 pts"
 fi

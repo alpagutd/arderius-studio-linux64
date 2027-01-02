@@ -21,6 +21,7 @@
 extern "C" {
 #include "../../../studio-preview/media-workspace-next/media/core/session.h"
 #include "../../../studio-preview/media-workspace-next/media/core/analysis.h"
+#include "../../../studio-preview/media-workspace-next/core/resources.h"
 }
 #include "ui.h"
 #include "../vst3/catalog.h"
@@ -41,7 +42,7 @@ enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZ
 struct Session {
     ArTimeline timeline;ArSong song;ard_vst3::Rack rack;ArHistory history;ArSessionTarget target{&timeline,&song};
     std::string path,transport;bool dirty=false,transportActive=false;uint64_t transportSample=0;
-    Session(){ar_timeline_init(&timeline);ar_song_init(&song);ar_history_init(&history,2*1024*1024);}
+    Session(){ar_timeline_init(&timeline);ar_song_init(&song);ar_history_init(&history,ar_resource_history_budget(ar_resource_profile(std::getenv("ARDERIUS_RESOURCE_PROFILE")),2*1024*1024));}
     ~Session(){ar_history_clear(&history);ar_timeline_free(&timeline);ar_song_free(&song);}
     void reset(){ar_history_clear(&history);ar_timeline_free(&timeline);ar_song_free(&song);rack.clear();path.clear();dirty=false;}
     bool open(const char *p){

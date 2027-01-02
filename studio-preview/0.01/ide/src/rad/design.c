@@ -1,4 +1,5 @@
 #include "design.h"
+#include "constraints.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -24,15 +25,14 @@ int rad_design_record(ArHistory *h,RadDesign d,RadSnapshot *s,int changed){
 }
 int rad_design_undo(ArHistory *h,RadDesign d,int redo){return redo?ar_history_redo(h,&d):ar_history_undo(h,&d);}
 static int bounded(int v,int lo,int hi){return v<lo?lo:v>hi?hi:v;}
-static int snap(int v,int grid){if(grid>1&&v>=0)return ((v+grid/2)/grid)*grid;return v;}
 int rad_design_geometry(RadForm *f,size_t i,int x,int y,int w,int h,int grid){
  if(!f||i>=f->count||grid<1||grid>1024)return 0;RadComponent *c=f->components+i;
- w=bounded(snap(bounded(w,1,f->width),grid),1,f->width);h=bounded(snap(bounded(h,1,f->height),grid),1,f->height);
- x=bounded(snap(bounded(x,0,f->width),grid),0,f->width-w);y=bounded(snap(bounded(y,0,f->height),grid),0,f->height-h);
+ w=bounded(ar_constraint_snap_i(bounded(w,1,f->width),grid),1,f->width);h=bounded(ar_constraint_snap_i(bounded(h,1,f->height),grid),1,f->height);
+ x=bounded(ar_constraint_snap_i(bounded(x,0,f->width),grid),0,f->width-w);y=bounded(ar_constraint_snap_i(bounded(y,0,f->height),grid),0,f->height-h);
  if(c->x==x&&c->y==y&&c->width==w&&c->height==h)return 0;c->x=x;c->y=y;c->width=w;c->height=h;return 1;
 }
 int rad_design_align(RadForm *f,size_t i,int a){if(!f||i>=f->count||a<0||a>5)return 0;RadComponent *c=f->components+i;int x=c->x,y=c->y;
- switch(a){case 0:x=0;break;case 1:x=f->width-c->width;break;case 2:y=0;break;case 3:y=f->height-c->height;break;case 4:x=(f->width-c->width)/2;break;case 5:y=(f->height-c->height)/2;break;}return rad_design_geometry(f,i,x,y,c->width,c->height,1);
+ switch(a){case 0:x=ar_constraint_anchor(0,f->width,c->width,AR_ANCHOR_START);break;case 1:x=ar_constraint_anchor(0,f->width,c->width,AR_ANCHOR_END);break;case 2:y=ar_constraint_anchor(0,f->height,c->height,AR_ANCHOR_START);break;case 3:y=ar_constraint_anchor(0,f->height,c->height,AR_ANCHOR_END);break;case 4:x=ar_constraint_anchor(0,f->width,c->width,AR_ANCHOR_CENTER);break;case 5:y=ar_constraint_anchor(0,f->height,c->height,AR_ANCHOR_CENTER);break;}return rad_design_geometry(f,i,x,y,c->width,c->height,1);
 }
 int rad_design_order(RadForm *f,int *selected,int front){if(!f||!selected||*selected<0||(size_t)*selected>=f->count)return 0;size_t i=(size_t)*selected,j=front?f->count-1:0;if(i==j)return 0;RadComponent c=f->components[i];if(front)memmove(f->components+i,f->components+i+1,(j-i)*sizeof c);else memmove(f->components+1,f->components,i*sizeof c);f->components[j]=c;*selected=(int)j;return 1;}
 int rad_design_duplicate(RadForm *f,int *selected){if(!f||!selected||*selected<0||(size_t)*selected>=f->count)return 0;RadComponent c=f->components[*selected];char *caption=copy(c.caption);if(!caption)return 0;

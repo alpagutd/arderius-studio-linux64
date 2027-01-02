@@ -21,6 +21,14 @@ with tempfile.TemporaryDirectory(prefix="ard-dtp-pty-") as tmp:
         t.pump(.3)
         t.send(b"\x1b[C") # move selected frame by 8 units
         t.pump(.2)
+        # One frame: alignment uses page anchors. Undo restores x=18.
+        t.send(b"\x1bw");t.pump(.3)
+        t.send(b"a");t.wait_screen("Arrange / select objects")
+        t.send(b"a");t.wait_screen("Selected: 1")
+        t.send(b"1");t.wait_screen("Objects arranged")
+        t.send(b"1");t.wait_screen("Objects already arranged")
+        t.send(b"\x1b");t.pump(.3)
+        t.send(b"\x1a");t.pump(.3) # Ctrl+Z
         mark=t.send(b"\x1bOS") # F4 edit story
         t.wait_for(b"Editing",mark)
         t.send(b"Hello DTP")

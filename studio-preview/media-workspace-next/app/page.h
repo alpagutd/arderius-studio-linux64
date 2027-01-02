@@ -80,4 +80,8 @@ int page_table_grid(const Frame *f,ArTableGrid *g);
 int page_table_rect(const Frame *f,uint32_t row,uint32_t col,ArRect *cell);
 int page_table_hit(const Frame *f,int x,int y,uint32_t *row,uint32_t *col);
 int page_render(PageDoc *d,uint32_t pg,ArPainter *p,int guides);
+/* Incremental preview for axis-aligned rectangle-only pages. The caller must clip every rectangle
+ * to damage and retain the previous full preview outside damage. Returns 0
+ * without painting when a visible non-rectangle or rotated object requires full rendering. */
+int page_render_rect_damage(PageDoc *,uint32_t,ArPainter *,ArRect damage);
 #endif
