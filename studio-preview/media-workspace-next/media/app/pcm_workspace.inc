@@ -82,6 +82,7 @@ static int pcm_poll(void){
     char b[150];if(st.state==AR_PLAY_STARTING)snprintf(b,sizeof b,"Starting ALSA PCM...");
     else if(st.delay_known)snprintf(b,sizeof b,"%s | Queue %.1fms | Buf %.1fms | XRUN %u",st.state==AR_PLAY_DRAINING?"DRAIN":"ALSA PLAY",st.delay_frames*1000.0/AR_RATE,st.buffer_frames*1000.0/AR_RATE,st.xruns);
     else snprintf(b,sizeof b,"ALSA PLAY | Queue unknown | Buf %.1fms | XRUN %u",st.buffer_frames*1000.0/AR_RATE,st.xruns);
+    {size_t n=strlen(b);snprintf(b+n,sizeof b-n," | R %u/%u | Starve %u",st.render_queue_frames,st.render_queue_capacity,st.render_starvations);}
     if(st.loop_count){size_t n=strlen(b);snprintf(b+n,sizeof b-n," | Loop %llu",(unsigned long long)st.loop_count);}
     msg(b);return 1;
 }

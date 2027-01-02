@@ -33,9 +33,16 @@ typedef struct {
     const char *(*strerror)(int);
     int (*error_handler)(AlsaErrorHandler);
 } Alsa;
+#define AR_PLAY_QUEUE_BLOCKS 4u
+typedef struct {unsigned n;int16_t samples[AR_BLOCK*2];ArMixMeters meters;} RenderBlock;
 struct ArPlayback {
     pthread_t thread;
     pthread_mutex_t lock;
+    pthread_cond_t wake;
+    RenderBlock queue[AR_PLAY_QUEUE_BLOCKS];
+    unsigned head,count,block;
+    int render_done,render_failed;
+    char render_error[160];
     ArTimeline timeline;
     ArSong song;
     ArMixer mixer;
@@ -97,19 +104,67 @@ static void error_alsa(ArPlayback *p,Alsa *a,const char *op,int rc){
     char text[160];snprintf(text,sizeof text,"%s: %s",op,a->strerror(rc));publish_state(p,AR_PLAY_ERROR,text);
 }
 static void nap(void){const struct timespec dt={0,5000000};nanosleep(&dt,NULL);}
+/* Producer: exclusive owner of files, synth and effect context. The PCM
+ * consumer never seeks, decodes, mixes or calls plugin IPC. Tail is only
+ * published after a complete render; head/count are protected by lock. */
+static void render_end(ArPlayback *p,const char *error){
+    pthread_mutex_lock(&p->lock);
+    p->render_done=1;p->render_failed=error!=NULL;
+    if(error)snprintf(p->render_error,sizeof p->render_error,"%s",error);
+    pthread_cond_broadcast(&p->wake);pthread_mutex_unlock(&p->lock);
+}
+static unsigned elapsed_us(struct timespec a,struct timespec b){
+    int64_t sec=(int64_t)b.tv_sec-a.tv_sec;
+    int64_t ns=(int64_t)b.tv_nsec-a.tv_nsec;
+    if(sec<0||sec>UINT_MAX/1000000u)return sec<0?0:UINT_MAX;
+    int64_t us=sec*1000000+ns/1000;
+    return us<0?0:us>UINT_MAX?UINT_MAX:(unsigned)us;
+}
+static void *render_run(void *arg){
+    ArPlayback *p=arg;ArMedia media={0};ArSynth synth;ar_synth_init(&synth);
+    const char *error=NULL;uint64_t at=p->start;
+    if(stopping(p))goto done;
+    if(!ar_session_media_audio(&media,&synth,&p->timeline,&p->song)){error="Cannot open or prepare audio/MIDI sources";goto done;}
+    if(p->end>ar_media_duration(&media)){error="Playback range exceeds prepared media";goto done;}
+    ar_media_cache_enable(&media,AR_PCM_CACHE_BUDGET);
+    if(p->insert_prepare)p->insert_prepare(p->insert_ctx);
+    if(p->insert_process)ar_media_insert(&media,p->insert_ctx,p->insert_process);
+    while(at<p->end){
+        pthread_mutex_lock(&p->lock);
+        while(p->count==AR_PLAY_QUEUE_BLOCKS&&!p->stop)pthread_cond_wait(&p->wake,&p->lock);
+        if(p->stop){pthread_mutex_unlock(&p->lock);break;}
+        unsigned tail=(p->head+p->count)%AR_PLAY_QUEUE_BLOCKS;
+        pthread_mutex_unlock(&p->lock);
+        RenderBlock *b=&p->queue[tail];b->n=p->end-at<p->block?(unsigned)(p->end-at):p->block;
+        struct timespec t0={0},t1={0};int timed=clock_gettime(CLOCK_MONOTONIC,&t0)==0;
+        controls(p,&media);
+        if(!ar_mix_levels(&media,at,b->n,b->samples,&b->meters)){error="PCM render failed (source changed or missing)";break;}
+        unsigned us=timed&&clock_gettime(CLOCK_MONOTONIC,&t1)==0?elapsed_us(t0,t1):0;
+        /* Consumer may move head while this free tail is rendered, but
+           (head+count)%capacity is unchanged until producer publishes. */
+        pthread_mutex_lock(&p->lock);
+        if(p->stop){pthread_mutex_unlock(&p->lock);break;}
+        p->count++;p->status.render_queue_frames+=b->n;
+        if(p->status.render_queue_frames>p->status.render_queue_peak)p->status.render_queue_peak=p->status.render_queue_frames;
+        p->status.frames_rendered+=b->n;if(us>p->status.render_max_us)p->status.render_max_us=us;
+        ar_media_cache_stats(&media,&p->status.cache);p->status.sequence++;
+        at+=b->n;if(p->loop&&at==p->end)at=p->begin;
+        pthread_cond_broadcast(&p->wake);pthread_mutex_unlock(&p->lock);
+    }
+done:
+    ar_media_close(&media);ar_synth_free(&synth);render_end(p,error);return NULL;
+}
+/* PCM consumer. A bounded two-block startup prefill avoids sending the first
+ * period before sources are ready. Four queued blocks max, plus one local
+ * in-flight copy. No allocation, disk I/O or insert processing in this loop. */
 static void *run(void *arg){
-    ArPlayback *p=arg;Alsa a={0};Pcm *pcm=NULL;ArMedia media={0};ArSynth synth;
-    ar_synth_init(&synth);int rc,drained=0,locked=0,quiet=0;uint64_t at=p->start,written=0;
+    ArPlayback *p=arg;Alsa a={0};Pcm *pcm=NULL;pthread_t renderer;
+    int rc,drained=0,locked=0,quiet=0,render_started=0;uint64_t written=0;
     if(pthread_mutex_trylock(&device_lock)){publish_state(p,AR_PLAY_ERROR,"Another PCM playback session is active");goto done;}
     locked=1;
     if(!load_alsa(&a)){publish_state(p,AR_PLAY_ERROR,"Optional ALSA runtime (libasound.so.2) is unavailable");goto done;}
     quiet=a.error_handler(quiet_alsa)>=0;
     if(stopping(p))goto stopped;
-    if(!ar_session_media_audio(&media,&synth,&p->timeline,&p->song)){publish_state(p,AR_PLAY_ERROR,"Cannot open or prepare audio/MIDI sources");goto done;}
-    if(p->insert_prepare)p->insert_prepare(p->insert_ctx);
-    if(p->insert_process)ar_media_insert(&media,p->insert_ctx,p->insert_process);
-    if(stopping(p))goto stopped;
-    /* playback=0, nonblock=1, RW_INTERLEAVED=3 (public ALSA enums). */
     rc=a.open(&pcm,p->device,0,1);
     if(rc<0){error_alsa(p,&a,"ALSA device",rc);goto done;}
     rc=a.set_params(pcm,a.format_value("S16_LE"),3,2,AR_RATE,1,p->latency*1000);
@@ -117,35 +172,41 @@ static void *run(void *arg){
     unsigned long buffer=0,period=0;
     rc=a.get_params(pcm,&buffer,&period);
     if(rc<0||!period){publish_state(p,AR_PLAY_ERROR,"ALSA period configuration unavailable");goto done;}
-    unsigned block=period>AR_BLOCK?AR_BLOCK:(unsigned)period;
+    p->block=period>AR_BLOCK?AR_BLOCK:(unsigned)period;
     pthread_mutex_lock(&p->lock);
     p->status.buffer_frames=uframes(buffer);p->status.period_frames=uframes(period);
+    p->status.render_queue_capacity=p->block*AR_PLAY_QUEUE_BLOCKS;
     pthread_mutex_unlock(&p->lock);
+    if(pthread_create(&renderer,NULL,render_run,p)){publish_state(p,AR_PLAY_ERROR,"Cannot start render worker");goto done;}
+    render_started=1;
+    pthread_mutex_lock(&p->lock);
+    while(p->count<2&&!p->render_done&&!p->stop)pthread_cond_wait(&p->wake,&p->lock);
+    int stop=p->stop;pthread_mutex_unlock(&p->lock);if(stop)goto stopped;
     publish_state(p,AR_PLAY_RUNNING,NULL);
-    uint64_t end=p->end;
-    if(end>ar_media_duration(&media)){publish_state(p,AR_PLAY_ERROR,"Playback range exceeds prepared media");goto done;}
-    while(at<end&&!stopping(p)){
-        unsigned n=end-at<block?(unsigned)(end-at):block;
-        int16_t samples[AR_BLOCK*2];ArMixMeters meters;
-        controls(p,&media);
-        if(!ar_mix_levels(&media,at,n,samples,&meters)){publish_state(p,AR_PLAY_ERROR,"PCM render failed (source changed or missing)");goto done;}
-        unsigned sent=0;
+    for(;;){
+        RenderBlock b;
+        pthread_mutex_lock(&p->lock);
+        if(!p->count&&!p->render_done&&!p->stop&&written&&p->status.render_starvations<UINT_MAX){p->status.render_starvations++;p->status.sequence++;}
+        while(!p->count&&!p->render_done&&!p->stop)pthread_cond_wait(&p->wake,&p->lock);
+        if(p->stop){pthread_mutex_unlock(&p->lock);goto stopped;}
+        if(p->render_failed){char error[160];snprintf(error,sizeof error,"%s",p->render_error);pthread_mutex_unlock(&p->lock);publish_state(p,AR_PLAY_ERROR,error);goto done;}
+        if(!p->count){pthread_mutex_unlock(&p->lock);break;}
+        b=p->queue[p->head];p->head=(p->head+1)%AR_PLAY_QUEUE_BLOCKS;p->count--;
+        p->status.render_queue_frames-=b.n;pthread_cond_broadcast(&p->wake);pthread_mutex_unlock(&p->lock);
+        unsigned sent=0,n=b.n;
         while(sent<n&&!stopping(p)){
-            long got=a.writei(pcm,samples+sent*2,n-sent);
-            if(got>0){if((unsigned long)got>n-sent){publish_state(p,AR_PLAY_ERROR,"Invalid PCM write count");goto done;}sent+=(unsigned)got;stats(p,&a,pcm,written+sent,&meters);}
+            long got=a.writei(pcm,b.samples+sent*2,n-sent);
+            if(got>0){if((unsigned long)got>n-sent){publish_state(p,AR_PLAY_ERROR,"Invalid PCM write count");goto done;}sent+=(unsigned)got;stats(p,&a,pcm,written+sent,&b.meters);}
             else if(got==0||got==-EAGAIN){rc=a.wait(pcm,20);if(rc<0&&rc!=-EINTR&&rc!=-EPIPE&&rc!=-ESTRPIPE){error_alsa(p,&a,"ALSA wait",rc);goto done;}if(rc==0)nap();}
             else if(got==-EINTR)continue;
             else if(got==-EPIPE||got==-ESTRPIPE){
-                pthread_mutex_lock(&p->lock);p->status.xruns++;pthread_mutex_unlock(&p->lock);
+                pthread_mutex_lock(&p->lock);if(p->status.xruns<UINT_MAX)p->status.xruns++;pthread_mutex_unlock(&p->lock);
                 rc=a.prepare(pcm);if(rc<0){error_alsa(p,&a,"ALSA recovery",rc);goto done;}
             }else{error_alsa(p,&a,"ALSA write",(int)got);goto done;}
         }
-        at+=sent;written+=sent;
-        if(p->loop&&at==end)at=p->begin;
+        written+=sent;if(stopping(p))goto stopped;
     }
-    if(stopping(p))goto stopped;
     publish_state(p,AR_PLAY_DRAINING,NULL);
-    /* Non-blocking drain. Allow the last submitted audio to finish. */
     for(;;){
         if(stopping(p))goto stopped;
         rc=a.drain(pcm);
@@ -154,7 +215,7 @@ static void *run(void *arg){
         stats(p,&a,pcm,written,NULL);nap();
     }
     pthread_mutex_lock(&p->lock);
-    p->status.position=p->status.submitted=at;p->status.delay_frames=0;p->status.delay_known=1;
+    p->status.position=p->status.submitted=range_position(p,written);p->status.delay_frames=0;p->status.delay_known=1;
     memset(&p->status.meters,0,sizeof p->status.meters);
     pthread_mutex_unlock(&p->lock);
     publish_state(p,AR_PLAY_FINISHED,NULL);goto done;
@@ -162,7 +223,11 @@ stopped:
     publish_state(p,AR_PLAY_STOPPED,NULL);
 done:
     if(pcm){if(!drained)a.drop(pcm);a.close(pcm);}
-    ar_media_close(&media);ar_synth_free(&synth);
+    if(render_started){
+        pthread_mutex_lock(&p->lock);p->stop=1;pthread_cond_broadcast(&p->wake);pthread_mutex_unlock(&p->lock);
+        pthread_join(renderer,NULL);
+    }
+    pthread_mutex_lock(&p->lock);p->count=0;p->status.render_queue_frames=0;pthread_mutex_unlock(&p->lock);
     if(quiet)a.error_handler(NULL);
     if(a.lib)dlclose(a.lib);
     if(locked)pthread_mutex_unlock(&device_lock);
@@ -172,13 +237,13 @@ static ArPlayback *play_start(const ArTimeline *t,const ArSong *s,uint64_t start
     if(!t||!s||!ar_timeline_valid(t)||!ar_song_valid(s)||latency_ms<10||latency_ms>500||begin>start||start>=end||end>ar_session_duration(t,s))return NULL;
     ArPlayback *p=calloc(1,sizeof *p);if(!p)return NULL;
     ar_timeline_init(&p->timeline);ar_song_init(&p->song);
-    int locked=pthread_mutex_init(&p->lock,NULL)==0;
+    int locked=pthread_mutex_init(&p->lock,NULL)==0;int ready=locked&&pthread_cond_init(&p->wake,NULL)==0;
     p->device=strdup(device&&*device?device:"default");
     p->insert_ctx=ctx;p->insert_prepare=prepare;p->insert_process=process;
     p->start=start;p->begin=begin;p->end=end;p->loop=!!loop;p->latency=latency_ms;p->mixer=t->mixer;p->tm=t->mute;p->ts=t->solo;p->sm=s->mute;p->ss=s->solo;
     p->status.state=AR_PLAY_STARTING;p->status.position=p->status.submitted=start;p->status.end=end;p->status.sequence=1;
-    if(locked&&p->device&&ar_timeline_clone(&p->timeline,t)&&ar_song_clone(&p->song,s)&&pthread_create(&p->thread,NULL,run,p)==0)return p;
-    ar_timeline_free(&p->timeline);ar_song_free(&p->song);if(locked)pthread_mutex_destroy(&p->lock);free(p->device);free(p);return NULL;
+    if(ready&&p->device&&ar_timeline_clone(&p->timeline,t)&&ar_song_clone(&p->song,s)&&pthread_create(&p->thread,NULL,run,p)==0)return p;
+    ar_timeline_free(&p->timeline);ar_song_free(&p->song);if(ready)pthread_cond_destroy(&p->wake);if(locked)pthread_mutex_destroy(&p->lock);free(p->device);free(p);return NULL;
 }
 ArPlayback *ar_play_start_insert(const ArTimeline *t,const ArSong *s,uint64_t start,const char *device,unsigned latency_ms,void *ctx,void (*prepare)(void *),ArInsertProcess process){
     if(!t||!s||!ar_timeline_valid(t)||!ar_song_valid(s))return NULL;
@@ -203,10 +268,10 @@ void ar_play_status(ArPlayback *p,ArPlaybackStatus *s){
 }
 void ar_play_stop(ArPlayback *p){
     if(!p)return;
-    pthread_mutex_lock(&p->lock);p->stop=1;pthread_mutex_unlock(&p->lock);
+    pthread_mutex_lock(&p->lock);p->stop=1;pthread_cond_broadcast(&p->wake);pthread_mutex_unlock(&p->lock);
 }
 void ar_play_free(ArPlayback *p){
     if(!p)return;
     ar_play_stop(p);pthread_join(p->thread,NULL);
-    pthread_mutex_destroy(&p->lock);ar_timeline_free(&p->timeline);ar_song_free(&p->song);free(p->device);free(p);
+    pthread_cond_destroy(&p->wake);pthread_mutex_destroy(&p->lock);ar_timeline_free(&p->timeline);ar_song_free(&p->song);free(p->device);free(p);
 }

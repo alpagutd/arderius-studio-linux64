@@ -8,17 +8,21 @@ typedef struct ArPlayback ArPlayback;
 enum { AR_PLAY_STARTING=1, AR_PLAY_RUNNING, AR_PLAY_DRAINING, AR_PLAY_STOPPED, AR_PLAY_FINISHED, AR_PLAY_ERROR };
 typedef struct {
     int state, delay_known;
-    uint64_t position, end, submitted, sequence, frames_written, loop_count;
+    uint64_t position, end, submitted, sequence, frames_written, loop_count, frames_rendered;
     unsigned delay_frames, buffer_frames, period_frames, xruns;
+    /* Render look-ahead queue excludes the currently submitted block.
+       Starvations are waits for render, separate from device XRUNs. */
+    unsigned render_queue_frames, render_queue_peak, render_queue_capacity, render_starvations, render_max_us;
+    ArPcmCacheStats cache;
     ArMixMeters meters;
     char error[160];
 } ArPlaybackStatus;
-/* Optional runtime ALSA. Worker owns all file and PCM handles, never UI models.
+/* Optional runtime ALSA. Separate render and PCM workers own their handles, never UI models.
    Arrangement edits take effect on restart; live channel controls update per block. */
 ArPlayback *ar_play_start(const ArTimeline *,const ArSong *,uint64_t start,
                           const char *device,unsigned latency_ms);
 /* Optional insert context belongs to caller until ar_play_free joins.
-   prepare and process run on the playback thread before output / per block. */
+   prepare and process run on the render thread before output / per block. */
 ArPlayback *ar_play_start_insert(const ArTimeline *,const ArSong *,uint64_t start,
                                  const char *device,unsigned latency_ms,void *ctx,
                                  void (*prepare)(void *),ArInsertProcess process);

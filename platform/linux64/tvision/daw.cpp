@@ -479,7 +479,9 @@ class DawApp:public TApplication{
         if(p.state==AR_PLAY_STARTING)std::snprintf(msg,sizeof msg,"Starting ALSA PCM...");
         else if(p.delay_known)std::snprintf(msg,sizeof msg,"%s %.2fs | Queue %.1fms | Buf %.1fms | XRUN %u",p.state==AR_PLAY_DRAINING?"DRAIN":"PLAY",static_cast<double>(p.position)/AR_RATE,p.delay_frames*1000.0/AR_RATE,p.buffer_frames*1000.0/AR_RATE,p.xruns);
         else std::snprintf(msg,sizeof msg,"PLAY %.2fs | Queue unknown | Buf %.1fms | XRUN %u",static_cast<double>(p.position)/AR_RATE,p.buffer_frames*1000.0/AR_RATE,p.xruns);
-        s.transport=msg;if(s.loop.kind!=AR_LOOP_NONE)s.transport+=" | LOOP "+std::to_string(p.loop_count);if(fxRun&&fxRun->faults())s.transport+=" | FX! "+std::to_string(fxRun->faults());
+        s.transport=msg;
+        s.transport+=" | R "+std::to_string(p.render_queue_frames)+"/"+std::to_string(p.render_queue_capacity)+" | Starve "+std::to_string(p.render_starvations);
+        if(s.loop.kind!=AR_LOOP_NONE)s.transport+=" | LOOP "+std::to_string(p.loop_count);if(fxRun&&fxRun->faults())s.transport+=" | FX! "+std::to_string(fxRun->faults());
         if(mixer&&p.state!=AR_PLAY_STARTING)mixer->liveTransport(p.meters);
         redraw();
     }

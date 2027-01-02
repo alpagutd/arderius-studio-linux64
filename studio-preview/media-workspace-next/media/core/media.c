@@ -39,7 +39,49 @@ int ar_source_video(ArSource *s,uint64_t at,unsigned char *bgr){return s->file&&
 static int media_open(ArMedia *m,const ArTimeline *t,int audioOnly){memset(m,0,sizeof *m);if(!ar_timeline_valid(t))return 0;m->timeline=t;m->count=t->count;if(!m->count)return 1;m->sources=calloc(m->count,sizeof *m->sources);if(!m->sources)return 0;for(size_t i=0;i<m->count;i++){const ArClip *c=t->clips+i;if(audioOnly&&c->kind==AR_VIDEO)continue;if(!ar_source_open(&m->sources[i],c->kind,c->path)||c->in>m->sources[i].ticks||c->len>m->sources[i].ticks-c->in){ar_media_close(m);return 0;}}return 1;}
 int ar_media_open(ArMedia *m,const ArTimeline *t){return media_open(m,t,0);}
 int ar_media_open_audio(ArMedia *m,const ArTimeline *t){return media_open(m,t,1);}
-void ar_media_close(ArMedia *m){if(m->sources){for(size_t i=0;i<m->count;i++)ar_source_close(m->sources+i);free(m->sources);}memset(m,0,sizeof *m);}
+/* Small LRU of decoded stereo PCM pages; indexed by source and absolute
+ * source frame. Allocated once per playback, released with its media.
+ * Page fetches still use the canonical file ABI, no shared file handles. */
+#define AR_PCM_PAGE 4096u
+#define AR_PCM_CACHE_MAX 16u
+typedef struct {size_t source;uint64_t from,stamp;unsigned n;int16_t pcm[AR_PCM_PAGE*2];} ArPcmPage;
+struct ArPcmCache {size_t count;uint64_t clock;ArPcmCacheStats stats;ArPcmPage pages[];};
+int ar_media_cache_enable(ArMedia *m,size_t budget){
+ if(!m||m->pcm_cache||!m->sources||budget<sizeof(ArPcmCache)+sizeof(ArPcmPage))return 0;
+ size_t audio=0;for(size_t i=0;i<m->count;i++)if(m->sources[i].kind==AR_AUDIO&&audio<AR_PCM_CACHE_MAX)audio++;
+ if(!audio)return 0;size_t count=(budget-sizeof(ArPcmCache))/sizeof(ArPcmPage);
+ if(count>AR_PCM_CACHE_MAX)count=AR_PCM_CACHE_MAX;if(count>audio*2)count=audio*2;
+ size_t bytes=sizeof(ArPcmCache)+count*sizeof(ArPcmPage);
+ ArPcmCache *c=calloc(1,bytes);if(!c)return 0;c->count=count;c->stats.bytes=bytes;m->pcm_cache=c;return 1;
+}
+void ar_media_cache_stats(const ArMedia *m,ArPcmCacheStats *out){
+ if(out){if(m&&m->pcm_cache)*out=m->pcm_cache->stats;else memset(out,0,sizeof *out);}
+}
+static int media_audio(ArMedia *m,size_t source,uint64_t at,unsigned n,int16_t *out){
+ ArSource *s=m->sources+source;ArPcmCache *c=m->pcm_cache;
+ if(!c)return ar_source_audio(s,at,n,out);
+ if(!s->file||s->kind!=AR_AUDIO||at>s->ticks||n>s->ticks-at||n>AR_BLOCK)return 0;
+ while(n){
+  uint64_t from=at/AR_PCM_PAGE*AR_PCM_PAGE;ArPcmPage *page=NULL,*old=c->pages;
+  for(size_t i=0;i<c->count;i++){ArPcmPage *p=c->pages+i;
+   if(p->n&&p->source==source&&p->from==from){page=p;break;}
+   if(!p->n||p->stamp<old->stamp)old=p;
+  }
+  if(page)c->stats.hits++;
+  else{
+   page=old;page->n=0;c->stats.misses++;
+   unsigned len=s->ticks-from<AR_PCM_PAGE?(unsigned)(s->ticks-from):AR_PCM_PAGE;
+   for(unsigned off=0;off<len;){unsigned k=len-off>AR_BLOCK?AR_BLOCK:len-off;
+    if(!ar_source_audio(s,from+off,k,page->pcm+off*2))return 0;off+=k;}
+   page->source=source;page->from=from;page->n=len;c->stats.source_frames+=len;
+  }
+  page->stamp=++c->clock;
+  unsigned off=(unsigned)(at-from),take=page->n-off;if(take>n)take=n;
+  memcpy(out,page->pcm+off*2,take*2*sizeof *out);out+=take*2;at+=take;n-=take;
+ }
+ return 1;
+}
+void ar_media_close(ArMedia *m){free(m->pcm_cache);if(m->sources){for(size_t i=0;i<m->count;i++)ar_source_close(m->sources+i);free(m->sources);}memset(m,0,sizeof *m);}
 void ar_media_extra(ArMedia *m,void *ctx,ArExtraMix mix,uint64_t duration){m->extra=ctx;m->extra_mix=mix;m->extra_duration=duration;}
 uint64_t ar_media_duration(const ArMedia *m){uint64_t n=ar_duration(m->timeline);return n<m->extra_duration?m->extra_duration:n;}
 static int16_t clamp(double x){return x>32767?32767:x< -32768?-32768:(int16_t)x;}
@@ -53,7 +95,7 @@ static int audio_channel(ArMedia *m,unsigned track,uint64_t at,unsigned n,double
   const ArClip *c=m->timeline->clips+i;if(c->kind!=AR_AUDIO||c->track!=track)continue;
   uint64_t a=at>c->start?at:c->start,b=at+n<c->start+c->len?at+n:c->start+c->len;if(a>=b)continue;
   unsigned count=(unsigned)(b-a),dest=(unsigned)(a-at);uint64_t off=a-c->start;
-  if(!ar_source_audio(m->sources+i,c->in+off,count,data))return 0;
+  if(!media_audio(m,i,c->in+off,count,data))return 0;
   double gl=c->gain/100.0*(c->pan>0?(100-c->pan)/100.0:1),gr=c->gain/100.0*(c->pan<0?(100+c->pan)/100.0:1);
   for(unsigned k=0;k<count;k++){uint64_t p=off+k;double f=1;if(c->fadein&&p<c->fadein)f=(double)p/c->fadein;if(c->fadeout&&c->len-1-p<c->fadeout){double q=(double)(c->len-1-p)/c->fadeout;if(q<f)f=q;}lane[2*(dest+k)]+=data[2*k]*gl*f;lane[2*(dest+k)+1]+=data[2*k+1]*gr*f;}
  }

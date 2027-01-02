@@ -13,8 +13,11 @@ typedef int (*ArExtraMix)(void *ctx,uint64_t at,unsigned n,double *stereo);
 typedef int (*ArMidiChannelMix)(void *ctx,unsigned track,uint64_t at,unsigned n,double *stereo);
 typedef int (*ArInsertProcess)(void *ctx,unsigned id,uint64_t at,unsigned n,double *stereo);
 typedef struct {double peak[AR_MIX_STRIPS][2];} ArMixMeters;
+typedef struct ArPcmCache ArPcmCache;
+typedef struct {size_t bytes;uint64_t hits,misses,source_frames;} ArPcmCacheStats;
+#define AR_PCM_CACHE_BUDGET (256u*1024u)
 typedef struct {ArSource *sources;size_t count;const ArTimeline *timeline;void *extra;ArExtraMix extra_mix;uint64_t extra_duration;void *midi_ctx;ArMidiChannelMix midi_mix;unsigned midi_mute,midi_solo;
- void *insert_ctx;ArInsertProcess insert;} ArMedia;
+ void *insert_ctx;ArInsertProcess insert;ArPcmCache *pcm_cache;} ArMedia;
 void ar_media_extra(ArMedia *m,void *ctx,ArExtraMix mix,uint64_t duration);
 void ar_media_midi(ArMedia *m,void *ctx,ArMidiChannelMix mix,unsigned mute,unsigned solo,uint64_t duration);
 /* Optional in-process native insert adapter. Called pre-fader on each bus.
@@ -29,6 +32,10 @@ int ar_source_video(ArSource *s,uint64_t at,unsigned char *bgr);
 int ar_media_open(ArMedia *m,const ArTimeline *t);
 /* Audio-only rendering deliberately does not open video placeholders. */
 int ar_media_open_audio(ArMedia *m,const ArTimeline *t);
+/* Optional render-thread-only, bounded decoded PCM page cache. Failed
+   allocation leaves the existing uncached reader usable. */
+int ar_media_cache_enable(ArMedia *m,size_t budget);
+void ar_media_cache_stats(const ArMedia *m,ArPcmCacheStats *out);
 void ar_media_close(ArMedia *m);
 int ar_mix(ArMedia *m,uint64_t at,unsigned n,int16_t *out);
 int ar_frame(ArMedia *m,uint64_t at,unsigned char *bgr);

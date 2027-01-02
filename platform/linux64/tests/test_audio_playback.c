@@ -42,6 +42,9 @@ int main(void){
     assert(ar_remove(&t,id));
     ArPlaybackStatus st=await(p);if(st.state!=AR_PLAY_FINISHED)fprintf(stderr,"ALSA error: %s\n",st.error);
     assert(st.state==AR_PLAY_FINISHED&&st.submitted==2400&&st.position==2400&&st.period_frames>0&&st.buffer_frames>0);
+    assert(st.frames_rendered==2400&&st.frames_written==2400&&st.render_queue_capacity<=4*AR_BLOCK&&st.render_queue_peak>0&&st.render_queue_peak<=st.render_queue_capacity&&st.render_queue_frames==0);
+    assert(st.cache.bytes>0&&st.cache.bytes<=AR_PCM_CACHE_BUDGET&&st.cache.misses==1&&st.cache.hits>0);
+
     ar_play_free(p);
     FILE *raw=fopen("captured.raw","rb");assert(raw);
     int16_t out[2400*2];assert(fread(out,1,sizeof out,raw)==sizeof out&&fgetc(raw)==EOF);
@@ -66,6 +69,7 @@ int main(void){
     assert(!memcmp(out,ref+630*2,270*4)&&!memcmp(out+270*2,ref+600*2,300*4)&&!memcmp(out+570*2,ref+600*2,300*4));
     puts("PASS: bounded sample range and exact repeating PCM across loop boundaries");
     assert(st.frames_written>=870&&st.loop_count>=2);
+    assert(st.frames_rendered>=st.frames_written&&st.render_queue_peak<=st.render_queue_capacity&&st.cache.misses==1&&st.cache.hits>0);
     assert(!unlink("captured.raw"));
     InsertTest dry={0},wet={0};int16_t wet_ref[300*2];
     assert(ar_session_media_audio(&m,&synth,&t,&s));ar_media_insert(&m,&dry,half_master);
@@ -85,7 +89,16 @@ int main(void){
     assert(ar_add(&t,AR_VIDEO,1,0,AR_RATE*3600ULL,"placeholder"));
     p=ar_play_start(&t,&s,0,"null",40);assert(p);ar_play_stop(p);st=await(p);
     assert(st.state==AR_PLAY_STOPPED);ar_play_free(p);
+    /* Failure on the render side must wake the waiting PCM consumer. */
+    ar_timeline_free(&t);ar_timeline_init(&t);assert(ar_add(&t,AR_AUDIO,0,0,480,"missing-source.wav"));
+    p=ar_play_start(&t,&s,0,"null",40);assert(p);st=await(p);assert(st.state==AR_PLAY_ERROR&&st.error[0]);ar_play_free(p);
+    ar_timeline_free(&t);ar_timeline_init(&t);assert(ar_add(&t,AR_AUDIO,0,0,2400,"test.wav"));
+    for(unsigned i=0;i<3;i++){
+        p=ar_play_start_range(&t,&s,0,0,2400,1,"null",40);assert(p);
+        const struct timespec ts={0,2000000};nanosleep(&ts,NULL);
+        ar_play_stop(p);st=await(p);assert(st.state==AR_PLAY_STOPPED);ar_play_free(p);
+    }
     ar_timeline_free(&t);ar_song_free(&s);
-    puts("PASS: device failure isolation, end guard, stop and worker cleanup");
+    puts("PASS: device/render failure isolation, end guard, repeated queue stop and worker cleanup");
     return 0;
 }

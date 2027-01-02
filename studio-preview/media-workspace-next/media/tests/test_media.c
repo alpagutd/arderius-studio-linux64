@@ -15,5 +15,16 @@ int main(void){fixture();ArTimeline t,b;ar_timeline_init(&t);ar_timeline_init(&b
  ar_clip(&t,a)->gain=200;ar_clip(&t,a)->pan=100;assert(ar_media_open(&m,&t));assert(ar_mix(&m,600,1,out)&&out[0]==0&&out[1]==32767);ar_media_close(&m);ar_clip(&t,a)->gain=100;ar_clip(&t,a)->pan=0;ar_clip(&t,a)->fadein=100;ar_clip(&t,a)->fadeout=100;assert(ar_media_open(&m,&t));assert(ar_mix(&m,0,1,out)&&out[0]==0);assert(ar_mix(&m,23999,1,out)&&out[0]==0);ar_media_close(&m);
  t.mute=1;assert(ar_media_open(&m,&t));assert(ar_mix(&m,100,1,out)&&out[0]==0);ar_media_close(&m);t.mute=0;t.solo=2;assert(ar_media_open(&m,&t));assert(ar_mix(&m,100,1,out)&&out[0]==0);ar_media_close(&m);t.solo=0;
  assert(ar_media_open(&m,&t));assert(ar_export_wav(&m,"mix.wav"));assert(ar_export_avi(&m,"video.avi"));assert(!ar_export_wav(&m,"mix.wav"));ar_media_close(&m);ArSource s;assert(ar_source_open(&s,AR_AUDIO,"mix.wav")&&s.channels==2&&s.ticks==AR_RATE);assert(ar_source_audio(&s,600,1,out)&&out[0]==20000);ar_source_close(&s);puts("PASS: disk-streamed PCM mix, gain, pan, fades, mute/solo, video frame, actual WAV and AVI output");
+ /* Optional bounded cache preserves exact output across pages, clips,
+    backward seeks, and repeated loop-sized reads. */
+ ArMedia direct,cached;assert(ar_media_open_audio(&direct,&t)&&ar_media_open_audio(&cached,&t));
+ assert(!ar_media_cache_enable(&cached,1)&&ar_media_cache_enable(&cached,65536));
+ int16_t ref[AR_BLOCK*2];uint64_t positions[]={0,600,4090,4096,8000,23990,24000,28000,600,0};
+ for(size_t i=0;i<sizeof positions/sizeof positions[0];i++){
+   assert(ar_mix(&direct,positions[i],127,ref)&&ar_mix(&cached,positions[i],127,out)&&!memcmp(ref,out,127*4));
+ }
+ ArPcmCacheStats cache={0};ar_media_cache_stats(&cached,&cache);assert(cache.bytes>0&&cache.bytes<=65536&&cache.hits&&cache.misses&&cache.source_frames);
+ ar_media_close(&direct);ar_media_close(&cached);ar_media_cache_stats(&cached,&cache);assert(!cache.bytes);
+ puts("PASS: bounded decoded PCM cache, parity across page boundaries, repeated reads and backward seeks");
  /* Missing assets fail cleanly; timeline remains valid. */
  strcpy(ar_clip(&t,v)->path,"notfound.arv");assert(!ar_media_open(&m,&t));assert(ar_timeline_valid(&t));ar_history_clear(&h);ar_timeline_free(&t);ar_timeline_free(&b);puts("PASS: missing asset isolation");return 0;}
