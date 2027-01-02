@@ -4,13 +4,14 @@ class PianoRoll : public TView {
     uint32_t tick=0,origin=0;
     unsigned key=60,topKey=72,division=4,zoomCells=2,velocity=96;
     static constexpr int ruler=9;
+    bool steps=false;unsigned stepRow=0,stepCol=0;static constexpr int stepLabel=12,stepWidth=3;
     ArWorkspace noteWorkspace=AR_WORKSPACE_INIT(AR_WS_RIGHT,0,20,0);
     int dockWidth()const{return size.x>=84?ar_ws_extent(&noteWorkspace,AR_WS_RIGHT,size.x,64,16):0;}
     int canvasWidth()const{return size.x-dockWidth();}
     unsigned toolsFlags()const{unsigned f=daw_session_flags(s);ArPart *p=part();if(p){f|=AR_DAW_HAS_PART;if(p->notes.count)f|=AR_DAW_HAS_NOTES;}return f;}
     void drawTools(){
-        int w=dockWidth();if(!w)return;int x=canvasWidth();size_t n;const ArDawTool *tools=ar_daw_tools(1,&n);unsigned flags=toolsFlags();
-        for(int y=2;y<size.y-2;y++){TDrawBuffer b;const char *label=y==2?"NOTE TOOLS":y-3<(int)n?tools[y-3].label:"";
+        int w=dockWidth();if(!w)return;int x=canvasWidth();size_t n;const ArDawTool *tools=ar_daw_tools(steps?2:1,&n);unsigned flags=toolsFlags();
+        for(int y=2;y<size.y-2;y++){TDrawBuffer b;const char *label=y==2?(steps?"STEP TOOLS":"NOTE TOOLS"):y-3<(int)n?tools[y-3].label:"";
             TColorAttr c=y==2?bar:(y-3<(int)n&&ar_daw_tool_enabled(tools+y-3,flags)?selected:muted);
             b.moveChar(0,' ',c,w);b.moveStr(1,tv(label),c,w-1);writeLine(x,y,w,1,b);}
     }
@@ -43,8 +44,38 @@ class PianoRoll : public TView {
         }
         tick=n.start;key=n.key;status="Note updated";return true;
     }
+    bool stepFits()const{return canvasWidth()>=stepLabel+AR_DAW_STEP_COLUMNS*stepWidth&&size.y>=AR_DAW_STEP_ROWS+6;}
+    void toggleCell(){
+        if(!part())return;
+        bool ok=s.editSong([&]{return ar_song_step_toggle(&s.song,id,ar_daw_drums()[stepRow].key,AR_DAW_STEP_COLUMNS,stepCol,velocity)!=0;});
+        status=ok?"Step toggled (one Undo)":"Step protected or outside part";
+    }
+    void drawSteps(){
+        for(int y=0;y<size.y;y++)line(y,"",field);
+        if(!stepFits()){line(0,"Step Editor | widen terminal (60 columns) or hide tools",bar);return;}
+        char label[120];line(0,"Step Editor | 16 steps across selected part",bar);
+        std::snprintf(label,sizeof label,"MIDI %02u | Part %u | Step %u | Velocity %u",part()->track+1,id,stepCol+1,velocity);line(1,label,field);
+        TDrawBuffer rulerLine;rulerLine.moveChar(0,' ',field,size.x);
+        for(unsigned c=0;c<AR_DAW_STEP_COLUMNS;c++){std::snprintf(label,sizeof label,"%2u",c+1);rulerLine.moveStr(stepLabel+c*stepWidth,tv(label),field,stepWidth);}
+        writeLine(0,2,size.x,1,rulerLine);
+        for(unsigned r=0;r<AR_DAW_STEP_ROWS;r++){
+            TDrawBuffer b;b.moveChar(0,' ',field,size.x);std::snprintf(label,sizeof label,"%s %u",ar_daw_drums()[r].label,ar_daw_drums()[r].key);
+            b.moveStr(0,tv(label),r==stepRow?selected:field,stepLabel-1);
+            for(unsigned c=0;c<AR_DAW_STEP_COLUMNS;c++){
+                int a=ar_song_step_state(&s.song,id,ar_daw_drums()[r].key,AR_DAW_STEP_COLUMNS,c);
+                char ch=a==AR_STEP_ON?'#':a==AR_STEP_OCCUPIED?'X':a==AR_STEP_INVALID?'-':'.';
+                TColorAttr color=r==stepRow&&c==stepCol?selected:a==AR_STEP_ON?midi:a==AR_STEP_OCCUPIED?bar:field;
+                b.moveChar(stepLabel+c*stepWidth,' ',color,stepWidth);b.moveChar(stepLabel+c*stepWidth+1,ch,color,1);
+            }writeLine(0,3+r,size.x,1,b);
+        }
+        line(size.y-3,"GM note labels only | # step | X protected freeform note",field);
+        line(size.y-2,"Arrows | Space/Enter toggle | +/- velocity | Note > Step Editor",field);
+        drawTools();line(size.y-1,s.transportActive?s.transport:status,bar);
+    }
 public:
     uint32_t id=0;
+    bool stepMode()const{return steps;}
+    void toggleSteps(){steps=!steps;stepRow=stepCol=0;status=steps?"Step Editor ready":"Piano Roll ready";drawView();}
     std::string status="Arrows navigate | Space toggle | Esc arrangement";
     PianoRoll(const TRect &r,Session &ss,uint32_t partId):TView(r),s(ss),id(partId){
         options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;
@@ -96,6 +127,7 @@ public:
     void draw()override{
         if(size.x<26||size.y<6){line(0,"Enlarge terminal",bar);return;}
         ArPart *p=part();if(!p){line(0,"Piano Roll | Part unavailable - Esc to arrangement",bar);return;}
+        if(steps){drawSteps();return;}
         ensure();
         char btext[160];std::snprintf(btext,sizeof btext,"Piano Roll | MIDI %02u | Part %u | %s%s",p->track+1,p->id,s.path.empty()?"Untitled":s.path.c_str(),s.dirty?" *":"");
         line(0,safe(btext),bar);
@@ -137,7 +169,12 @@ public:
     void handleEvent(TEvent &e)override{
         if(e.what==evMouseDown){
             TPoint q=makeLocal(e.mouse.where);ArPart *p=part();
-            if(dockWidth()&&q.x>=canvasWidth()&&q.y>=2&&q.y<size.y-2){if(ushort cmd=daw_palette_hit(q.y-3,1,toolsFlags())){TEvent ev{};ev.what=evCommand;ev.message.command=cmd;putEvent(ev);}clearEvent(e);return;}
+            if(dockWidth()&&q.x>=canvasWidth()&&q.y>=2&&q.y<size.y-2){if(ushort cmd=daw_palette_hit(q.y-3,steps?2:1,toolsFlags())){TEvent ev{};ev.what=evCommand;ev.message.command=cmd;putEvent(ev);}clearEvent(e);return;}
+            if(steps){
+                if(p&&stepFits()&&q.x>=stepLabel&&q.x<stepLabel+AR_DAW_STEP_COLUMNS*stepWidth&&q.y>=3&&q.y<3+AR_DAW_STEP_ROWS){
+                    stepCol=(q.x-stepLabel)/stepWidth;stepRow=q.y-3;toggleCell();
+                }drawView();clearEvent(e);return;
+            }
             if(p&&q.x>=ruler&&q.y>=2&&q.y<2+rows()&&q.y-2<=static_cast<int>(topKey)){
                 uint64_t at=static_cast<uint64_t>(origin)+static_cast<uint64_t>((q.x-ruler)/zoomCells)*grid();
                 if(at<p->length){
@@ -149,6 +186,15 @@ public:
         }
         if(e.what==evKeyDown){
             auto k=e.keyDown.keyCode;auto mods=e.keyDown.controlKeyState;
+            if(steps){
+                if(k==kbLeft&&stepCol)stepCol--;else if(k==kbRight&&stepCol+1<AR_DAW_STEP_COLUMNS)stepCol++;
+                else if(k==kbUp&&stepRow)stepRow--;else if(k==kbDown&&stepRow+1<AR_DAW_STEP_ROWS)stepRow++;
+                else if(k==kbEnter||k==kbIns||(e.keyDown.textLength==1&&e.keyDown.text[0]==' '))toggleCell();
+                else if(e.keyDown.textLength==1&&e.keyDown.text[0]=='+')velocity=std::min(127u,velocity+5);
+                else if(e.keyDown.textLength==1&&e.keyDown.text[0]=='-')velocity=std::max(1,static_cast<int>(velocity)-5);
+                else{TView::handleEvent(e);return;}
+                drawView();clearEvent(e);return;
+            }
             if(k==kbCtrlLeft||k==kbCtrlRight)transform(k==kbCtrlLeft?-1:1,0,0,0);
             else if(k==kbCtrlUp||k==kbCtrlDown)transform(0,k==kbCtrlUp?1:-1,0,0);
             else if(k==kbLeft||k==kbRight){

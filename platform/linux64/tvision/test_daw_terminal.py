@@ -77,6 +77,22 @@ with tempfile.TemporaryDirectory(prefix="ard-daw-tools-pty-") as tmp:
         t.exit()
 print("PASS: real terminal DAW tool palettes, atomic pitch edit, undo/redo and save")
 
+with tempfile.TemporaryDirectory(prefix="ard-step-pty-") as tmp:
+    doc=Path(tmp)/"session.arm"
+    subprocess.run([str(fixture),"--fixture",str(doc)],check=True)
+    original=doc.read_bytes()
+    with Terminal(binary,doc,tmp,rows=32,cols=110) as t:
+        t.wait_screen("PART TOOLS")
+        t.send(b"\x1b[B");t.pump(.2);t.send(b"\t");t.pump(.2)
+        t.send(b"\x1bOS");t.wait_screen("NOTE TOOLS")
+        t.send(b"\x1bn");t.pump(.3);t.send(b"s");t.wait_screen("STEP TOOLS")
+        t.send(b" ");t.wait_screen("Step toggled")
+        t.send(b"\x1a");t.pump(.2);t.send(b"\x19");t.pump(.2)
+        t.send(b"\x1bOQ");t.wait_until(lambda:doc.read_bytes()!=original,"saved step grid")
+        subprocess.run([str(fixture),"--check-step-tui",str(doc)],check=True)
+        t.exit()
+print("PASS: terminal Step Editor, Undo/Redo and ARM readback")
+
 with tempfile.TemporaryDirectory(prefix="ard-tempo-pty-") as tmp:
     doc=Path(tmp)/"session.arm"
     subprocess.run([str(fixture),"--fixture",str(doc)],check=True)

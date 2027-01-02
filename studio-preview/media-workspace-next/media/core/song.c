@@ -115,6 +115,33 @@ int ar_song_note_update(ArSong *s,uint32_t id,size_t index,AmNote n){
 int ar_song_note_remove(ArSong *s,uint32_t id,size_t index){
     ArPart *p=ar_part(s,id);return p&&am_midi_remove(&p->notes,index);
 }
+static int step_bounds(const ArPart *p,unsigned division,unsigned step,uint32_t *a,uint32_t *z){
+    if(!p||!division||division>64||step>=division||p->length<division)return 0;
+    *a=(uint32_t)((uint64_t)p->length*step/division);
+    *z=(uint32_t)((uint64_t)p->length*(step+1u)/division);
+    return 1;
+}
+static int step_state(const ArPart *p,unsigned key,unsigned division,unsigned step,size_t *index){
+    uint32_t a,z;if(key>=128||!step_bounds(p,division,step,&a,&z))return AR_STEP_INVALID;
+    for(size_t i=0;i<p->notes.count;i++){
+        AmNote n=p->notes.notes[i];
+        if(n.key!=key||n.start>=z||n.start+n.length<=a)continue;
+        if(n.start==a&&n.length==z-a){if(index)*index=i;return AR_STEP_ON;}
+        return AR_STEP_OCCUPIED;
+    }return AR_STEP_EMPTY;
+}
+int ar_song_step_state(const ArSong *s,uint32_t id,unsigned key,unsigned division,unsigned step){
+    if(s)for(size_t i=0;i<s->count;i++)if(s->parts[i].id==id)return step_state(s->parts+i,key,division,step,NULL);
+    return AR_STEP_INVALID;
+}
+int ar_song_step_toggle(ArSong *s,uint32_t id,unsigned key,unsigned division,unsigned step,unsigned velocity){
+    ArPart *p=s?ar_part(s,id):NULL;size_t index=0;uint32_t a,z;
+    if(!velocity||velocity>127)return 0;
+    int state=step_state(p,key,division,step,&index);
+    if(state==AR_STEP_ON)return ar_song_note_remove(s,id,index);
+    if(state!=AR_STEP_EMPTY||!step_bounds(p,division,step,&a,&z))return 0;
+    return ar_song_note(s,id,(AmNote){a,z-a,(uint8_t)key,(uint8_t)velocity,0});
+}
 int ar_song_transform_notes(ArSong *s,uint32_t id,const size_t *indices,size_t count,
                             int64_t tick_delta,int pitch_delta,int64_t length_delta,int velocity_delta){
     ArPart *p=s?ar_part(s,id):NULL;

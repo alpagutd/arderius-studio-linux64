@@ -12,6 +12,7 @@ static uint32_t mpart,mcursor,mscroll,mstep=6,mroll_scroll,mclock,mplay_cursor;
 static uint64_t mplay_sample;
 static unsigned mtrack,track_top,pitch_top=83,mvelocity=90,mlength=1,mexport_format=1;
 static size_t mnote=SIZE_MAX;
+static unsigned step_row,step_column;
 static int mdrag,mdrag_x,mdrag_y,mdrag_resize;
 static char midiproject[AR_PATH]="song.ams";
 #define MX 122
@@ -83,6 +84,40 @@ static int madvance(void){
     return 1;
 }
 static void mpiano(void){if(!ar_part(&song,mpart)){msg("Select a MIDI part first.");return;}piano=1;mroll_scroll=0;mnote=SIZE_MAX;midi_playing=0;msg("Piano Roll: click to add/select; Delete removes. J/L moves, +/- velocity.");}
+static void msteps(void){
+    if(!ar_part(&song,mpart)){msg("Select a MIDI part first.");return;}
+    if(piano==2){mpiano();return;}
+    piano=2;step_row=step_column=0;mnote=SIZE_MAX;midi_playing=0;
+    msg("Step editor: click cells or arrows + Enter. X protects freeform notes.");
+}
+static void mstep_toggle(void){
+    ArSong b;if(!mshot(&b))return;midi_playing=0;
+    int ok=ar_song_step_toggle(&song,mpart,ar_daw_drums()[step_row].key,AR_DAW_STEP_COLUMNS,step_column,mvelocity);
+    mdone(&b,ok,"Step toggled (Undo available).");
+}
+static void mstep_draw(void){
+    char b[100];ArPart *p=ar_part(&song,mpart);if(!p)return;
+    button(12,101,72,"Arrange",0);button(88,101,74,"Piano",0);button(166,101,64,"Vel-",0);button(234,101,64,"Vel+",0);
+    txt(12,136,INK,"STEP EDITOR | 16 cells across selected part");
+    int cw=MW/AR_DAW_STEP_COLUMNS;
+    for(unsigned x=0;x<AR_DAW_STEP_COLUMNS;x++){
+        snprintf(b,sizeof b,"%u",x+1);text(MX+(int)x*cw+3,154,MUTED,b,2);
+    }
+    for(unsigned r=0;r<AR_DAW_STEP_ROWS;r++){
+        int y=174+(int)r*29;snprintf(b,sizeof b,"%s %u",ar_daw_drums()[r].label,ar_daw_drums()[r].key);
+        rect(12,y,106,26,r==step_row?0xD5E6E4:PANEL);txt(16,y+6,INK,b);
+        for(unsigned c=0;c<AR_DAW_STEP_COLUMNS;c++){
+            int state=ar_song_step_state(&song,mpart,ar_daw_drums()[r].key,AR_DAW_STEP_COLUMNS,c);
+            int x=MX+(int)c*cw;unsigned color=state==AR_STEP_ON?ACCENT:state==AR_STEP_OCCUPIED?WARNING:state==AR_STEP_INVALID?EDGE:(c/4%2?0xE4EBED:WHITE);
+            rect(x+1,y,cw-2,26,color);
+            if(state==AR_STEP_OCCUPIED)txt(x+4,y+5,INK,"X");
+            if(r==step_row&&c==step_column){rect(x,y,cw,2,0xE8A94A);rect(x,y+24,cw,2,0xE8A94A);}
+        }
+    }
+    snprintf(b,sizeof b,"Part %u | CH%u | row %u, step %u | velocity %u",p->id,p->track+1,step_row+1,step_column+1,mvelocity);txt(12,425,INK,b);
+    txt(12,447,MUTED,"GM drum note labels; MIDI output, not a sampled drum kit.");
+    txt(12,467,MUTED,"Colored = step; X = freeform note (protected). Enter toggles.");
+}
 static unsigned midi_tools_flags(void){
     const ArPart *p=ar_part(&song,mpart);
     unsigned flags=AR_DAW_MIDI_LANE;
@@ -107,7 +142,7 @@ static void midi_tools_draw(void){
     button(628,69,43,"CC",0);button(675,69,112,w?"Hide tools":"DAW tools",w!=0);
     if(!w)return;
     rect(x,133,w+5,366,PANEL);rect(x,133,1,366,EDGE);
-    txt(x+7,137,INK,piano?"NOTE TOOLS":"PART TOOLS");
+    txt(x+7,137,INK,piano==2?"STEP TOOLS":piano?"NOTE TOOLS":"PART TOOLS");
     size_t n;const ArDawTool *tools=ar_daw_tools(piano,&n);
     unsigned flags=midi_tools_flags();int y=157;
     for(size_t i=0;i<n;i++){
@@ -134,9 +169,11 @@ static void mdraw(void){
         int x=ar_timeview_pixel(v,mcursor);if(x>=MX&&x<MX+MW)rect(x,133,2,MROWS*MTH+25,WARNING);
         ArPart *p=ar_part(&song,mpart);if(p){snprintf(b,sizeof b,"Part %u | CH%u | start %u | length %u ticks | %zu notes",p->id,p->track+1,p->start,p->length,p->notes.count);txt(12,481,INK,b);}
         txt(12,503,MUTED,"Click timeline, Add part, double-click part -> Piano Roll; arrows move cursor/track.");
+    }else if(piano==2){
+        if(!ar_part(&song,mpart)){piano=0;return;}mstep_draw();
     }else{
         ArPart *p=ar_part(&song,mpart);if(!p){piano=0;return;}
-        button(12,101,72,"Arrange",0);button(88,101,74,"Quantize",1);button(166,101,73,"Length",0);button(243,101,61,"Vel-",0);button(308,101,61,"Vel+",0);button(373,101,59,"Delete",0);button(436,101,66,"Pitch-",0);button(506,101,66,"Pitch+",0);button(576,101,64,"Earlier",0);button(644,101,64,"Later",0);
+        button(12,101,72,"Arrange",0);button(88,101,74,"Quantize",1);button(166,101,73,"Length",0);button(243,101,61,"Vel-",0);button(308,101,61,"Vel+",0);button(373,101,59,"Delete",0);button(436,101,66,"Pitch-",0);button(506,101,66,"Pitch+",0);button(576,101,64,"Earlier",0);button(644,101,64,"Later",0);button(712,101,75,"Steps",0);
         ArTimeView v=mview(1);uint32_t grid=mgrid();
         for(unsigned r=0;r<PROWS;r++){unsigned key=pitch_top-r;int y=PY+(int)r*PRH;unsigned k=key%12;int black=k==1||k==3||k==6||k==8||k==10;rect(12,y,106,PRH-1,black?INK:PANEL);snprintf(b,sizeof b,"%u",key);txt(21,y,black?WHITE:INK,b);rect(MX,y,MW,PRH-1,black?0xE4EBED:WHITE);}
         uint64_t start=v.origin/grid*grid;if(start<v.origin)start+=grid;
@@ -193,6 +230,7 @@ static void midi_tool_action(ArDawAction id){
     case AR_DAW_DUP:mpart_op(2);break;
     case AR_DAW_DELETE:mpart_op(3);break;
     case AR_DAW_ARRANGE:piano=0;break;
+    case AR_DAW_STEPS:msteps();break;
     case AR_DAW_QUANTIZE:mnote_edit(1);break;
     case AR_DAW_PITCH_UP:midi_transform_part(1,0);break;
     case AR_DAW_PITCH_DOWN:midi_transform_part(-1,0);break;
@@ -268,8 +306,19 @@ static int mmouse(int x,int y,int press,int release,int left,int dbl){
             if(x>=54&&x<118){ArSong b;if(mshot(&b)){if(x<87)song.mute^=1u<<tr;else song.solo^=1u<<tr;mdone(&b,1,"Track routing updated.");}return 1;}
             if(x>=MX&&x<MX+MW){mcursor=mtime(x,0);mpart=0;for(size_t i=0;i<song.count;i++){ArPart *p=song.parts+i;if(p->track==tr&&mcursor>=p->start&&mcursor-p->start<p->length){mpart=p->id;if(dbl)mpiano();else if(left){mdrag=1;mdrag_x=x;mdrag_y=y;int edge=ar_timeview_pixel(mview(0),(uint64_t)p->start+p->length);mdrag_resize=edge-x>=0&&edge-x<=6;}break;}}return 1;}
         }
+    }else if(piano==2){
+        if(y>=101&&y<124){
+            if(x>=12&&x<84)piano=0;else if(x>=88&&x<162)mpiano();
+            else if(x>=166&&x<230&&mvelocity>5)mvelocity-=5;
+            else if(x>=234&&x<298&&mvelocity<122)mvelocity+=5;
+            return 1;
+        }
+        int cw=MW/AR_DAW_STEP_COLUMNS;
+        if(left&&x>=MX&&x<MX+cw*AR_DAW_STEP_COLUMNS&&y>=174&&y<174+AR_DAW_STEP_ROWS*29){
+            step_column=(unsigned)(x-MX)/cw;step_row=(unsigned)(y-174)/29;mstep_toggle();return 1;
+        }
     }else {
-        if(y>=101&&y<124){if(x<84)piano=0;else if(x<162)mnote_edit(1);else if(x<239)mlength=mlength%4+1;else if(x<304){if(mnote!=SIZE_MAX)mnote_edit(4);else if(mvelocity>5)mvelocity-=5;}else if(x<369){if(mnote!=SIZE_MAX)mnote_edit(3);else if(mvelocity<122)mvelocity+=5;}else if(x<432)mnote_edit(2);else if(x<502&&pitch_top>=35)pitch_top-=12;else if(x<572&&pitch_top<=115)pitch_top+=12;else if(x<640){if(mnote!=SIZE_MAX)mnote_edit(5);else if(mroll_scroll>=song.ppqn)mroll_scroll-=song.ppqn;}else if(x<708){if(mnote!=SIZE_MAX)mnote_edit(6);else if(mroll_scroll<=UINT32_MAX-song.ppqn)mroll_scroll+=song.ppqn;}return 1;}
+        if(y>=101&&y<124){if(x>=712&&x<787){msteps();return 1;}if(x<84)piano=0;else if(x<162)mnote_edit(1);else if(x<239)mlength=mlength%4+1;else if(x<304){if(mnote!=SIZE_MAX)mnote_edit(4);else if(mvelocity>5)mvelocity-=5;}else if(x<369){if(mnote!=SIZE_MAX)mnote_edit(3);else if(mvelocity<122)mvelocity+=5;}else if(x<432)mnote_edit(2);else if(x<502&&pitch_top>=35)pitch_top-=12;else if(x<572&&pitch_top<=115)pitch_top+=12;else if(x<640){if(mnote!=SIZE_MAX)mnote_edit(5);else if(mroll_scroll>=song.ppqn)mroll_scroll-=song.ppqn;}else if(x<708){if(mnote!=SIZE_MAX)mnote_edit(6);else if(mroll_scroll<=UINT32_MAX-song.ppqn)mroll_scroll+=song.ppqn;}return 1;}
         if(x>=MX&&x<MX+MW&&y>=PY&&y<PY+PROWS*PRH){ArPart *p=ar_part(&song,mpart);if(!p)return 1;uint32_t raw=mtime(x,1),t=snap(raw,mgrid());unsigned key=pitch_top-(unsigned)(y-PY)/PRH;mnote=SIZE_MAX;
             for(size_t i=0;i<p->notes.count;i++){AmNote n=p->notes.notes[i];if(n.key==key&&raw>=n.start&&raw-n.start<n.length){mnote=i;if(dbl)mnote_edit(2);else{msg("Note selected. Drag body or right edge to edit.");if(left){mdrag=2;mdrag_x=x;mdrag_y=y;int edge=ar_timeview_pixel(mview(1),(uint64_t)n.start+n.length);mdrag_resize=edge-x>=0&&edge-x<=4;}}return 1;}}
             if(t>=p->length){msg("Outside part. Enlarge part in arrangement.");return 1;}uint32_t len=mlength*mgrid();if(len>p->length-t)len=p->length-t;
@@ -281,8 +330,14 @@ static int mmouse(int x,int y,int press,int release,int left,int dbl){
 static int mkey(unsigned long k){
     if(k&255)return 0;confirm=0;unsigned ch=(k>>8)&255,scan=(k>>16)&255;
     if(scan==1){midi_confirm=0;midi_playing=0;if(piano)piano=0;return 1;}
+    if(piano==2&&scan==28){mstep_toggle();return 1;}
     if(ch==' '){mtransport();return 1;}if(scan==65){mhistory(0);return 1;}if(scan==66){mhistory(1);return 1;}
-    if(piano){if(scan==83)return mnote_edit(2);if(scan==75)return mnote_edit(5);if(scan==77)return mnote_edit(6);if(scan==72)return mnote_edit(7);if(scan==80)return mnote_edit(8);if(ch=='+')return mnote_edit(9);if(ch=='-')return mnote_edit(10);}
+    if(piano==2){
+        if(scan==75&&step_column)step_column--;else if(scan==77&&step_column+1<AR_DAW_STEP_COLUMNS)step_column++;
+        else if(scan==72&&step_row)step_row--;else if(scan==80&&step_row+1<AR_DAW_STEP_ROWS)step_row++;
+        else if(ch=='d')mpiano();else return 0;return 1;
+    }
+    if(piano){if(ch=='d'){msteps();return 1;}if(scan==83)return mnote_edit(2);if(scan==75)return mnote_edit(5);if(scan==77)return mnote_edit(6);if(scan==72)return mnote_edit(7);if(scan==80)return mnote_edit(8);if(ch=='+')return mnote_edit(9);if(ch=='-')return mnote_edit(10);}
     else{if(scan==28){mpiano();return 1;}if(scan==83){mpart_op(3);return 1;}if(ch=='c'){mpart_op(2);return 1;}if(ch=='n'){mpart_op(1);return 1;}
         if(scan==75)mcursor=mbar_step(mcursor,-1);else if(scan==77)mcursor=mbar_step(mcursor,1);else if(scan==72&&mtrack)mtrack--;else if(scan==80&&mtrack+1<AR_MIDI_TRACKS)mtrack++;else return 0;
         if(mtrack<track_top)track_top=mtrack;if(mtrack>=track_top+MROWS)track_top=mtrack-MROWS+1;mscroll=(uint32_t)ar_timeview_reveal(mview(0),mcursor);return 1;}

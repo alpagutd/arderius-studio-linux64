@@ -101,3 +101,7 @@ Sources:
 - https://github.com/LMMS/lmms/blob/master/src/core/PatternStore.cpp
 - https://github.com/LMMS/lmms/blob/master/src/gui/editors/PianoRoll.cpp
 - https://github.com/LMMS/lmms/blob/master/src/core/AutomationClip.cpp
+
+### D3.1 — Step Editor / Drum Grid candidate
+
+Both frontends edit the selected part's original MIDI notes via the common C engine, not a second pattern file. The default grid is 16 evenly divided cells across the selected part (one bar for a normal newly inserted part); uneven tick lengths are partitioned without gaps. An exact cell note toggles off; an overlapping freeform note is marked X and protected. Eight GM drum-note labels share the same table. They are MIDI labels only, not an integrated sampled drum kit. Every successful toggle is one Undo/Redo action and uses the existing project/MIDI export format. X11: Piano Roll toolbar Steps, click cells or arrows/Enter. Tvision: Note > Step Editor / Piano Roll, arrows and Space/Enter or mouse, +/- default velocity. The shared right tool palette switches context. Linked/independent patterns and richer step pages are later D3 work. Native CI is required before declaring acceptance.

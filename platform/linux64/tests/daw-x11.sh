@@ -41,6 +41,15 @@ xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/daw-tools.mid";xdoto
 for i in {1..100};do [[ -s daw-tools.mid ]]&&break;sleep .1;done
 "$B/test-tvision-daw" --check-smf1-file "$W/daw-tools.mid"
 
+click 748 164 # Step editor in Piano Roll toolbar
+click 130 236 # first Kick cell, first step
+click 461 99 # Undo
+click 518 99 # Redo
+click 185 99
+xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/daw-steps.arm";xdotool key Return
+for i in {1..100};do [[ -s daw-steps.arm ]]&&break;sleep .1;done
+"$B/test-tvision-daw" --check-step-x11 "$W/daw-steps.arm"
+
 "$B/test-x11" --close 'Arderius Media Workspace'
 for i in {1..100};do if ! kill -0 "$pid" 2>/dev/null;then wait "$pid";pid=;echo "PASS: native X11 DAW palette and normal close";exit 0;fi;sleep .1;done
 cat media.log;exit 1

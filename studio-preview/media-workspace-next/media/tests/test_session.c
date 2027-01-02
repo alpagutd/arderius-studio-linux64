@@ -151,6 +151,27 @@ int main(void){
 
 
 
+ /* Common step editor: proportional integer cells cover the entire part,
+  * share native notes and refuse destructive edits of freeform notes. */
+ ar_song_free(&s);id=ar_song_add(&s,9,480,1001);assert(id);
+ assert(ar_song_step_state(&s,id,36,16,15)==AR_STEP_EMPTY);
+ assert(ar_song_step_toggle(&s,id,36,16,15,100));
+ assert(ar_part(&s,id)->notes.notes[0].start==938&&ar_part(&s,id)->notes.notes[0].length==63);
+ assert(ar_song_step_state(&s,id,36,16,15)==AR_STEP_ON);
+ assert(ar_song_note(&s,id,(AmNote){10,100,38,80,0}));
+ assert(ar_song_step_state(&s,id,38,16,0)==AR_STEP_OCCUPIED&&ar_song_step_state(&s,id,38,16,1)==AR_STEP_OCCUPIED);
+ assert(!ar_song_step_toggle(&s,id,38,16,0,90)&&ar_part(&s,id)->notes.count==2);
+ assert(!ar_song_step_toggle(&s,id,36,0,0,90)&&!ar_song_step_toggle(&s,id,36,16,16,90)&&!ar_song_step_toggle(&s,id,128,16,0,90));
+ assert(ar_song_step_state(&s,id,36,65,0)==AR_STEP_INVALID);
+ ar_history_init(&h,1024*1024);ar_song_init(&before);
+ assert(ar_song_clone(&before,&s)&&ar_song_step_toggle(&s,id,36,16,15,90)&&ar_song_record(&h,&s,&before));
+ assert(ar_song_step_state(&s,id,36,16,15)==AR_STEP_EMPTY);
+ assert(ar_history_undo(&h,&s)&&ar_song_step_state(&s,id,36,16,15)==AR_STEP_ON);
+ assert(ar_history_redo(&h,&s)&&ar_song_step_state(&s,id,36,16,15)==AR_STEP_EMPTY);
+ ar_history_clear(&h);ar_song_free(&before);
+ assert(ar_song_step_toggle(&s,id,42,16,3,111)&&ar_song_valid(&s));
+ assert(ar_session_save(&t,&s,"steps.arm",0)&&ar_session_load(&u,&v,"steps.arm")&&ar_song_step_state(&v,id,42,16,3)==AR_STEP_ON);
+ puts("PASS: non-destructive step grid, uneven tick division, undo/redo and ARM roundtrip");
  ar_timeline_free(&t);ar_timeline_free(&u);ar_song_free(&s);ar_song_free(&v);ar_synth_free(&synth);
  puts("PASS: single atomic session file, legacy format compatibility, corrupted-file isolation, sample/tick conversion, direct MIDI+PCM mix in WAV/AVI, no intermediate WAV and MIDI mute");
  return 0;

@@ -44,6 +44,13 @@ int main(int argc,char **argv){
         assert(am_tempo_has(&s.timing,480)&&ar_song_tempo_at(&s,480)==60000000u/119u);
         assert(s.controls.count==1&&s.controls.items[0].status==0xb0&&s.controls.items[0].data1==7&&s.controls.items[0].data2==80);
         puts("PASS: X11 palette pitch/velocity changes and undo/redo persisted");
+    }else if(argc==3&&(!strcmp(argv[1],"--check-step-tui")||!strcmp(argv[1],"--check-step-x11"))){
+        int x11=!strcmp(argv[1],"--check-step-x11");
+        assert(ar_session_load(&t,&s,argv[2])&&s.count==1&&t.count==(x11?0:2));
+        ArPart *p=s.parts;assert(p->notes.count==2&&p->length==(x11?1440:960));
+        assert(ar_song_step_state(&s,p->id,36,16,0)==AR_STEP_ON);
+        assert(p->notes.notes[0].key==(x11?83:60)&&p->notes.notes[1].velocity==(x11?90:96));
+        puts("PASS: Step Editor native note readback, existing Piano Roll data retained");
     }else if(argc==3&&!strcmp(argv[1],"--check-cc")){
         assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
         assert(s.controls.count==1&&s.controls.items[0].status==0xb0&&s.controls.items[0].tick==0&&s.controls.items[0].data1==7&&s.controls.items[0].data2==100);
