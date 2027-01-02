@@ -2,7 +2,7 @@
 #include "../office_libraries.h"
 #include <string.h>
 #include <math.h>
-static int mode(ArOfficeSession *s){return s&&s->doc.mode==AR_MODE_DTP&&s->dtp_page<s->doc.page_count;}
+static int mode(ArOfficeSession *s){return s&&ar_graphics_mode(s->doc.mode)&&s->dtp_page<s->doc.page_count;}
 static void barrier(ArOfficeSession *s){ar_history_clear(&s->history);s->dirty=1;}
 Frame *ar_dtp_selected(ArOfficeSession *s){
     if(!mode(s))return NULL;
@@ -20,7 +20,7 @@ int ar_dtp_page(ArOfficeSession *s,uint32_t page){
     s->dtp_page=page;return ar_dtp_select(s,0);
 }
 int ar_dtp_append_page(ArOfficeSession *s){
-    if(!mode(s)||s->doc.page_count==UINT32_MAX)return 0;
+    if(!mode(s)||s->doc.mode!=AR_MODE_DTP||s->doc.page_count==UINT32_MAX)return 0;
     s->doc.page_count++;barrier(s);return ar_dtp_page(s,s->doc.page_count-1);
 }
 int ar_dtp_cycle(ArOfficeSession *s,int forward){
@@ -89,13 +89,13 @@ int ar_dtp_bind(ArOfficeSession *s,uint32_t row,uint32_t col){
     if(f->row!=row||f->col!=col){f->row=row;f->col=col;barrier(s);}return 1;
 }
 int ar_dtp_cell(ArOfficeSession *s,uint32_t row,uint32_t col,const char *value){
-    if(!mode(s)||row>=SHEET_ROWS||col>=SHEET_COLS||!value)return 0;
+    if(!mode(s)||s->doc.mode!=AR_MODE_DTP||row>=SHEET_ROWS||col>=SHEET_COLS||!value)return 0;
     if(!strcmp(sheet_input(&s->doc.data.sheet,row,col),value))return 1;
     if(!change_cell(&s->doc,&s->history,row,col,value))return 0;s->dirty=1;return 1;
 }
 int ar_dtp_color(ArOfficeSession *s,unsigned color){
     Frame *f=ar_dtp_selected(s);if(!f||(f->kind!=F_RECT&&f->kind!=F_ELLIPSE)||color>0xffffff)return 0;
-    if(f->color!=color){f->color=color;barrier(s);}return 1;
+    if(f->color==color)return 1;if(!change_shape_color(&s->doc,&s->history,f->id,color))return 0;s->dirty=1;return 1;
 }
 const char *ar_dtp_kind(FrameKind k){
     switch(k){case F_TEXT:return "Text";case F_TABLE:return "Table";case F_CHART:return "Chart";case F_IMAGE:return "Image";case F_RECT:return "Rectangle";case F_ELLIPSE:return "Ellipse";default:return "Unknown";}

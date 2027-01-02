@@ -69,7 +69,7 @@ class DtpView : public TView {
     }
     std::string details() const{
         Frame *f=ar_dtp_selected(&doc);
-        if(!f)return "Tab selects objects | DTP menu inserts frames";
+        if(!f)return doc.doc.mode==AR_MODE_VECTOR?"Tab selects objects | Layout menu inserts shapes":"Tab selects objects | DTP menu inserts frames";
         auto r=f->transform.rect;
         return label(*f)+" | X "+std::to_string(r.x)+" Y "+std::to_string(r.y)+" W "+std::to_string(r.w)+" H "+std::to_string(r.h)+" | "+std::to_string(f->transform.angle)+" deg";
     }
@@ -87,8 +87,8 @@ public:
     void draw() override{
         hideCursor();if(size.x<28||size.y<10){line(0,"Enlarge terminal",bar);return;}
         geometry();if(arranging)syncArrange();auto all=items();
-        line(0,std::string("Arderius Office | DTP | ")+(doc.path[0]?safe(doc.path):"Untitled")+(doc.dirty?" *":""),bar);
-        line(1,"Page "+std::to_string(doc.dtp_page+1)+"/"+std::to_string(doc.doc.page_count)+" | "+std::string(page_paper_name(doc.doc.layout.paper))+(doc.doc.layout.dtp_portrait?" P":" L")+" | F8 Paper | F4 Story",bar);
+        line(0,std::string(doc.doc.mode==AR_MODE_VECTOR?"Arderius Office | Vector Drawing | ":"Arderius Office | DTP | ")+(doc.path[0]?safe(doc.path):"Untitled")+(doc.dirty?" *":""),bar);
+        line(1,(doc.doc.mode==AR_MODE_VECTOR?std::string("Artboard"):"Page "+std::to_string(doc.dtp_page+1)+"/"+std::to_string(doc.doc.page_count))+" | "+std::string(page_paper_name(doc.doc.layout.paper))+(doc.doc.layout.dtp_portrait?" P":" L")+" | F8 Paper"+(doc.doc.mode==AR_MODE_VECTOR?" | Layout: add shapes | File: SVG":" | F4 Story"),bar);
         size_t first=0;int rows=std::max(1,arrangeActive()?size.y-10:canvas.h-1);
         if(sidebar&&all.size()>static_cast<size_t>(rows))for(size_t i=0;i<all.size();i++)if(all[i].f->id==doc.dtp_selected){if(i>=static_cast<size_t>(rows))first=i-(rows-1);break;}
         for(int y=2;y<size.y-2;y++){

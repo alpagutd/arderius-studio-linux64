@@ -203,6 +203,25 @@ static void integrated_dtp(void){
  page_free(&next);ar_history_clear(&h);page_free(&d);
 }
 
+static void vector_workspace(void){
+ PageDoc d;page_init(&d);assert(page_new(&d,AR_MODE_VECTOR));ArHistory h;ar_history_init(&h,1024*1024);
+ assert(!change_cell(&d,&h,0,0,"1")&&!change_cells(&d,&h,(ArCellEdit[]){{0,0,"2"}},1));
+ assert(!page_add(&d,0,F_TEXT,(ArRect){10,10,50,50})&&!page_add(&d,0,F_TABLE,(ArRect){10,10,50,50}));
+ Frame *f=page_add(&d,0,F_RECT,(ArRect){20,20,81,60});assert(f);uint32_t a=f->id;
+ f=page_add(&d,0,F_ELLIPSE,(ArRect){200,100,95,73});assert(f);uint32_t b=f->id;
+ f->transform.angle=15;
+ assert(change_shape_color(&d,&h,b,0xCA1234)&&page_find(&d,b)->color==0xCA1234);
+ assert(ar_history_undo(&h,&d)&&page_find(&d,b)->color!=0xCA1234);
+ assert(ar_history_redo(&h,&d)&&page_find(&d,b)->color==0xCA1234);
+ assert(change_arrange_objects(&d,&h,0,"top 1 2"));
+ assert(change_named_layers(&d,&h,"add Artwork")&&change_named_layers(&d,&h,"assign 1 2"));
+ assert(page_save(&d,"vector.arp")&&page_svg(&d,"vector.svg")&&!page_svg(&d,"vector.svg")&&page_pdf(&d,"vector.pdf"));
+ PageDoc z;page_init(&z);assert(page_load(&z,"vector.arp")&&z.mode==AR_MODE_VECTOR&&z.count==2&&page_find(&z,a)->kind==F_RECT&&page_find(&z,b)->color==0xCA1234&&page_find(&z,b)->transform.angle==15);
+ assert(page_layers_count(&z)==2&&page_find(&z,b)->layer==1);
+ assert(sheet_set(&z.data.sheet,0,0,"1")&&!page_mode_valid(&z));
+ page_free(&z);page_free(&d);ar_history_clear(&h);
+ puts("PASS: fourth vector document, layer/arrange reuse, undoable fill, ARP, real SVG/PDF and forbidden data guards");
+}
 int main(void){
  ArWorkspace ws=AR_WORKSPACE_INIT(AR_WS_LEFT|AR_WS_RIGHT,52,222,8);
  assert(ar_ws_extent(&ws,AR_WS_LEFT,300,100,52)==52);
@@ -222,7 +241,7 @@ int main(void){
  ar_ws_drag_end(&drag,&ws,1);assert(ws.preferred[1]==222&&!drag.pane);
  for(int n=0;n<211;n++)assert(ar_ws_unmap_axis(ar_ws_map_axis(n,211,409),211,409)==n);
  assert(ar_ws_drag_begin(&drag,&ws,AR_WS_LEFT,50,52));assert(ar_ws_drag_update(&drag,&ws,70,52,140)&&ws.preferred[0]==72);ar_ws_drag_end(&drag,&ws,0);assert(ws.preferred[0]==72);
- dependencies();pieces();layers();resource_profiles();incremental_arrange();prepared_arrange();integrated_dtp();
+ dependencies();pieces();layers();resource_profiles();vector_workspace();incremental_arrange();prepared_arrange();integrated_dtp();
  const ArMenuItem a[]={{"Open",1},{"Save",2},{"Exit",3}},b[]={{"Find",4}};const ArMenuGroup groups[]={{"File",a,3},{"Edit",b,1}};ArMenu menu;ar_menu_init(&menu,groups,2);int cmd;assert(ar_menu_key(&menu,68,0,enabled,&cmd)&&menu.hover==0);assert(ar_menu_key(&menu,80,0,enabled,&cmd)&&menu.hover==2);assert(ar_menu_key(&menu,77,0,enabled,&cmd)&&menu.open==1&&menu.hover==0);assert(ar_menu_key(&menu,28,13,enabled,&cmd)&&cmd==4&&menu.open<0);
  size_t at,n;ArWordStats st=ar_word_stats("Stock stock\n\nStockroom, ten.\n");assert(st.words==4&&st.paragraphs==2&&st.lines==4);
  assert(ar_word_find("Stock stock STOCKROOM","stock",1,0,1,&at)&&at==6);assert(!ar_word_find("Stockroom","stock",0,0,1,&at));assert(!ar_word_find("Stock","stock",0,1,0,&at));

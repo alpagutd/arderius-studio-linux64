@@ -61,3 +61,19 @@ with tempfile.TemporaryDirectory(prefix="ard-dtp-pty-") as tmp:
         assert "Hello DTP" in subprocess.check_output(["pdftotext",str(pdf),"-"],text=True)
         t.exit()
 print("PASS: real Tvision DTP frame creation, move, story formatting, page add, ARP save, preview guard and PDF export")
+
+with tempfile.TemporaryDirectory(prefix="ard-vector-pty-") as tmp:
+    doc=Path(tmp)/"drawing.arp"
+    subprocess.run([str(fixture),"--vector-fixture",str(doc)],check=True)
+    with Terminal(binary,doc,tmp) as t:
+        t.wait_screen("Vector Drawing")
+        t.send(b"\x1bw");t.pump(.3)
+        t.send(b"a");t.wait_screen("Arrange / select objects")
+        t.send(b"a");t.wait_screen("Selected: 2")
+        t.send(b"4");t.wait_screen("Objects arranged")
+        t.send(b"\x1b");t.pump(.2)
+        original=doc.read_bytes();t.send(b"\x1bOQ")
+        t.wait_until(lambda:doc.read_bytes()!=original,"saved vector ARP")
+        subprocess.run([str(fixture),"--check-vector",str(doc)],check=True)
+        t.exit()
+print("PASS: real Tvision fourth vector workspace, multi-object arrangement and native document roundtrip")

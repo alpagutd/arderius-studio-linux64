@@ -19,7 +19,7 @@ typedef struct {int event,x,y;unsigned long key,mouse;} Ev;
 #define KEY(scan,ch) {2,0,0,((unsigned long)(scan)<<16)|((unsigned long)(ch)<<8),0}
 /* File > New, Insert > Text Frame, direct typing on blank page, draw another frame.
    Open the picture chooser, enter actual folder and select the file, then Save / Open. */
-static Ev events[]={CLICK(670,200),CLICK(25,35),HOVER(25,62),CLICK(25,62),CLICK(200,35),CLICK(200,62),
+static Ev events[]={CLICK(500,200),CLICK(25,35),HOVER(25,62),CLICK(25,62),CLICK(200,35),CLICK(200,62),
  KEY(0,'H'),KEY(0,'e'),KEY(0,'l'),KEY(0,'l'),KEY(0,'o'),KEY(1,0),
  CLICK(200,35),CLICK(200,84),DOWN(250,250),DRAG(445,340),UP(445,340),KEY(0,'B'),KEY(1,0),
  CLICK(495,60),CLICK(160,168),CLICK(160,168),CLICK(100,452),

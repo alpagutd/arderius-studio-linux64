@@ -48,6 +48,7 @@ int change_cell(PageDoc *d,ArHistory *h,uint32_t row,uint32_t col,const char *s)
 /* One atomic undo/redo entry for a set of distinct cells. */
 typedef struct {uint32_t row,col;const char *text;} ArCellEdit;
 int change_cells(PageDoc *,ArHistory *,const ArCellEdit *,size_t);
+int change_shape_color(PageDoc *,ArHistory *,uint32_t,unsigned);
 void record_transform(ArHistory *h,const Frame *f,ArTransform before);
 void record_style(ArHistory *h,const Frame *f,ArTextStyle before);
 int change_layout(PageDoc *d,ArHistory *h,ArOfficeLayout layout);

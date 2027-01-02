@@ -95,3 +95,12 @@ document. Existing text command dialogs remain available.
 This is a real shared engine integration, not a mockup. Other tool modes,
 dock repositioning, floating utility windows, and persistent named workspace
 presets remain separate roadmap work.
+
+
+## Fourth Office workspace
+
+Vector Drawing (native X11 / Turbo Vision) shares the graphics model, constraints,
+layers, Arrange operations and history with DTP while keeping its own panel
+preferences. It defaults to a single artboard and a visible native toolbox.
+Publication stories, tables and charts are DTP-only; shapes and native SVG
+export belong to Vector Drawing. See [Vector Engine](VECTOR-ENGINE.md).

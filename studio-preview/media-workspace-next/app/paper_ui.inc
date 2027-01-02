@@ -11,8 +11,8 @@ static void paper_open(void){
  }else strcpy(paper_mm,"210 297");
  tool_dialog=5;tool_note[0]=0;menu.open=menu.hover=-1;
 }
-static int paper_landscape(void){return model.mode==AR_MODE_DTP?!paper_pending.dtp_portrait:paper_pending.word_landscape;}
-static void paper_orientation(int landscape){if(model.mode==AR_MODE_DTP)paper_pending.dtp_portrait=!landscape;else paper_pending.word_landscape=landscape;}
+static int paper_landscape(void){return ar_graphics_mode(model.mode)?!paper_pending.dtp_portrait:paper_pending.word_landscape;}
+static void paper_orientation(int landscape){if(ar_graphics_mode(model.mode))paper_pending.dtp_portrait=!landscape;else paper_pending.word_landscape=landscape;}
 static void paper_apply(void){
  ArOfficeLayout l=paper_pending;
  if(l.paper==AR_PAPER_CUSTOM){

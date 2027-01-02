@@ -60,10 +60,11 @@ static int win_w=W+1,win_h=H+1;
 static ArWorkspace office_word_ws=AR_WORKSPACE_INIT(AR_WS_RIGHT,0,222,0);
 static ArWorkspace office_sheet_ws=AR_WORKSPACE_INIT(AR_WS_RIGHT,0,222,0);
 static ArWorkspace office_dtp_ws=AR_WORKSPACE_INIT(AR_WS_RIGHT,52,222,0);
+static ArWorkspace office_vector_ws=AR_WORKSPACE_INIT(AR_WS_RIGHT|AR_WS_LEFT,52,222,0);
 /* All right docks share the same geometry and can reserve space for the
  * document independently of the built-in controls' 211-unit design grid. */
 enum { OFFICE_DOCK_MIN=222, OFFICE_DOCK_MAX=420, OFFICE_DOCK_DESIGN=211 };
-static int office_right(const ArWorkspace *w){return ar_ws_extent(w,AR_WS_RIGHT,win_w,320+(w==&office_dtp_ws&&ar_ws_visible(w,AR_WS_LEFT)?52:0),OFFICE_DOCK_MIN);}
+static int office_right(const ArWorkspace *w){return ar_ws_extent(w,AR_WS_RIGHT,win_w,320+((w==&office_dtp_ws||w==&office_vector_ws)&&ar_ws_visible(w,AR_WS_LEFT)?52:0),OFFICE_DOCK_MIN);}
 static int office_dock_x(const ArWorkspace *w){int n=office_right(w);return win_w-(n?n:10);}
 static int office_dock_width(const ArWorkspace *w){int n=office_right(w);return n?n-11:0;}
 static int office_dock_hit(const ArWorkspace *w,int x){int start=office_dock_x(w),width=office_dock_width(w);return width&&x>=start&&x<start+width;}
@@ -100,6 +101,7 @@ static void confirm_cancel(void);
 static int ui_dispatch_mouse(void);
 static void ui_cleanup(void);
 static PageDoc model;
+static ArWorkspace *graphics_workspace(void){return model.mode==AR_MODE_VECTOR?&office_vector_ws:&office_dtp_ws;}
 static int has_doc=0,sheet_chart=0;
 
 static int sheet_chart_visible(void){return model.mode==AR_MODE_DTP||sheet_chart;}
@@ -166,7 +168,7 @@ static void message(const char *s){snprintf(status,sizeof status,"%s",s);}
 static void rect(int x,int y,int w,int h,unsigned color){if(w<=0||h<=0)return;if(dock_draw_width&&x>=dock_origin){int end=office_dock_map_x(x+w);x=office_dock_map_x(x);w=end-x;}_ksys4(SF_DRAW_RECT,((unsigned long)x<<16)|(unsigned)(w-1),((unsigned long)y<<16)|(unsigned)(h-1),color,0);}
 static void txt(int x,int y,unsigned color,const char *s,size_t n){if(!s||!n)return;x=office_dock_map_x(x);_ksys5(SF_DRAW_TEXT,((unsigned long)x<<16)|(unsigned)y,0x10000000UL|(color&0xffffffUL),(unsigned long)s,0,n);}
 static void label(int x,int y,unsigned color,const char *s){txt(x,y,color,s,strlen(s));}
-static int start_draw(void){const char *mode=!has_doc?"Choose Workspace":model.mode==AR_MODE_WORD?"Word Processor":model.mode==AR_MODE_SHEET?"Spreadsheet":"DTP / Page Layout";const char *name=strrchr(document_path,'/');name=name?name+1:document_path;snprintf(title,sizeof title,"Arderius Office 0.01 - %s%s%.65s",mode,has_doc?" - ":"",has_doc&&*name?name:has_doc?"Untitled":"");_ksys1(SF_REDRAW,SSF_BEGIN_DRAW);_ksys5(SF_CREATE_WINDOW,(30UL<<16)|W,(30UL<<16)|H,0x13000000UL|BG,(unsigned long)title,0);window_metrics();if(TOO_SMALL){label(12,39,INK,"Resize or maximize the window (minimum 800 x 560).");_ksys1(SF_REDRAW,SSF_END_DRAW);return 0;}return 1;}
+static int start_draw(void){const char *mode=!has_doc?"Choose Workspace":model.mode==AR_MODE_WORD?"Word Processor":model.mode==AR_MODE_SHEET?"Spreadsheet":model.mode==AR_MODE_VECTOR?"Vector Drawing":"DTP / Page Layout";const char *name=strrchr(document_path,'/');name=name?name+1:document_path;snprintf(title,sizeof title,"Arderius Office 0.01 - %s%s%.65s",mode,has_doc?" - ":"",has_doc&&*name?name:has_doc?"Untitled":"");_ksys1(SF_REDRAW,SSF_BEGIN_DRAW);_ksys5(SF_CREATE_WINDOW,(30UL<<16)|W,(30UL<<16)|H,0x13000000UL|BG,(unsigned long)title,0);window_metrics();if(TOO_SMALL){label(12,39,INK,"Resize or maximize the window (minimum 800 x 560).");_ksys1(SF_REDRAW,SSF_END_DRAW);return 0;}return 1;}
 static void cliptext(int x,int y,unsigned color,const char *s,size_t limit){size_t n=strlen(s);if(n>limit)n=limit;txt(x,y,color,s,n);}
 static void button(int x,int w,const char *s,int strong){ar_tool_button(rect,cliptext,x,52,w,26,s,ar_tool_name(s),strong);}
 static void word_tool(int x,int y,int w,const char *s,ArToolIcon icon,int active){ar_tool_button(rect,cliptext,x,y,w,23,s,icon,active);}
@@ -273,7 +275,7 @@ static void reset_selection(void){
  office_db_reset();
 #endif
  sheet_multi=sheet_drag=tool_dialog=0;word_view_zoom=-1;dtp_view_zoom=0;word_pan_x=dtp_pan_x=dtp_pan_y=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;ar_dtp_selection_reset(&arrange_selection,0);arrange_first=0;inline_edit=place_kind=placing=dragging=modal=editing=0;story_edit_id=0;word_reset();}
-static void activate_document(void){has_doc=1;page_mode=model.mode==AR_MODE_DTP;sheet_chart=0;if(model.mode!=AR_MODE_DTP)free_page_preview();mode_refresh();}
+static void activate_document(void){has_doc=1;page_mode=ar_graphics_mode(model.mode);sheet_chart=0;free_page_preview();mode_refresh();}
 /* execute_action never prompts. Call only after a clean document or an explicit
    Discard / successful Save choice. Open/import remain transactional. */
 static void execute_action(int a){
@@ -282,9 +284,9 @@ static void execute_action(int a){
    if(has_doc&&model.mode==AR_MODE_SHEET){PageDoc t;page_init(&t);t.mode=AR_MODE_SHEET;if(office_demo(&t.data)){page_free(&model);model=t;barrier();dirty=0;document_path[0]=0;reset_selection();activate_document();message("Spreadsheet demo loaded.");}else{page_free(&t);message("Demo failed.");}}
    else if(page_demo(&model)){barrier();dirty=0;document_path[0]=0;reset_selection();activate_document();message("DTP demo loaded. Sheet edits update live page objects.");}else message("Demo failed: not enough memory.");
  }
- else if(a==2||(a>=21&&a<=23)){
+ else if(a==2||(a>=21&&a<=24)){
    ArOfficeMode target=a==2?(has_doc?model.mode:AR_MODE_DTP):(ArOfficeMode)(a-20);
-   if(page_new(&model,target)){barrier();dirty=0;document_path[0]=0;reset_selection();activate_document();message(target==AR_MODE_WORD?"New text document. Start typing.":target==AR_MODE_SHEET?"New spreadsheet. Select a cell and type a value or formula.":"New blank document. Insert text, table, image or shape.");}else message("Cannot allocate new document.");
+   if(page_new(&model,target)){barrier();dirty=0;document_path[0]=0;reset_selection();activate_document();message(target==AR_MODE_WORD?"New text document. Start typing.":target==AR_MODE_SHEET?"New spreadsheet. Select a cell and type a value or formula.":target==AR_MODE_VECTOR?"New vector artboard. Draw rectangles or ellipses.":"New blank document. Insert text, table, image or shape.");}else message("Cannot allocate new document.");
  }
  else if(a==3)picker_open(2);
  else if(a==6)quit=1;
@@ -299,7 +301,7 @@ static void action(int a){
  if(dirty){pending=a;menu.open=menu.hover=-1;message("Unsaved changes. Save, discard or cancel.");return;}
  execute_action(a);
 }
-static int history_action(int redo){int ok=redo?ar_history_redo(&history,&model):ar_history_undo(&history,&model);if(ok){if(model.mode==AR_MODE_DTP&&!page_frame_editable(&model,page_find(&model,selected)))selected=table_focus=inline_edit=link_from=0;dirty=1;message(redo?"Redo complete.":"Undo complete.");}else message(redo?"Nothing to redo.":"Nothing to undo (structural changes reset history).");return ok;}
+static int history_action(int redo){int ok=redo?ar_history_redo(&history,&model):ar_history_undo(&history,&model);if(ok){if(ar_graphics_mode(model.mode)&&!page_frame_editable(&model,page_find(&model,selected)))selected=table_focus=inline_edit=link_from=0;dirty=1;message(redo?"Redo complete.":"Undo complete.");}else message(redo?"Nothing to redo.":"Nothing to undo (structural changes reset history).");return ok;}
 static void key(unsigned long k){if(k&255)return;unsigned ch=(k>>8)&255,scan=(k>>16)&255,mods=(unsigned)_ksys1(66,3);int ctrl=!!(mods&12),shift=!!(mods&3);
  if(scan==1){editing=sheet_multi=0;pending=0;message("Cancelled.");return;}if(pending)pending=0;
  if(editing){if(scan==28||ch==13||scan==15){if(commit()){sheet_multi=0;move(scan==15?(shift?-1:1):0,scan==15?0:1);}}else if(scan==14||ch==8){if(length)input[--length]=0;}else if(ch>=32&&ch<=126&&!ctrl){if(reserve(length+2)){input[length++]=(char)ch;input[length]=0;}else message("Not enough memory.");}return;}

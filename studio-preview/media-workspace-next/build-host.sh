@@ -47,6 +47,10 @@ for filename,expected in [('word-a5.pdf',(148*72/25.4,210*72/25.4)),('word-custo
     print(filename,found.group(0))
 PYTEST
 fi
+echo "===== FOURTH VECTOR WORKSPACE ====="
+mkdir -p vector-ui-test
+cc "${FLAGS[@]}" -DAR_HOST_TEST -Itests/mock "${COMMON[@]}" tests/test_vector_ui.c main-mock.o -lm -o test-vector-ui
+(cd vector-ui-test && ../test-vector-ui)
 echo "===== DTP TABLE EDITING AND UNSAVED DOCUMENT GUARD ====="
 mkdir -p table-guard-test
 cc "${FLAGS[@]}" -DAR_HOST_TEST -Itests/mock "${COMMON[@]}" tests/test_table_guard.c main-mock.o -lm -o test-table-guard

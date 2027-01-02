@@ -44,7 +44,7 @@ guarantees.
 
 The 13 unique measured executables, including both frontends and their
 measured utilities, total **3,180,736 bytes (3.03 MiB)** stripped.
-Word, Spreadsheet and DTP share one Office executable; the X11 media
+The measured snapshot has Word, Spreadsheet and DTP in one Office executable; the X11 media
 workspace shares one Audio/MIDI/Video/Media Kit executable.
 
 KiB = 1,024 bytes; MiB = 1,048,576 bytes. Stripped sizes use
@@ -55,6 +55,18 @@ plugin SDKs, sound banks, external compilers and media tools are not included.
 TUI binaries statically link Turbo Vision; the executable-only measurements
 do not imply feature parity. For exact byte counts, helpers and measurement
 commands, see the [Linux64 footprint details](platform/linux64/README.md#measured-binary-footprint).
+
+## Office workspaces
+
+The development branch adds a fourth workspace, **Vector Drawing**, alongside
+Word Processor, Spreadsheet and DTP. All four use one native Office executable
+and one optional terminal executable, rather than four separate engines.
+Vector Drawing starts with an independent single-artboard document, real
+rectangle/ellipse tools, shared layers and Arrange operations, color and
+transform editing, native ARP save/reopen, PDF and editable SVG export.
+Curves, node tools, strokes, paths and Boolean operations are staged in the
+[Arderius Vector Engine plan](docs/VECTOR-ENGINE.md). The earlier binary
+measurements above predate this workspace; no new footprint is claimed.
 
 ## Screenshots
 

@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-static int supported(ArOfficeMode mode){return mode==AR_MODE_WORD||mode==AR_MODE_SHEET||mode==AR_MODE_DTP;}
+static int supported(ArOfficeMode mode){return mode==AR_MODE_WORD||mode==AR_MODE_SHEET||ar_graphics_mode(mode);}
 static void reset(ArOfficeSession *s){
     ar_history_clear(&s->history);
     ar_sheet_clip_free(&s->clip);

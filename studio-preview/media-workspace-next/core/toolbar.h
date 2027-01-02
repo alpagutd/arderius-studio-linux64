@@ -95,7 +95,7 @@ static inline ArToolIcon ar_tool_name(const char *s){
  {"Audio/DAW",AR_TI_AUDIO},{"Audio",AR_TI_AUDIO},{"Audio+",AR_TI_AUDIO},{"Video Maker",AR_TI_VIDEO},{"Video+",AR_TI_VIDEO},
  {"MIDI / Piano",AR_TI_MIDI},{"MIDI",AR_TI_MIDI},{"MIDI in",AR_TI_MIDI},{"Piano",AR_TI_MIDI},{"Mixer",AR_TI_MIXER},
  {"Media Kit",AR_TI_SETTINGS},{"Zoom+",AR_TI_PLUS},{"Zoom-",AR_TI_MINUS},{"A+",AR_TI_PLUS},{"A-",AR_TI_MINUS},
- {"WAV out",AR_TI_EXPORT},{"AVI out",AR_TI_EXPORT},{"MIDI out",AR_TI_EXPORT},{"Export",AR_TI_EXPORT},{"Export WAV",AR_TI_EXPORT},{"Export src",AR_TI_EXPORT},
+ {"SVG out",AR_TI_EXPORT},{"WAV out",AR_TI_EXPORT},{"AVI out",AR_TI_EXPORT},{"MIDI out",AR_TI_EXPORT},{"Export",AR_TI_EXPORT},{"Export WAV",AR_TI_EXPORT},{"Export src",AR_TI_EXPORT},
  {"Back",AR_TI_BACK},{"Layout",AR_TI_BACK},{"Page view",AR_TI_BACK},{"Prev",AR_TI_BACK},{"Prev < ",AR_TI_BACK},{"Next",AR_TI_NEXT},{"Next >",AR_TI_NEXT},
  {"Left",AR_TI_BACK},{"Right",AR_TI_NEXT},{"Go start",AR_TI_BACK},{"Go end",AR_TI_NEXT},{"Loop",AR_TI_LOOP},{"Split",AR_TI_SPLIT},
  {"Text color",AR_TI_COLOR},{"Select all",AR_TI_SELECT},{"All",AR_TI_SELECT},{"Mark A",AR_TI_FLAG},{"Mark B",AR_TI_FLAG},

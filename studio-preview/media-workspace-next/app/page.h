@@ -17,7 +17,9 @@ typedef struct {
  uint32_t id,page,next,text_root,layer; FrameKind kind; ArTransform transform;
  unsigned color; ArTextStyle style; uint32_t row,col; ArPieceText *story; ArImage image; ArRich rich;
 } Frame;
-typedef enum { AR_MODE_DTP=1, AR_MODE_WORD=2, AR_MODE_SHEET=3 } ArOfficeMode;
+typedef enum { AR_MODE_DTP=1, AR_MODE_WORD=2, AR_MODE_SHEET=3, AR_MODE_VECTOR=4 } ArOfficeMode;
+static inline int ar_graphics_mode(ArOfficeMode mode){return mode==AR_MODE_DTP||mode==AR_MODE_VECTOR;}
+static inline int ar_vector_kind(FrameKind kind){return kind==F_RECT||kind==F_ELLIPSE;}
 typedef enum { AR_PAPER_A4=0,AR_PAPER_A3,AR_PAPER_A5,AR_PAPER_A6,AR_PAPER_LETTER,AR_PAPER_LEGAL,AR_PAPER_CUSTOM,AR_PAPER_COUNT } ArPaper;
 typedef struct {uint32_t word_margin,word_landscape,sheet_width,sheet_height,sheet_grid,paper,custom_w10,custom_h10,dtp_portrait;} ArOfficeLayout;
 typedef struct {int w,h;uint32_t mm_w10,mm_h10;double pt_w,pt_h,point_scale;} ArPaperGeometry;

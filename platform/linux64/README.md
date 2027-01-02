@@ -483,3 +483,18 @@ and menu actions, and actual PDF font embedding and text extraction. CI installs
 No resource/speed measurement is claimed.
 
 Lua macro APIs, runtime selection and current limitations: [LUA.md](LUA.md).
+
+
+## Vector Drawing workspace (development branch)
+
+Select **Workspace > Vector Drawing - new** in native Office, or launch the
+terminal frontend with `./build/linux64/arderius-office-tui --vector`.
+Terminal File > New Vector Drawing also works. Native ARP files retain the
+fourth document type, and can be reopened in either frontend. Draw rectangles
+and ellipses, edit fill/position/size/rotation, arrange objects, manage layers,
+and export PDF or SVG. The native toolbox is visible by default; the terminal
+uses its Layout menu and object/Arrange palette. SVG files contain editable
+vector primitives, not embedded bitmap captures. No new executable or UI
+framework is needed. See [Vector Engine](../../docs/VECTOR-ENGINE.md) for
+the planned path and curve engine; the binary measurements above apply to
+the earlier three-workspace revision.

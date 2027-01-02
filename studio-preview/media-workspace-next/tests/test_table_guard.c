@@ -19,7 +19,7 @@ typedef struct {int event,x,y;unsigned long key,mouse;} Ev;
 #define DTP_TO_SHEET CLICK(465,35),CLICK(450,84)
 #define DTP_TO_WORD CLICK(465,35),CLICK(450,62)
 static Ev events[]={
- CLICK(670,200),CLICK(365,60), /* New blank DTP and table. A1 automatically focused. */
+ CLICK(500,200),CLICK(365,60), /* New blank DTP and table. A1 automatically focused. */
  KEY(0,'1'),KEY(0,'2'),KEY(15,9), /* A1=12, Tab B1 */
  KEY(0,'='),KEY(0,'A'),KEY(0,'1'),KEY(0,'*'),KEY(0,'2'),KEY(28,13),
  CLICK(65,175),KEY(0,'5'),KEY(28,13),KEY(65,0),KEY(66,0), /* A2=5 plus undo/redo */

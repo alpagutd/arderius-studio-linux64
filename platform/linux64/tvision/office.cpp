@@ -44,7 +44,7 @@ namespace {
 using namespace ard_tv;
 enum : ushort { cNew=150,cOpen,cSave,cSaveAs,cUndo,cRedo,cAll,cBold,cItalic,cUnder,cFont,cSize,
     cLeft,cCenter,cRight,cJustify,cStyleBody,cStyleTitle,cStyleH1,cStyleH2,cStyleQuote,cStyleCaption,cClear,cPortrait,cLandscape,cMargins,cPDF,cHelp,cNewWord,cNewSheet,cEditCell,cGoto,cCopy,cCut,cPaste,cCellClear,
-    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cArrange,cNamedLayers,cGuides,cPaper,cWindowPanel,cWindowFocus,cWindowGrow,cWindowShrink,cWindowReset,cWindowArrange,cQuit };
+    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cArrange,cNamedLayers,cGuides,cPaper,cWindowPanel,cWindowFocus,cWindowGrow,cWindowShrink,cWindowReset,cWindowArrange,cNewVector,cSVG,cQuit };
 const TColorAttr paper=0x70,bar=0x1F,selection=0x3F,toolColor=0x17;
 class NamedFontList : public TListViewer {
     const ArFontList &fonts;
@@ -292,7 +292,8 @@ public:
 #include "dtp_view.h"
 class OfficeApp : public TApplication {
     ArOfficeSession &doc;WordView *view=nullptr;SheetView *grid=nullptr;DtpView *layoutView=nullptr;TView *active=nullptr;
-    ArWorkspace dtpWorkspace=AR_WORKSPACE_INIT(AR_WS_RIGHT,0,26,0);
+    ArWorkspace dtpWorkspace=AR_WORKSPACE_INIT(AR_WS_RIGHT,0,26,0),vectorWorkspace=AR_WORKSPACE_INIT(AR_WS_RIGHT,0,30,0);
+    ArWorkspace &graphicsWorkspace(){return doc.doc.mode==AR_MODE_VECTOR?vectorWorkspace:dtpWorkspace;}
     std::unique_ptr<ArdDbWorkspace> database;
     std::unique_ptr<ArdPivotTable> pivot;
     void clearDb(){if(database)ard_workspace_close(database.get());database.reset();pivot.reset();}
@@ -301,7 +302,7 @@ class OfficeApp : public TApplication {
         clearDb();ar_word_clear_pending(&doc);if(active){deskTop->remove(active);TObject::destroy(active);}
         view=nullptr;grid=nullptr;layoutView=nullptr;
         if(doc.doc.mode==AR_MODE_SHEET){grid=new SheetView(deskTop->getExtent(),doc);active=grid;}
-        else if(doc.doc.mode==AR_MODE_DTP&&!story){layoutView=new DtpView(deskTop->getExtent(),doc,dtpWorkspace);active=layoutView;}
+        else if(ar_graphics_mode(doc.doc.mode)&&!story){layoutView=new DtpView(deskTop->getExtent(),doc,graphicsWorkspace());active=layoutView;}
         else{view=new WordView(deskTop->getExtent(),doc);active=view;}
         deskTop->insert(active);active->select();
         for(ushort c=cBold;c<=cMargins;c++){if(!view||(doc.doc.mode==AR_MODE_DTP&&c>=cPortrait))disableCommand(c);else enableCommand(c);}
@@ -309,6 +310,10 @@ class OfficeApp : public TApplication {
         for(ushort c=cStory;c<=cGuides;c++){if(layoutView||(c==cStory&&doc.doc.mode==AR_MODE_DTP))enableCommand(c);else disableCommand(c);}
         if(doc.doc.mode!=AR_MODE_SHEET){enableCommand(cPaper);enableCommand(cPortrait);enableCommand(cLandscape);}else{disableCommand(cPaper);disableCommand(cPortrait);disableCommand(cLandscape);}
         for(ushort c=cWindowPanel;c<=cWindowArrange;c++){if(layoutView)enableCommand(c);else disableCommand(c);}
+        if(doc.doc.mode==AR_MODE_VECTOR){
+            for(ushort c:{cStory,cAddText,cAddTable,cAddChart,cAddImage,cPageAdd,cPageGoto,cLink,cBind,cEditData})disableCommand(c);
+            enableCommand(cSVG);
+        }else disableCommand(cSVG);
         // CSV import may create a spreadsheet from either workspace.
         enableCommand(cCSVOpen);
     }
@@ -316,7 +321,7 @@ class OfficeApp : public TApplication {
     bool save(bool as){
         if(!commit())return false;
         char path[sizeof doc.path]={};if(doc.path[0])std::strcpy(path,doc.path);
-        if(as||!path[0]){if(!path[0])std::strcpy(path,grid?"sheet.arp":doc.doc.mode==AR_MODE_DTP?"layout.arp":"document.arp");if(!ask("Save document","Arderius Office document",path,sizeof path))return false;}
+        if(as||!path[0]){if(!path[0])std::strcpy(path,grid?"sheet.arp":doc.doc.mode==AR_MODE_DTP?"layout.arp":doc.doc.mode==AR_MODE_VECTOR?"drawing.arp":"document.arp");if(!ask("Save document","Arderius Office document",path,sizeof path))return false;}
         bool replace=doc.path[0]&&!strcmp(path,doc.path);
         if(!replace&&access(path,F_OK)==0){
             if(messageBox("Replace document? A backup will be kept.",mfConfirmation|mfYesNoCancel)!=cmYes)return false;
@@ -439,18 +444,20 @@ class OfficeApp : public TApplication {
         case cWindowArrange:if(layoutView)layoutView->toggleArrange();break;
         case cWindowPanel:case cWindowFocus:case cWindowGrow:case cWindowShrink:case cWindowReset:
             if(layoutView){
-                if(c==cWindowPanel)ar_ws_toggle(&dtpWorkspace,AR_WS_RIGHT);
-                else if(c==cWindowFocus)ar_ws_focus(&dtpWorkspace);
-                else if(c==cWindowReset)ar_ws_reset(&dtpWorkspace);
-                else {ar_ws_show(&dtpWorkspace,AR_WS_RIGHT);ar_ws_resize(&dtpWorkspace,AR_WS_RIGHT,c==cWindowGrow?4:-4,26,60);}
-                note(dtpWorkspace.focus?"Focus mode":ar_ws_visible(&dtpWorkspace,AR_WS_RIGHT)?"Object palette enabled (84+ columns)":"Object palette hidden");
+                if(c==cWindowPanel)ar_ws_toggle(&graphicsWorkspace(),AR_WS_RIGHT);
+                else if(c==cWindowFocus)ar_ws_focus(&graphicsWorkspace());
+                else if(c==cWindowReset)ar_ws_reset(&graphicsWorkspace());
+                else {ar_ws_show(&graphicsWorkspace(),AR_WS_RIGHT);ar_ws_resize(&graphicsWorkspace(),AR_WS_RIGHT,c==cWindowGrow?4:-4,26,60);}
+                note(graphicsWorkspace().focus?"Focus mode":ar_ws_visible(&graphicsWorkspace(),AR_WS_RIGHT)?"Object palette enabled (84+ columns)":"Object palette hidden");
                 layoutView->drawView();
             }break;
         case cNew:newMode(doc.doc.mode);break;
         case cNewWord:newMode(AR_MODE_WORD);break;
         case cNewSheet:newMode(AR_MODE_SHEET);break;
         case cNewDtp:newMode(AR_MODE_DTP);break;
-        case cOpen:if(switchOk()&&ask("Open document","Word, Spreadsheet or DTP (.arp)",path,sizeof path)){
+        case cNewVector:newMode(AR_MODE_VECTOR);break;
+        case cSVG:if(doc.doc.mode==AR_MODE_VECTOR){std::strcpy(path,"drawing.svg");if(ask("Export SVG","Vector file",path,sizeof path))note(page_svg(&doc.doc,path)?"SVG exported":"SVG export failed or file exists");}break;
+        case cOpen:if(switchOk()&&ask("Open document","Word, Spreadsheet, DTP or Vector (.arp)",path,sizeof path)){
             if(ar_office_open(&doc,path,static_cast<ArOfficeMode>(0),1)){rebuild();note("Document opened");}
             else messageBox("Cannot open document. Check the ARP file.",mfError|mfOKButton);
         }break;
@@ -469,13 +476,13 @@ class OfficeApp : public TApplication {
         case cPaper:case cPortrait:case cLandscape:{
             if(doc.doc.mode==AR_MODE_SHEET)break;ArOfficeLayout l=doc.doc.layout;
             if(c==cPaper){if(!choosePaper(l))break;}
-            else if(doc.doc.mode==AR_MODE_DTP)l.dtp_portrait=c==cPortrait;else l.word_landscape=c==cLandscape;
+            else if(ar_graphics_mode(doc.doc.mode))l.dtp_portrait=c==cPortrait;else l.word_landscape=c==cLandscape;
             if(std::memcmp(&l,&doc.doc.layout,sizeof l)==0)break;
             if(change_layout(&doc.doc,&doc.history,l)){doc.dirty=1;note("Page layout changed");}
             else note("Existing objects or margins do not fit this paper");
             break;}
         case cPreview:preview();break;
-        case cPDF:if(commit()){std::strcpy(path,grid?"sheet.pdf":doc.doc.mode==AR_MODE_DTP?"layout.pdf":"document.pdf");
+        case cPDF:if(commit()){std::strcpy(path,grid?"sheet.pdf":doc.doc.mode==AR_MODE_DTP?"layout.pdf":doc.doc.mode==AR_MODE_VECTOR?"drawing.pdf":"document.pdf");
             if(ask("Export PDF","New PDF path",path,sizeof path)){
                 if(ar_office_pdf(&doc,path))note("PDF exported");else messageBox("PDF export failed. Choose a new path; rich text needs Pango/Cairo.",mfError|mfOKButton);
             }}break;
@@ -493,7 +500,8 @@ class OfficeApp : public TApplication {
         v=static_cast<uint32_t>(n);return true;
     }
     bool dtpCommand(ushort c){
-        if(doc.doc.mode!=AR_MODE_DTP||c<cStory||c>cGuides)return false;
+        if(!ar_graphics_mode(doc.doc.mode)||c<cStory||c>cGuides)return false;
+        if(doc.doc.mode==AR_MODE_VECTOR&&(c==cStory||c==cAddText||c==cAddTable||c==cAddChart||c==cAddImage||c==cPageAdd||c==cPageGoto||c==cLink||c==cBind||c==cEditData))return true;
         if(c==cStory){
             if(view){rebuild();note("Layout");return true;}
             Frame *f=ar_dtp_selected(&doc);
@@ -613,8 +621,8 @@ public:
     static TMenuBar *initMenuBar(TRect r){
         r.b.y=r.a.y+1;
         return new TMenuBar(r,*new TSubMenu("~F~ile",kbAltF)+
-            *new TMenuItem("New",cNew,kbCtrlN)+*new TMenuItem("New Word Document",cNewWord,kbNoKey)+*new TMenuItem("New Spreadsheet",cNewSheet,kbNoKey)+*new TMenuItem("New DTP Document",cNewDtp,kbNoKey)+newLine()+*new TMenuItem("Open...",cOpen,kbF3)+*new TMenuItem("Save",cSave,kbF2)+*new TMenuItem("Save As...",cSaveAs,kbShiftF2)+
-            *new TMenuItem("Print Preview",cPreview,kbF9)+*new TMenuItem("Export PDF...",cPDF,kbCtrlF9)+newLine()+*new TMenuItem("Exit",cQuit,kbAltX)+
+            *new TMenuItem("New",cNew,kbCtrlN)+*new TMenuItem("New Word Document",cNewWord,kbNoKey)+*new TMenuItem("New Spreadsheet",cNewSheet,kbNoKey)+*new TMenuItem("New DTP Document",cNewDtp,kbNoKey)+*new TMenuItem("New Vector Drawing",cNewVector,kbNoKey)+newLine()+*new TMenuItem("Open...",cOpen,kbF3)+*new TMenuItem("Save",cSave,kbF2)+*new TMenuItem("Save As...",cSaveAs,kbShiftF2)+
+            *new TMenuItem("Print Preview",cPreview,kbF9)+*new TMenuItem("Export PDF...",cPDF,kbCtrlF9)+*new TMenuItem("Export SVG...",cSVG,kbNoKey)+newLine()+*new TMenuItem("Exit",cQuit,kbAltX)+
             *new TSubMenu("~E~dit",kbAltE)+*new TMenuItem("Undo",cUndo,kbCtrlZ)+*new TMenuItem("Redo",cRedo,kbCtrlY)+*new TMenuItem("Select All",cAll,kbCtrlA)+
             *new TSubMenu("F~o~rmat",kbAltO)+*new TMenuItem("Bold",cBold,kbCtrlB)+*new TMenuItem("Italic",cItalic,kbAltI)+*new TMenuItem("Underline",cUnder,kbCtrlU)+
             *new TMenuItem("Font Family...",cFont,kbNoKey)+*new TMenuItem("Point Size...",cSize,kbNoKey)+newLine()+
@@ -639,9 +647,10 @@ public:
         if(e.what==evKeyDown&&view&&(e.keyDown.keyCode==kbF6||e.keyDown.keyCode==kbF7)){
             command(e.keyDown.keyCode==kbF6?cFont:cSize);clearEvent(e);return;
         }
-        if(e.what==evKeyDown&&doc.doc.mode==AR_MODE_DTP){
+        if(e.what==evKeyDown&&ar_graphics_mode(doc.doc.mode)){
             ushort c=0;auto k=e.keyDown.keyCode;
-            if(k==kbF4||(view&&k==kbEsc))c=cStory;
+            if(doc.doc.mode==AR_MODE_VECTOR){if(k==kbDel)c=cDeleteObject;}
+            else if(k==kbF4||(view&&k==kbEsc))c=cStory;
             else if(layoutView&&k==kbF5)c=cPageAdd;
             else if(layoutView&&k==kbCtrlT)c=cAddText;
             else if(layoutView&&k==kbDel)c=cDeleteObject;
@@ -656,12 +665,12 @@ public:
 };
 }
 int main(int argc,char **argv){
-    if(argc>2||(argc==2&&!std::strcmp(argv[1],"--help"))){std::printf("Usage: %s [document.arp | --sheet | --dtp]\n",argv[0]);return argc>2?2:0;}
+    if(argc>2||(argc==2&&!std::strcmp(argv[1],"--help"))){std::printf("Usage: %s [document.arp | --sheet | --dtp | --vector]\n",argv[0]);return argc>2?2:0;}
     if(!isatty(STDIN_FILENO)||!isatty(STDOUT_FILENO)){std::fprintf(stderr,"A terminal is required.\n");return 2;}
     ArOfficeSession d;bool sheet=argc==2&&!std::strcmp(argv[1],"--sheet");
-    bool dtp=argc==2&&!std::strcmp(argv[1],"--dtp");
-    if(!ar_office_init(&d,dtp?AR_MODE_DTP:sheet?AR_MODE_SHEET:AR_MODE_WORD))return 1;
-    if(argc==2&&!sheet&&!dtp&&!ar_office_open(&d,argv[1],static_cast<ArOfficeMode>(0),0)){std::fprintf(stderr,"Cannot open Office document: %s\n",argv[1]);ar_office_free(&d);return 1;}
+    bool dtp=argc==2&&!std::strcmp(argv[1],"--dtp");bool vector=argc==2&&!std::strcmp(argv[1],"--vector");
+    if(!ar_office_init(&d,vector?AR_MODE_VECTOR:dtp?AR_MODE_DTP:sheet?AR_MODE_SHEET:AR_MODE_WORD))return 1;
+    if(argc==2&&!sheet&&!dtp&&!vector&&!ar_office_open(&d,argv[1],static_cast<ArOfficeMode>(0),0)){std::fprintf(stderr,"Cannot open Office document: %s\n",argv[1]);ar_office_free(&d);return 1;}
     {OfficeApp app(d);app.run();}
     ar_office_free(&d);return 0;
 }
