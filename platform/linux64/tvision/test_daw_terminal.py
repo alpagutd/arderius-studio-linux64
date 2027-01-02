@@ -92,6 +92,20 @@ with tempfile.TemporaryDirectory(prefix="ard-tempo-pty-") as tmp:
         t.exit()
 print("PASS: terminal tempo control at cursor and Undo/Redo with project readback")
 
+with tempfile.TemporaryDirectory(prefix="ard-meter-pty-") as tmp:
+    doc=Path(tmp)/"session.arm"
+    subprocess.run([str(fixture),"--fixture",str(doc)],check=True)
+    original=doc.read_bytes()
+    with Terminal(binary,doc,tmp,rows=32,cols=110) as t:
+        t.wait_screen("PART TOOLS");t.wait_screen("Next meter")
+        t.send(b"\x1br");t.pump(.3);t.send(b"n")
+        t.wait_screen("Time signature updated")
+        t.send(b"\x1a");t.pump(.2);t.send(b"\x19");t.pump(.2)
+        t.send(b"\x1bOQ");t.wait_until(lambda:doc.read_bytes()!=original,"saved meter map")
+        subprocess.run([str(fixture),"--check-meter",str(doc)],check=True)
+        t.exit()
+print("PASS: terminal meter preset, Undo/Redo and ARM readback")
+
 with tempfile.TemporaryDirectory(prefix="ard-audio-pty-") as tmp:
     doc = Path(tmp)/"session.arm"
     source = Path(tmp)/"source.wav"

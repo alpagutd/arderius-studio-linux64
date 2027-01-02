@@ -29,10 +29,15 @@ int main(int argc,char **argv){
     }else if(argc==3&&!strcmp(argv[1],"--check-x11-tools")){
         assert(ar_session_load(&t,&s,argv[2])&&t.count==0&&s.count==1);
         ArPart *part=s.parts;
-        assert(part->track==0&&part->start==0&&part->notes.count==1);
+        assert(part->track==0&&part->start==0&&part->length==1440&&part->notes.count==1);
+        assert(s.meter.count==1&&s.meter.points[0].tick==0&&s.meter.points[0].numerator==3);
         assert(part->notes.notes[0].key==83&&part->notes.notes[0].velocity==95);
         assert(am_tempo_has(&s.timing,480)&&ar_song_tempo_at(&s,480)==60000000u/119u);
         puts("PASS: X11 palette pitch/velocity changes and undo/redo persisted");
+    }else if(argc==3&&!strcmp(argv[1],"--check-meter")){
+        assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
+        assert(s.meter.count==1&&s.meter.points[0].tick==0&&s.meter.points[0].numerator==3);
+        puts("PASS: terminal meter map persisted");
     }else if(argc==3&&!strcmp(argv[1],"--check-tempo")){
         assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
         assert(am_tempo_has(&s.timing,480)&&ar_song_tempo_at(&s,480)==60000000u/121u);

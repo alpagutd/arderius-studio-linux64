@@ -16,6 +16,7 @@ xdotool windowfocus --sync "$WIN"
 click(){ xdotool mousemove --window "$WIN" "$1" "$2" click 1;sleep .2; }
 # YOFF=54 in Linux64 GUI. Part creation and editor use the existing toolbar;
 # batch changes use the common right dock (left=612).
+click 645 507 # Next meter: 4/4 -> 3/4 at bar start
 click 40 164
 click 202 197 # Tick 480 in the arrangement ruler
 click 700 99 # BPM- at cursor

@@ -54,6 +54,12 @@ int main(void){
     command(1,MM_REDO);assert(tl.count==2);
     selected=original;command(5,MM_GAIN_UP);assert(ar_clip(&tl,original)->gain==110);
     command(2,MM_MIDI);assert(midi_mode&&unified_mode==2);
+    /* The arrangement's shared context palette selects the next meter. */
+    int pane=midi_dock_start();click_at(pane+30,157+13*22+10+YOFF);
+    AmMeterPos mp;assert(ar_song_meter_at(&song,0,&mp)&&mp.numerator==3&&mp.end==1440);
+    click_at(455,48+YOFF);assert(!song.meter.count);
+    click_at(510,48+YOFF);assert(song.meter.count==1);
+    click_at(455,48+YOFF);assert(!song.meter.count);
     command(7,MM_ADD_PART);assert(song.count==1&&mpart);
     command(7,MM_PIANO);assert(piano);
     click_at(130,150+YOFF);assert(ar_part(&song,mpart)->notes.count==1);

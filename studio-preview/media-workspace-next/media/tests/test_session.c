@@ -62,6 +62,30 @@ int main(void){
  assert(ar_session_sample(&s,960,&p)&&p==48000);assert(ar_history_undo(&h,&s)&&ar_session_sample(&s,960,&p)&&p==72000);
  assert(ar_history_redo(&h,&s)&&!am_tempo_has(&s.timing,480));ar_history_clear(&h);ar_song_free(&before);
  puts("PASS: tempo segments, exact sample conversion, ARM/AMS/SMF0 and WAV, atomic undo/redo");
+ /* Meter doesn't change sample timing. At a mid-bar change, the next
+    measure begins at the exact imported tick and counts the partial bar. */
+ AmMeterPos mp;assert(ar_song_meter_at(&s,1919,&mp)&&mp.bar==0&&mp.beat==3&&mp.end==1920);
+ assert(ar_song_meter_set(&s,0,3,4)&&ar_song_meter_set(&s,1440,6,8));
+ assert(am_meter_set(&s.meter,s.ppqn,(AmMeterPoint){2000,7,3,36,8}));
+ assert(!ar_song_meter_set(&s,100,0,4)&&!ar_song_meter_set(&s,100,3,3));
+ assert(ar_song_meter_at(&s,1439,&mp)&&mp.bar==0&&mp.beat==2&&mp.end==1440);
+ assert(ar_song_meter_at(&s,1440,&mp)&&mp.bar==1&&mp.beat_ticks==240&&mp.end==2000);
+ assert(ar_song_meter_at(&s,1999,&mp)&&mp.bar==1&&mp.beat==2);
+ assert(ar_song_meter_at(&s,2000,&mp)&&mp.bar==2&&mp.numerator==7&&mp.end==3680);
+ assert(ar_song_bar_snap(&s,1900,1)==2000&&ar_song_bar_snap(&s,1900,0)==1440);
+ assert(ar_session_sample(&s,960,&p)&&p==48000);
+ assert(ar_session_save(&t,&s,"meter.arm",0)&&ar_session_load(&u,&v,"meter.arm")&&v.meter.count==3);
+ assert(ar_song_save(&s,"meter.ams",0)&&ar_song_load(&v,"meter.ams")&&v.meter.points[2].clocks==36);
+ am_midi_init(&midi);assert(ar_song_flatten(&midi,&s)&&am_midi_save(&midi,"meter.mid"));am_midi_free(&midi);
+ assert(am_midi_load(&midi,"meter.mid")&&midi.meter.count==3&&midi.meter.points[2].tick==2000&&midi.meter.points[2].clocks==36);
+ assert(am_midi_quantize(&midi,120)&&midi.meter.count==3);am_midi_free(&midi);
+ assert(ar_song_import_midi(&v,"meter.mid")&&v.meter.count==3&&v.parts[0].length==1440);
+ ar_history_init(&h,1024*1024);ar_song_init(&before);
+ assert(ar_song_clone(&before,&s)&&ar_song_meter_remove(&s,0)&&ar_song_record(&h,&s,&before));
+ assert(ar_history_undo(&h,&s)&&s.meter.points[0].tick==0&&s.meter.points[0].numerator==3);
+ assert(ar_history_redo(&h,&s)&&!am_meter_has(&s.meter,0));ar_history_clear(&h);ar_song_free(&before);
+ puts("PASS: variable meter, partial bars, snapping, SMF0 and ARM roundtrip, unchanged sample timing and atomic undo");
+
  ar_timeline_free(&t);ar_timeline_free(&u);ar_song_free(&s);ar_song_free(&v);ar_synth_free(&synth);
  puts("PASS: single atomic session file, legacy format compatibility, corrupted-file isolation, sample/tick conversion, direct MIDI+PCM mix in WAV/AVI, no intermediate WAV and MIDI mute");
  return 0;

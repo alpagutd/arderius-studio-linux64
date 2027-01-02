@@ -8,7 +8,19 @@ typedef struct {uint32_t start,length;uint8_t key,velocity,channel;} AmNote;
 #define AM_TEMPO_LIMIT 4096u
 typedef struct {uint32_t tick,tempo;} AmTempoPoint;
 typedef struct {AmTempoPoint *points;size_t count,capacity;} AmTempoMap;
-typedef struct {AmNote *notes;size_t count,capacity;uint16_t ppqn;uint32_t tempo;AmTempoMap timing;} AmMidi;
+/* Standard MIDI signature bytes, kept verbatim on import/export. A point
+ * begins a new bar; an imported mid-bar change shortens the preceding bar. */
+typedef struct {uint32_t tick;uint8_t numerator,denominator_power,clocks,thirtyseconds;} AmMeterPoint;
+typedef struct {AmMeterPoint *points;size_t count,capacity;} AmMeterMap;
+typedef struct {uint64_t bar,start,end;uint32_t beat_ticks,beat;uint8_t numerator,denominator_power;} AmMeterPos;
+typedef struct {AmNote *notes;size_t count,capacity;uint16_t ppqn;uint32_t tempo;AmTempoMap timing;AmMeterMap meter;} AmMidi;
+void am_meter_free(AmMeterMap *m);
+int am_meter_valid(const AmMeterMap *m,uint16_t ppqn);
+int am_meter_clone(AmMeterMap *out,const AmMeterMap *m,uint16_t ppqn);
+int am_meter_set(AmMeterMap *m,uint16_t ppqn,AmMeterPoint point);
+int am_meter_has(const AmMeterMap *m,uint32_t tick);
+int am_meter_remove(AmMeterMap *m,uint16_t ppqn,uint32_t tick);
+int am_meter_position(const AmMeterMap *m,uint16_t ppqn,uint32_t tick,AmMeterPos *out);
 void am_tempo_free(AmTempoMap *m);
 int am_tempo_valid(const AmTempoMap *m);
 int am_tempo_clone(AmTempoMap *out,const AmTempoMap *m);

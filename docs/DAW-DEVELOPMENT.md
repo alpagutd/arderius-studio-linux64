@@ -35,6 +35,20 @@ The full Studio smoke is retained as a separate step.
   Format 0 MIDI round-trips tempo meta-events; SMF1, CC, program, bend and meter
   changes remain D2 follow-up, not claimed as implemented.
 
+## D2.2: time signatures
+- Sparse time-signature events preserve numerator, denominator exponent and
+  both MIDI metronome metadata bytes. A mid-bar imported change starts a new
+  measure; the preceding partial measure is counted once. Beat subdivisions
+  must be exact at the project's PPQN (denominators 1 through 32).
+- Both interfaces show active meter and bar/beat; the arrangement rulers,
+  new part length and bar navigation/snap use the shared meter calculation.
+  Palette Next meter cycles common metres at the current bar start, with
+  remove and undo. Tvision additionally has explicit N/D input.
+- ARDMID03 stores meter points and any tempo points within the same .arm
+  wrapper, preserving v1/v2 compatibility. SMF0 notes/tempo/signature
+  events round-trip; time signatures do not alter sample timing.
+- SMF1 and general MIDI CC/program/pitch-bend remain subsequent work.
+
 ## Next implementation milestones
 - D1 continued: persistent per-view layout preferences; audio/arrangement multi-
   selection, consistent selection/edit commands and one history across X11 modes.
