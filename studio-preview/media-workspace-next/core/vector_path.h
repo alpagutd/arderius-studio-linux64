@@ -40,6 +40,11 @@ int ar_pen_parse(ArPen *,int *,unsigned *,const char *,int,int);
 int ar_path_bounds(const ArPath *,ArTransform,ArRect *);
 void ar_path_lines_free(ArPathLines *);
 int ar_path_flatten(const ArPath *,ArTransform,double tolerance,ArPathLines *);
+/* Bounded polygon Boolean over flattened closed fill paths. The result is
+ * editable line contours (even-odd), not a fitted cubic approximation.
+ * Empty, ambiguous or over-budget results leave output untouched. */
+typedef enum { AR_BOOL_UNION,AR_BOOL_INTERSECT,AR_BOOL_DIFFERENCE,AR_BOOL_XOR,AR_BOOL_COUNT } ArBoolean;
+int ar_path_boolean(const ArPath *,ArTransform,const ArPath *,ArTransform,ArBoolean,int pw,int ph,int minbox,ArRect *,ArPath *);
 int ar_path_hit(const ArPath *,ArTransform,int x,int y);
 /* Clip-aware portable fill (even-odd) / variable-width round stroke preview. */
 typedef void (*ArPathSpan)(void *,ArRect,unsigned);

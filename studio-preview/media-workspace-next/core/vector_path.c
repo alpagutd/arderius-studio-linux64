@@ -202,3 +202,118 @@ int ar_path_raster(const ArPath *p,ArTransform t,ArRect clip,unsigned color,ArPa
   }
  }ar_path_lines_free(&lines);return 1;
 }
+
+/* Boundary arrangement: split at intersections, classify both sides by
+ * even-odd occupancy, retain directed result boundaries, then stitch simple
+ * contours. This avoids rasterizing or relying on a heavyweight library.
+ * Refuse ambiguous contour connections and excessive complexity atomically. */
+enum { BOOL_EDGE_LIMIT=512, BOOL_BOUNDARY_LIMIT=1024, BOOL_PIECE_LIMIT=8192 };
+#define BOOL_EPS 1e-7
+static ArPathPoint subpoint(ArPathPoint a,ArPathPoint b){return (ArPathPoint){a.x-b.x,a.y-b.y};}
+static double crosspoint(ArPathPoint a,ArPathPoint b){return a.x*b.y-a.y*b.x;}
+static double dotpoint(ArPathPoint a,ArPathPoint b){return a.x*b.x+a.y*b.y;}
+static int samepoint(ArPathPoint a,ArPathPoint b){ArPathPoint v=subpoint(a,b);return dotpoint(v,v)<BOOL_EPS*BOOL_EPS;}
+static void addcut(double *v,size_t *n,double t){if(t>=-BOOL_EPS&&t<=1+BOOL_EPS)v[(*n)++]=fmax(0,fmin(1,t));}
+static void cuts_for(ArPathEdge a,ArPathEdge b,double *v,size_t *n){
+ ArPathPoint u=subpoint(a.b,a.a),w=subpoint(b.b,b.a),q=subpoint(b.a,a.a);
+ double d=crosspoint(u,w),uu=dotpoint(u,u),ww=dotpoint(w,w);if(uu<BOOL_EPS*BOOL_EPS||ww<BOOL_EPS*BOOL_EPS)return;
+ if(fabs(d)>BOOL_EPS*sqrt(uu*ww)){
+  double t=crosspoint(q,w)/d,s=crosspoint(q,u)/d;
+  if(s>=-BOOL_EPS&&s<=1+BOOL_EPS)addcut(v,n,t);
+ }else if(fabs(crosspoint(q,u))<=BOOL_EPS*sqrt(uu)){
+  addcut(v,n,dotpoint(q,u)/uu);addcut(v,n,dotpoint(subpoint(b.b,a.a),u)/uu);
+ }
+}
+static int inside_lines(const ArPathLines *l,ArPathPoint p){
+ int hit=0;for(size_t i=0;i<l->count;i++){double x;if(crossing(l->items[i],p.y,&x)&&x>p.x)hit=!hit;}return hit;
+}
+static int bool_inside(const ArPathLines *a,const ArPathLines *b,ArBoolean op,ArPathPoint p){
+ int x=inside_lines(a,p),y=inside_lines(b,p);
+ switch(op){case AR_BOOL_UNION:return x||y;case AR_BOOL_INTERSECT:return x&&y;case AR_BOOL_DIFFERENCE:return x&&!y;case AR_BOOL_XOR:return x!=y;default:return 0;}
+}
+typedef struct {ArPathEdge edge;int used;} BoolEdge;
+static int add_boundary(BoolEdge *v,size_t *n,ArPathEdge e){
+ for(size_t i=0;i<*n;i++){
+  if(samepoint(v[i].edge.a,e.a)&&samepoint(v[i].edge.b,e.b))return 1;
+  if(samepoint(v[i].edge.a,e.b)&&samepoint(v[i].edge.b,e.a))return 0;
+ }
+ if(*n==BOOL_BOUNDARY_LIMIT)return 0;v[(*n)++]=(BoolEdge){e,0};return 1;
+}
+static int redundant_point(ArPathPoint a,ArPathPoint b,ArPathPoint c){
+ ArPathPoint u=subpoint(b,a),v=subpoint(c,b);
+ return fabs(crosspoint(u,v))<=BOOL_EPS*(sqrt(dotpoint(u,u))+sqrt(dotpoint(v,v)))&&dotpoint(u,v)>0;
+}
+static int quantpoint(ArPathPoint p,ArRect box,uint16_t *x,uint16_t *y){
+ double a=(p.x-box.x)*AR_PATH_SCALE/box.w,b=(p.y-box.y)*AR_PATH_SCALE/box.h;
+ if(a<-.001||b<-.001||a>AR_PATH_SCALE+.001||b>AR_PATH_SCALE+.001)return 0;
+ *x=(uint16_t)lround(fmax(0,fmin(AR_PATH_SCALE,a)));*y=(uint16_t)lround(fmax(0,fmin(AR_PATH_SCALE,b)));return 1;
+}
+int ar_path_boolean(const ArPath *a,ArTransform ta,const ArPath *b,ArTransform tb,ArBoolean op,int pw,int ph,int minbox,ArRect *box,ArPath *out){
+ if(!box||!out||!a||!b||a->style!=AR_PATH_FILL||b->style!=AR_PATH_FILL||(unsigned)op>=AR_BOOL_COUNT||pw<minbox||ph<minbox||pw>AR_PATH_SCALE||ph>AR_PATH_SCALE||minbox<1)return 0;
+ ArPathLines la={0},lb={0};BoolEdge *boundary=NULL;int ok=0;
+ if(!ar_path_flatten(a,ta,.25,&la)||!ar_path_flatten(b,tb,.25,&lb)||la.count+lb.count>BOOL_EDGE_LIMIT)goto done;
+ size_t total=la.count+lb.count,n=0,pieces=0;ArPathEdge edges[BOOL_EDGE_LIMIT];
+ memcpy(edges,la.items,la.count*sizeof *edges);memcpy(edges+la.count,lb.items,lb.count*sizeof *edges);
+ boundary=calloc(BOOL_BOUNDARY_LIMIT,sizeof *boundary);if(!boundary)goto done;
+ for(size_t i=0;i<total;i++){
+  ArPathEdge e=edges[i];ArPathPoint d=subpoint(e.b,e.a);double len=sqrt(dotpoint(d,d));if(len<BOOL_EPS)continue;
+  double cuts[2*BOOL_EDGE_LIMIT+2]={0,1};size_t cn=2;
+  for(size_t j=0;j<total;j++)if(i!=j)cuts_for(e,edges[j],cuts,&cn);
+  qsort(cuts,cn,sizeof *cuts,cmp_double);
+  for(size_t k=1;k<cn;k++){
+   double diff=cuts[k]-cuts[k-1];if(diff*len<BOOL_EPS)continue;if(++pieces>BOOL_PIECE_LIMIT)goto done;
+   ArPathPoint p=mix(e.a,e.b,cuts[k-1]),q=mix(e.a,e.b,cuts[k]),m=mix(p,q,.5);
+   /* Keep both probes inside the local face: shrink the step near a
+    * distinct edge instead of testing across a thin nearby feature. */
+   double probe=fmin(.0001,diff*len*.01);
+   for(size_t j=0;j<total;j++){double dist=sqrt(distance2(m,edges[j].a,edges[j].b));if(dist>BOOL_EPS&&dist*.25<probe)probe=dist*.25;}
+   if(probe<BOOL_EPS*.25)goto done;
+   ArPathPoint normal={-d.y/len*probe,d.x/len*probe};
+   int left=bool_inside(&la,&lb,op,(ArPathPoint){m.x+normal.x,m.y+normal.y});
+   int right=bool_inside(&la,&lb,op,(ArPathPoint){m.x-normal.x,m.y-normal.y});
+   if(left!=right&&!add_boundary(boundary,&n,left?(ArPathEdge){p,q}:(ArPathEdge){q,p}))goto done;
+  }
+ }
+ if(!n)goto done;
+ Bounds z={HUGE_VAL,HUGE_VAL,-HUGE_VAL,-HUGE_VAL};
+ size_t next[BOOL_BOUNDARY_LIMIT],uses[BOOL_BOUNDARY_LIMIT]={0};
+ /* At contacts (including XOR crossings), keep the selected face on
+  * the left: choose the first outgoing ray clockwise from the reverse
+  * incoming ray. Verify a permutation before following any contours. */
+ for(size_t i=0;i<n;i++){
+  ArPathEdge e=boundary[i].edge;double reverse=atan2(e.a.y-e.b.y,e.a.x-e.b.x),best=7.;size_t pick=n;
+  for(size_t j=0;j<n;j++)if(samepoint(boundary[j].edge.a,e.b)){
+   ArPathEdge f=boundary[j].edge;double angle=atan2(f.b.y-f.a.y,f.b.x-f.a.x);
+   double turn=fmod(reverse-angle+2*3.141592653589793,2*3.141592653589793);
+   if(turn<best){best=turn;pick=j;}
+  }
+  if(pick==n||++uses[pick]!=1)goto done;next[i]=pick;include(&z,e.a);include(&z,e.b);
+ }
+ if(z.l<-BOOL_EPS||z.t<-BOOL_EPS||z.r>pw+BOOL_EPS||z.b>ph+BOOL_EPS)goto done;
+ int x=(int)floor(fmax(0,z.l+BOOL_EPS)),y=(int)floor(fmax(0,z.t+BOOL_EPS)),w=(int)ceil(fmin(pw,z.r-BOOL_EPS))-x,h=(int)ceil(fmin(ph,z.b-BOOL_EPS))-y;
+ if(w<minbox){x=cap_coord(x-(minbox-w)/2,pw-minbox);w=minbox;}if(h<minbox){y=cap_coord(y-(minbox-h)/2,ph-minbox);h=minbox;}
+ ArRect bounds={x,y,w,h};ArPathSegment items[AR_PATH_MAX];size_t count=0;
+ for(size_t i=0;i<n;i++)if(!boundary[i].used){
+  ArPathPoint ring[BOOL_BOUNDARY_LIMIT];size_t nr=0,j=i;
+  do{
+   if(boundary[j].used||nr==BOOL_BOUNDARY_LIMIT)goto done;
+   boundary[j].used=1;ring[nr++]=boundary[j].edge.a;
+   j=next[j];
+  }while(j!=i);
+  if(nr<3)goto done;
+  for(size_t k=0;k<nr&&nr>3;){if(redundant_point(ring[(k+nr-1)%nr],ring[k],ring[(k+1)%nr])){memmove(ring+k,ring+k+1,(--nr-k)*sizeof *ring);if(k)k--;}else k++;}
+  if(nr+1>AR_PATH_MAX-count)goto done;
+  int64_t area=0;size_t start=count;
+  for(size_t k=0;k<nr;k++){
+   ArPathSegment seg={k?AR_PATH_LINE:AR_PATH_MOVE,0,0,0,0,0,0};if(!quantpoint(ring[k],bounds,&seg.x,&seg.y))goto done;
+   if(k&&seg.x==items[count-1].x&&seg.y==items[count-1].y)goto done;
+   items[count++]=seg;
+  }
+  if(items[start].x==items[count-1].x&&items[start].y==items[count-1].y)goto done;
+  for(size_t k=start;k<count;k++){ArPathSegment p=items[k],q=items[k+1==count?start:k+1];area+=(int64_t)p.x*q.y-(int64_t)p.y*q.x;}
+  if(!area)goto done;items[count++]=(ArPathSegment){AR_PATH_CLOSE,0,0,0,0,0,0};
+ }
+ {ArPath p={items,count,AR_PATH_FILL,0};if(!ar_path_clone(out,&p))goto done;}
+ *box=bounds;ok=1;
+ done:free(boundary);ar_path_lines_free(&la);ar_path_lines_free(&lb);return ok;
+}

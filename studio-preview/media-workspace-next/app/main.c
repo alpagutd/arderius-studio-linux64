@@ -123,6 +123,8 @@ static void story_edit_end(void);
 static void word_clip_free(void);
 static int layer_view=1; /* 0 properties, 1 object/layer list, 2 Arrange */
 static ArDtpSelection arrange_selection;
+static unsigned snap_flags=AR_SNAP_ALL;static int snap_on=0,snap_grid=10,snap_pixels=6;
+static ArSnapResult snap_feedback;
 static size_t arrange_first;
 static int selection_gesture,selection_x,selection_y,selection_end_x,selection_end_y,selection_append;
 static size_t layer_first;
@@ -283,7 +285,7 @@ static void reset_selection(void){path_ui_reset();
 #ifdef ARD_LINUX_DATABASE
  office_db_reset();
 #endif
- sheet_multi=sheet_drag=tool_dialog=0;word_view_zoom=-1;dtp_view_zoom=0;word_pan_x=dtp_pan_x=dtp_pan_y=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;ar_dtp_selection_reset(&arrange_selection,0);arrange_first=0;selection_gesture=0;inline_edit=place_kind=placing=dragging=modal=editing=0;story_edit_id=0;word_reset();}
+ sheet_multi=sheet_drag=tool_dialog=0;word_view_zoom=-1;dtp_view_zoom=0;word_pan_x=dtp_pan_x=dtp_pan_y=0;sheet_anchor_row=sheet_anchor_col=0;row=col=top=left=current_page=selected=link_from=table_focus=0;layer_view=1;layer_first=0;ar_dtp_selection_reset(&arrange_selection,0);arrange_first=0;selection_gesture=0;snap_feedback.axes=0;inline_edit=place_kind=placing=dragging=modal=editing=0;story_edit_id=0;word_reset();}
 static void activate_document(void){has_doc=1;page_mode=ar_graphics_mode(model.mode);sheet_chart=0;free_page_preview();mode_refresh();}
 /* execute_action never prompts. Call only after a clean document or an explicit
    Discard / successful Save choice. Open/import remain transactional. */

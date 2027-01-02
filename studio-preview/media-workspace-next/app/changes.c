@@ -508,3 +508,100 @@ ArDtpActionResult ar_dtp_transform_selection(PageDoc *d,ArHistory *h,const ArDtp
  return ar_dtp_arrange_commit(d,h,b);
  bad:free(b);return AR_DTP_REJECTED;
 }
+
+/* Read-only snap solver: nearest eligible guide, stable tie preference
+ * (object > page > grid); the whole selection moves by the same delta. */
+static ArRect visual_bounds(const Frame *f){
+ ArRect r;if(f->kind==F_PATH&&ar_path_bounds(&f->path,f->transform,&r))return r;return ar_bounds(f->transform);
+}
+static ArRect union_rect(ArRect a,ArRect b){
+ int l=a.x<b.x?a.x:b.x,t=a.y<b.y?a.y:b.y,r=a.x+a.w>b.x+b.w?a.x+a.w:b.x+b.w,z=a.y+a.h>b.y+b.h?a.y+a.h:b.y+b.h;
+ return (ArRect){l,t,r-l,z-t};
+}
+typedef struct {int best,guide,correction;unsigned source;} SnapAxis;
+static void snap_candidate(SnapAxis *axis,int anchor,int requested,int target,int lo,int hi,unsigned source){
+ int64_t v=(int64_t)target-anchor-requested;if(v< -axis->best||v>axis->best||(int64_t)requested+v<lo||(int64_t)requested+v>hi)return;
+ int n=(int)v,dist=abs(n);if(dist==axis->best&&axis->source&&(source<axis->source||(source==axis->source&&target>=axis->guide)))return;
+ *axis=(SnapAxis){dist,target,n,source};
+}
+static void snap_rect(SnapAxis *x,SnapAxis *y,ArRect moving,ArRect fixed,int dx,int dy,int lx,int hx,int ly,int hy,unsigned type){
+ int ax[]={moving.x,moving.x+moving.w/2,moving.x+moving.w},ay[]={moving.y,moving.y+moving.h/2,moving.y+moving.h};
+ int bx[]={fixed.x,fixed.x+fixed.w/2,fixed.x+fixed.w},by[]={fixed.y,fixed.y+fixed.h/2,fixed.y+fixed.h};
+ for(int i=0;i<3;i++)for(int j=0;j<3;j++){snap_candidate(x,ax[i],dx,bx[j],lx,hx,type);snap_candidate(y,ay[i],dy,by[j],ly,hy,type);}
+}
+int ar_dtp_snap_translation(const PageDoc *d,const ArDtpSelection *s,int dx,int dy,unsigned flags,int grid,int tolerance,ArSnapResult *out){
+ if(!out||!ar_dtp_selection_valid(d,s)||!s->count||(flags&~AR_SNAP_ALL)||grid<1||grid>10000||tolerance<0||tolerance>100)return 0;
+ int pw=page_canvas_width(d),ph=page_canvas_height(d);
+ ArSnapResult result={dx,dy,0,0,0,0,0};ArRect moving={0},limit={0};int have=0;
+ for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;if(!ar_dtp_selection_frame(d,s,f))continue;
+  ArRect r=visual_bounds(f),bounds=union_rect(union_rect(ar_bounds(f->transform),f->transform.rect),r);
+  if(!have){moving=r;limit=bounds;have=1;}else{moving=union_rect(moving,r);limit=union_rect(limit,bounds);}
+ }
+ if(!have)return 0;int lx=-limit.x,hx=pw-limit.x-limit.w,ly=-limit.y,hy=ph-limit.y-limit.h;
+ SnapAxis x={tolerance,0,0,0},y={tolerance,0,0,0};
+ if(flags&AR_SNAP_GRID){
+  int64_t ax=(int64_t)moving.x+dx,ay=(int64_t)moving.y+dy;
+  if(ax>=0&&ax<=pw)snap_candidate(&x,moving.x,dx,ar_constraint_snap_i((int)ax,grid),lx,hx,AR_SNAP_GRID);
+  if(ay>=0&&ay<=ph)snap_candidate(&y,moving.y,dy,ar_constraint_snap_i((int)ay,grid),ly,hy,AR_SNAP_GRID);
+ }
+ if(flags&AR_SNAP_PAGE)snap_rect(&x,&y,moving,(ArRect){0,0,pw,ph},dx,dy,lx,hx,ly,hy,AR_SNAP_PAGE);
+ if(flags&AR_SNAP_OBJECTS){
+  unsigned char seen[AR_GROUP_LIMIT]={0};
+  for(size_t i=0;i<d->count;i++){
+   const Frame *f=d->frames+i;if(f->page!=s->page||!page_frame_visible(d,f,0))continue;
+   uint32_t id=page_frame_in_scope(d,f,s->scope);if(!id||ar_dtp_selection_contains(s,id))continue;
+   ArRect r=visual_bounds(f);const ArGroup *g=page_group(d,id);
+   if(g){size_t k=(size_t)(g-d->groups);if(seen[k])continue;seen[k]=1;
+    for(size_t j=0;j<d->count;j++)if(j!=i&&page_object_contains(d,id,d->frames+j))r=union_rect(r,visual_bounds(d->frames+j));
+   }
+   snap_rect(&x,&y,moving,r,dx,dy,lx,hx,ly,hy,AR_SNAP_OBJECTS);
+  }
+ }
+ if(x.source){result.dx+=x.correction;result.x=x.guide;result.axes|=AR_SNAP_X;result.source_x=x.source;}
+ if(y.source){result.dy+=y.correction;result.y=y.guide;result.axes|=AR_SNAP_Y;result.source_y=y.source;}
+ *out=result;return 1;
+}
+
+/* Boolean operation replaces two root vector leaves by one result at the
+ * back operand's stacking slot, inheriting its ID/color. Only the three
+ * small shape payloads are owned by the history record, never other assets. */
+typedef struct {size_t lo,hi,count;uint32_t a,b;Frame original[2],result;} BooleanDelta;
+static void boolean_free(void *v){BooleanDelta *c=v;ar_path_free(&c->original[0].path);ar_path_free(&c->original[1].path);ar_path_free(&c->result.path);free(c);}
+static int boolean_apply(void *ctx,void *v,int forward){
+ PageDoc *d=ctx;BooleanDelta *c=v;
+ if(forward){
+  if(d->count!=c->count||d->frames[c->lo].id!=c->a||d->frames[c->hi].id!=c->b||!c->result.path.items)return 0;
+  c->original[0]=d->frames[c->lo];c->original[1]=d->frames[c->hi];d->frames[c->lo]=c->result;c->result=(Frame){0};
+  memmove(d->frames+c->hi,d->frames+c->hi+1,(d->count-c->hi-1)*sizeof(Frame));d->count--;
+  d->frames[d->count]=(Frame){0};
+ }else{
+  if(d->count+1!=c->count||d->capacity<c->count||d->frames[c->lo].id!=c->a||!c->original[0].id||!c->original[1].id)return 0;
+  c->result=d->frames[c->lo];memmove(d->frames+c->hi+1,d->frames+c->hi,(d->count-c->hi)*sizeof(Frame));
+  d->frames[c->lo]=c->original[0];d->frames[c->hi]=c->original[1];c->original[0]=c->original[1]=(Frame){0};d->count++;
+ }
+ return 1;
+}
+static int fill_operand(const Frame *f){return f&&ar_vector_kind(f->kind)&&!f->parent&&(f->kind!=F_PATH||f->path.style==AR_PATH_FILL);}
+int ar_dtp_boolean_available(const PageDoc *d,const ArDtpSelection *s){
+ if(!ar_dtp_selection_valid(d,s)||s->count!=2||s->scope)return 0;
+ const Frame *a=NULL,*b=NULL;for(size_t i=0;i<d->count;i++){if(d->frames[i].id==s->ids[0])a=d->frames+i;if(d->frames[i].id==s->ids[1])b=d->frames+i;}
+ return fill_operand(a)&&fill_operand(b)&&a->layer==b->layer;
+}
+static int operand_path(const Frame *f,ArPath *p){
+ if(f->kind==F_PATH)return ar_path_clone(p,&f->path);
+ return ar_path_parse(p,f->kind==F_RECT?"fill M 0 0 L 10000 0 L 10000 10000 L 0 10000 Z":
+ "fill M 10000 5000 C 10000 7761 7761 10000 5000 10000 C 2239 10000 0 7761 0 5000 C 0 2239 2239 0 5000 0 C 7761 0 10000 2239 10000 5000 Z");
+}
+ArDtpActionResult ar_dtp_boolean(PageDoc *d,ArHistory *h,ArDtpSelection *s,ArBoolean op){
+ if(!h||(unsigned)op>=AR_BOOL_COUNT||!ar_dtp_boolean_available(d,s))return AR_DTP_REJECTED;
+ Frame *a=page_find(d,s->ids[0]),*b=page_find(d,s->ids[1]);if(a>b){Frame *q=a;a=b;b=q;}
+ BooleanDelta *c=calloc(1,sizeof *c);if(!c)return AR_DTP_REJECTED;
+ c->lo=(size_t)(a-d->frames);c->hi=(size_t)(b-d->frames);c->count=d->count;c->a=a->id;c->b=b->id;
+ ArPath pa={0},pb={0},result={0};ArRect box;int ok=operand_path(a,&pa)&&operand_path(b,&pb)&&ar_path_boolean(&pa,a->transform,&pb,b->transform,op,page_canvas_width(d),page_canvas_height(d),FRAME_MIN,&box,&result);
+ ar_path_free(&pa);ar_path_free(&pb);
+ if(!ok){boolean_free(c);return AR_DTP_REJECTED;}
+ c->result=*a;c->result.kind=F_PATH;c->result.path=result;c->result.transform=(ArTransform){box,0,0};
+ size_t bytes=sizeof *c+(a->path.count+b->path.count+result.count)*sizeof(ArPathSegment);
+ if(!ar_history_record(h,(ArChange){c,boolean_apply,boolean_free,bytes})){boolean_free(c);return AR_DTP_REJECTED;}
+ boolean_apply(d,c,1);s->ids[0]=c->a;s->count=1;return AR_DTP_CHANGED;
+}

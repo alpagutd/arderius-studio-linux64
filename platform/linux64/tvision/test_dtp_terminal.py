@@ -107,3 +107,23 @@ with tempfile.TemporaryDirectory(prefix="ard-groups-pty-") as tmp:
         subprocess.run([str(fixture),"--check-group",str(doc)],check=True)
         t.exit()
 print("PASS: Tvision group creation, movement, scope entry/exit and persistent group ARP")
+
+with tempfile.TemporaryDirectory(prefix="ard-precision-pty-") as tmp:
+    doc=Path(tmp)/"precision.arp"
+    subprocess.run([str(fixture),"--vector-fixture",str(doc)],check=True)
+    with Terminal(binary,doc,tmp) as t:
+        t.wait_screen("Vector Drawing")
+        t.send(b"\x1br");t.pump(.3)
+        t.send(b"m");t.wait_screen("Smart Snapping ON")
+        t.send(b"\x1br");t.pump(.3)
+        t.send(b"a");t.wait_screen("Arrange / select objects")
+        t.send(b"a");t.wait_screen("Selected: 2")
+        t.send(b"\x1br");t.pump(.3)
+        t.send(b"u");t.wait_screen("Boolean result")
+        t.send(b"\x1a");t.pump(.3)
+        t.send(b"\x19");t.pump(.3)
+        original=doc.read_bytes();t.send(b"\x1bOQ")
+        t.wait_until(lambda:doc.read_bytes()!=original,"saved precision ARP")
+        subprocess.run([str(fixture),"--check-precision",str(doc)],check=True)
+        t.exit()
+print("PASS: Tvision Precision menu, Smart Snapping, Union, Undo/Redo and persistent ARP")

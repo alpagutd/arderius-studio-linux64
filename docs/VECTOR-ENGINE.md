@@ -154,9 +154,53 @@ all consume the same width. The existing 128-segment limit remains; at most
 Next: shape-preserving segment split/join/delete, smooth/symmetric and
 auto-smooth node constraints, multi-node selection, rebasing the normalized
 frame when dragging outside it, simultaneous fill/stroke and style flags,
-then compound/Boolean operations. These are not implemented in V3a.
+then exact cubic Boolean operations. These are not implemented in V3a; the bounded polygon Boolean stage is described below.
 
 ## Shared Selection and Groups
 
 See [Selection & Group Engine](SELECTION-GROUP-ENGINE.md) for the persistent
 container model, selection scopes, controls and staged restrictions.
+
+
+## Shared Precision engine
+
+Implemented for both **DTP** and **Vector Drawing**, without a new library or
+file-format version. Both frontends use the same C geometry and history code.
+
+* X11: the magnet icon in the left toolbox and **Object > Precision Palette**
+  open the inspector. **Smart Snap** (Ctrl+M), Object/Page/Grid toggles,
+  tolerance (1–20 screen pixels) and grid spacing (5–100 logical units) are
+  live controls. During movement, green guides display the matched axes;
+  tolerance is converted using current zoom. Snapping defaults to off, with
+  all three target types enabled, 6 px tolerance and 10-unit grid.
+* Terminal: **Precision** (Alt+R) opens the magnet, independent source switches,
+  arrange selection and four Boolean commands. Arrange palette: M toggles
+  snapping, B/I/D/X invoke Union/Intersection/Subtract/XOR. Ctrl-drag the
+  selected objects; a regular drag moves one object or a selected group
+  outside Arrange mode. Guides appear as terminal lines. TUI uses a
+  6-logical-unit tolerance and 10-unit grid. Keyboard nudges remain exact.
+* The solver chooses the closest edge/center match independently per axis
+  using true path extrema, visible objects/groups in the active scope, page
+  edges/center and grid. Ties favor objects, then page, then grid. Moving
+  members and hidden targets are excluded; visible locked objects can be
+  reference guides. Snapping is advisory and never overrides page limits.
+* Select exactly two editable filled **root** rectangles, ellipses or closed
+  paths on the same page and layer. Click Union, Intersect, Subtract
+  (back minus front), or XOR. The result is one editable filled compound
+  path, using the back object's identity, paint order and color. Both
+  operands return with one Undo; Redo restores the result. Empty, ambiguous,
+  excessive-complexity or unsupported results leave the document unchanged.
+* Straight contours are split at intersections; even-odd coverage selects
+  result boundaries, which are joined into closed contours. Curves are
+  approximated with line segments (0.25 logical-unit flattening tolerance
+  before native coordinate quantization). The existing 128-command path
+  limit remains; this is not exact cubic clipping. Stroked/open paths and
+  group Boolean operations are not yet supported. ARP save/reopen, editable
+  SVG and vector PDF use the existing path infrastructure.
+
+Regression coverage: `tests/test_precision.c` exercises the actual shared
+motor, including holes, overlap, disjoint/touching geometry, rotated ellipses,
+undo/redo, persistence and snapping scope. `tests/test_precision_ui.c`
+drives real palette events through the mock X11/Kolibri syscall adapter.
+The Tvision PTY suite exercises the Precision menu and save/reopen where
+the optional SDK is available.

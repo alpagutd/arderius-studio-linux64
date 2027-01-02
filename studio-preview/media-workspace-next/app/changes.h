@@ -12,11 +12,18 @@ int change_paragraph_preset(PageDoc *,ArHistory *,uint32_t,size_t,size_t,ArParag
 typedef enum { AR_ARR_LEFT,AR_ARR_HCENTER,AR_ARR_RIGHT,AR_ARR_TOP,AR_ARR_VCENTER,AR_ARR_BOTTOM,AR_ARR_DIST_X,AR_ARR_DIST_Y,AR_ARR_SNAP,AR_ARR_COUNT } ArArrangeMode;
 enum { AR_DTP_SELECTION_MAX=128 };
 typedef struct { uint32_t ids[AR_DTP_SELECTION_MAX]; size_t count; uint32_t page,scope; } ArDtpSelection;
+enum { AR_SNAP_GRID=1,AR_SNAP_PAGE=2,AR_SNAP_OBJECTS=4,AR_SNAP_ALL=7 };
+enum { AR_SNAP_X=1,AR_SNAP_Y=2 };
+typedef struct {int dx,dy,x,y;unsigned axes;unsigned source_x,source_y;} ArSnapResult;
+/* Read-only translation proposal, with independent X/Y guide positions. */
+int ar_dtp_snap_translation(const PageDoc *,const ArDtpSelection *,int dx,int dy,unsigned flags,int grid,int tolerance,ArSnapResult *);
+int ar_dtp_boolean_available(const PageDoc *,const ArDtpSelection *);
 typedef enum { AR_DTP_ARRANGE=1, AR_DTP_NAMED_LAYERS=2 } ArDtpAction;
 #define AR_DTP_ARRANGE_LABEL "Arrange Objects..."
 #define AR_DTP_LAYERS_LABEL "Named Layers..."
 typedef struct { ArDtpAction id; const char *label; const char *key; } ArDtpActionInfo;
 typedef enum { AR_DTP_REJECTED=0, AR_DTP_UNCHANGED=1, AR_DTP_CHANGED=2 } ArDtpActionResult;
+ArDtpActionResult ar_dtp_boolean(PageDoc *,ArHistory *,ArDtpSelection *,ArBoolean);
 const ArDtpActionInfo *ar_dtp_action_info(ArDtpAction);
 int ar_dtp_action_available(const PageDoc *,uint32_t page,ArDtpAction);
 const char *ar_arrange_label(ArArrangeMode);

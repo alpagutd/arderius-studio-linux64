@@ -81,6 +81,12 @@ cc "${FLAGS[@]}" -DAR_HOST_TEST "${COMMON[@]}" tests/test_groups.c -lm -o test-g
 mkdir -p group-ui-test
 cc "${FLAGS[@]}" -DAR_HOST_TEST -Itests/mock "${COMMON[@]}" tests/test_group_ui.c main-mock.o -lm -o test-group-ui
 (cd group-ui-test && ../test-group-ui)
+echo "===== PRECISION ENGINE AND UI ====="
+mkdir -p precision-test precision-ui-test
+cc "${FLAGS[@]}" -DAR_HOST_TEST "${COMMON[@]}" tests/test_precision.c -lm -o test-precision
+(cd precision-test && ../test-precision)
+cc "${FLAGS[@]}" -DAR_HOST_TEST -Itests/mock "${COMMON[@]}" tests/test_precision_ui.c main-mock.o -lm -o test-precision-ui
+(cd precision-ui-test && ../test-precision-ui)
 echo "===== SHARED FILE SYSTEM REGRESSION ====="
 mkdir -p fs-test
 cc "${FLAGS[@]}" -DAR_HOST_TEST -DAR_FS_FAULT_TEST core/fileio.c tests/test_fileio.c -o test-fileio

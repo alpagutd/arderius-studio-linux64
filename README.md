@@ -65,8 +65,7 @@ Vector Drawing starts with an independent single-artboard document, real
 rectangle/ellipse tools, straight and cubic Bézier paths, shared layers and
 Arrange operations, color and transform editing, native ARP save/reopen, PDF
 and editable SVG export. The path core is shared with DTP, including Pen and Node tools,
-undoable control-point editing and variable stroke width. Advanced node
-constraints and Boolean operations remain staged in the
+undoable control-point editing and variable stroke width. Both graphics workspaces now share a Precision palette with smart object/page/grid snapping and four polygon Boolean operations (Union, Intersection, Difference and XOR). Advanced node constraints and exact cubic Boolean geometry remain staged in the
 [Arderius Vector Engine plan](docs/VECTOR-ENGINE.md). The earlier binary
 measurements above predate this workspace; no new footprint is claimed.
 DTP and Vector share the [Selection & Group Engine](docs/SELECTION-GROUP-ENGINE.md), with scoped multi-selection, nested groups, reversible transforms and native/SVG persistence.

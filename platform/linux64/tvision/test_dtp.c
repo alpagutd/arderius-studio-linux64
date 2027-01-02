@@ -24,6 +24,11 @@ int main(int argc,char **argv){
         assert(d.frames[0].transform.rect.x==18&&d.frames[1].transform.rect.x==30);
         page_free(&d);return 0;
     }
+    if(argc==3&&!strcmp(argv[1],"--check-precision")){
+        PageDoc d;page_init(&d);assert(page_load(&d,argv[2])&&d.mode==AR_MODE_VECTOR&&d.count==1);
+        assert(d.frames[0].kind==F_PATH&&d.frames[0].path.style==AR_PATH_FILL&&d.frames[0].path.count>=4);
+        page_free(&d);return 0;
+    }
     if(argc==3&&!strcmp(argv[1],"--check-vector")){
         PageDoc d;page_init(&d);assert(page_load(&d,argv[2])&&d.mode==AR_MODE_VECTOR&&d.count==2&&d.frames[0].kind==F_RECT&&d.frames[1].kind==F_ELLIPSE);page_free(&d);return 0;
     }

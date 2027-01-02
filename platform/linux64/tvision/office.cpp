@@ -44,7 +44,7 @@ namespace {
 using namespace ard_tv;
 enum : ushort { cNew=150,cOpen,cSave,cSaveAs,cUndo,cRedo,cAll,cBold,cItalic,cUnder,cFont,cSize,
     cLeft,cCenter,cRight,cJustify,cStyleBody,cStyleTitle,cStyleH1,cStyleH2,cStyleQuote,cStyleCaption,cClear,cPortrait,cLandscape,cMargins,cPDF,cHelp,cNewWord,cNewSheet,cEditCell,cGoto,cCopy,cCut,cPaste,cCellClear,
-    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cArrange,cNamedLayers,cAddLine,cAddCurve,cAddPath,cConvertPath,cPen,cNodeTool,cEditPath,cStrokeWidth,cGuides,cPaper,cWindowPanel,cWindowFocus,cWindowGrow,cWindowShrink,cWindowReset,cWindowArrange,cNewVector,cSVG,cGroup,cUngroup,cQuit };
+    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cArrange,cNamedLayers,cAddLine,cAddCurve,cAddPath,cConvertPath,cPen,cNodeTool,cEditPath,cStrokeWidth,cGuides,cPaper,cWindowPanel,cWindowFocus,cWindowGrow,cWindowShrink,cWindowReset,cWindowArrange,cNewVector,cSVG,cGroup,cUngroup,cSmartSnap,cSnapObjects,cSnapPage,cSnapGrid,cBooleanUnion,cBooleanIntersect,cBooleanDifference,cBooleanXor,cQuit };
 const TColorAttr paper=0x70,bar=0x1F,selection=0x3F,toolColor=0x17;
 class NamedFontList : public TListViewer {
     const ArFontList &fonts;
@@ -310,6 +310,7 @@ class OfficeApp : public TApplication {
         for(ushort c=cStory;c<=cGuides;c++){if(layoutView||(c==cStory&&doc.doc.mode==AR_MODE_DTP))enableCommand(c);else disableCommand(c);}
         if(doc.doc.mode!=AR_MODE_SHEET){enableCommand(cPaper);enableCommand(cPortrait);enableCommand(cLandscape);}else{disableCommand(cPaper);disableCommand(cPortrait);disableCommand(cLandscape);}
         for(ushort c=cWindowPanel;c<=cWindowArrange;c++){if(layoutView)enableCommand(c);else disableCommand(c);}
+        for(ushort c=cSmartSnap;c<=cBooleanXor;c++){if(layoutView)enableCommand(c);else disableCommand(c);}
         if(doc.doc.mode==AR_MODE_VECTOR){
             for(ushort c:{cStory,cAddText,cAddTable,cAddChart,cAddImage,cPageAdd,cPageGoto,cLink,cBind,cEditData})disableCommand(c);
             enableCommand(cSVG);
@@ -442,6 +443,11 @@ class OfficeApp : public TApplication {
         char path[4096]={};
         switch(c){
         case cWindowArrange:if(layoutView)layoutView->toggleArrange();break;
+        case cSmartSnap:if(layoutView)layoutView->toggleSnap();break;
+        case cSnapObjects:case cSnapPage:case cSnapGrid:
+            if(layoutView)layoutView->toggleSnapSource(c==cSnapObjects?AR_SNAP_OBJECTS:c==cSnapPage?AR_SNAP_PAGE:AR_SNAP_GRID);break;
+        case cBooleanUnion:case cBooleanIntersect:case cBooleanDifference:case cBooleanXor:
+            if(layoutView)layoutView->booleanCommand(static_cast<ArBoolean>(c-cBooleanUnion));break;
         case cGroup:case cUngroup:if(layoutView)layoutView->groupCommand(c==cUngroup);break;
         case cWindowPanel:case cWindowFocus:case cWindowGrow:case cWindowShrink:case cWindowReset:
             if(layoutView){
@@ -487,7 +493,7 @@ class OfficeApp : public TApplication {
             if(ask("Export PDF","New PDF path",path,sizeof path)){
                 if(ar_office_pdf(&doc,path))note("PDF exported");else messageBox("PDF export failed. Choose a new path; rich text needs Pango/Cairo.",mfError|mfOKButton);
             }}break;
-        case cHelp:messageBox(layoutView?"Tab selects objects; arrows move, Shift+arrows resize. Drag with mouse. F4 edit story, F5 add page, Ctrl+T add text, PgUp/PgDn navigate. Use Layout menu for objects, layers and data. F8 Paper; F9 preview (+/- zoom, f/w fit, arrows pan); Ctrl+F9 PDF.":grid?"Type to replace a cell; F4 edits it. Enter/Tab applies; Esc cancels. Arrows and Shift+arrows navigate/select; Ctrl+G jumps to an address. Sheet/Data menus contain range, CSV, SQL and Pivot operations. F2 Save, F9 Preview, Ctrl+F9 PDF.":"F2 Save, F3 Open, F9 Preview, Ctrl+F9 Export PDF. Shift+arrows or Ctrl+A select. Ctrl+B/U and Alt+I format text. F6 Font, F7 Point Size, F8 Paper. Preview: +/- zoom, f/w fit, arrows pan. Font size and family are saved in the shared ARP document and used by PDF. Terminal display uses fixed-width cells.",mfInformation|mfOKButton);break;
+        case cHelp:messageBox(layoutView?"Tab selects objects; arrows move, Shift+arrows resize. Drag with mouse. F4 edit story, F5 add page, Ctrl+T add text, PgUp/PgDn navigate. Use Layout for objects/layers/data. Precision (Alt+R): Smart Snap and Boolean; Ctrl-drag selected objects. F8 Paper; F9 preview (+/- zoom, f/w fit, arrows pan); Ctrl+F9 PDF.":grid?"Type to replace a cell; F4 edits it. Enter/Tab applies; Esc cancels. Arrows and Shift+arrows navigate/select; Ctrl+G jumps to an address. Sheet/Data menus contain range, CSV, SQL and Pivot operations. F2 Save, F9 Preview, Ctrl+F9 PDF.":"F2 Save, F3 Open, F9 Preview, Ctrl+F9 Export PDF. Shift+arrows or Ctrl+A select. Ctrl+B/U and Alt+I format text. F6 Font, F7 Point Size, F8 Paper. Preview: +/- zoom, f/w fit, arrows pan. Font size and family are saved in the shared ARP document and used by PDF. Terminal display uses fixed-width cells.",mfInformation|mfOKButton);break;
         default:
             if(sheetCommand(c)||dtpCommand(c))break;
             if(view)wordCommand(c);
@@ -661,6 +667,7 @@ public:
             *new TMenuItem("Add Page",cPageAdd,kbNoKey)+*new TMenuItem("Go to Page...",cPageGoto,kbNoKey)+*new TMenuItem("Select Object...",cSelectObject,kbNoKey)+*new TMenuItem("Geometry...",cGeometry,kbNoKey)+*new TMenuItem(AR_DTP_ARRANGE_LABEL,cArrange,kbNoKey)+*new TMenuItem("Group",cGroup,kbNoKey)+*new TMenuItem("Ungroup",cUngroup,kbNoKey)+*new TMenuItem(AR_DTP_LAYERS_LABEL,cNamedLayers,kbNoKey)+*new TMenuItem("Move Forward",cLayerUp,kbNoKey)+*new TMenuItem("Move Backward",cLayerDown,kbNoKey)+*new TMenuItem("Delete Object...",cDeleteObject,kbNoKey)+
             *new TMenuItem("Link Text Frames...",cLink,kbNoKey)+*new TMenuItem("Bind Data...",cBind,kbNoKey)+*new TMenuItem("Edit Data Cell...",cEditData,kbNoKey)+*new TMenuItem("Shape Color...",cColor,kbNoKey)+*new TMenuItem("Toggle Guides",cGuides,kbNoKey)+
             *new TSubMenu("Pa~t~h",kbAltT)+*new TMenuItem("~P~en Tool...",cPen,kbNoKey)+*new TMenuItem("~N~ode Tool",cNodeTool,kbNoKey)+*new TMenuItem("Add Line",cAddLine,kbNoKey)+*new TMenuItem("Add Bezier",cAddCurve,kbNoKey)+*new TMenuItem("Path Commands...",cAddPath,kbNoKey)+*new TMenuItem("Convert to Path",cConvertPath,kbNoKey)+*new TMenuItem("Edit Path...",cEditPath,kbNoKey)+*new TMenuItem("~S~troke Width...",cStrokeWidth,kbNoKey)+
+            *new TSubMenu("P~r~ecision",kbAltR)+*new TMenuItem("~M~agnet: Smart Snapping",cSmartSnap,kbNoKey)+*new TMenuItem("Toggle ~O~bject Snap",cSnapObjects,kbNoKey)+*new TMenuItem("Toggle ~P~age Snap",cSnapPage,kbNoKey)+*new TMenuItem("Toggle ~G~rid Snap",cSnapGrid,kbNoKey)+newLine()+*new TMenuItem("~A~rrange Selection",cWindowArrange,kbNoKey)+*new TMenuItem("~U~nion",cBooleanUnion,kbNoKey)+*new TMenuItem("~I~ntersection",cBooleanIntersect,kbNoKey)+*new TMenuItem("~S~ubtract (back - front)",cBooleanDifference,kbNoKey)+*new TMenuItem("~X~OR",cBooleanXor,kbNoKey)+
             *new TSubMenu("~W~indow",kbAltW)+*new TMenuItem("~T~oggle Object Palette",cWindowPanel,kbNoKey)+*new TMenuItem("Wider Palette",cWindowGrow,kbNoKey)+*new TMenuItem("Narrower Palette",cWindowShrink,kbNoKey)+*new TMenuItem("Focus Mode",cWindowFocus,kbNoKey)+*new TMenuItem("Reset Workspace",cWindowReset,kbNoKey)+*new TMenuItem("~A~rrange Palette",cWindowArrange,kbNoKey)+
             *new TSubMenu("~H~elp",kbAltH)+*new TMenuItem("Keys...",cHelp,kbF1));
     }

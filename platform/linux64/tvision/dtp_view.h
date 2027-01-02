@@ -5,6 +5,15 @@ class DtpView : public TView {
     Box canvas{};
     bool guides=true,arranging=false,nodeMode=false,nodeChosen=false;
     ArPathHandle handle{};
+    bool snapping=false;
+    unsigned snapTargets=AR_SNAP_ALL;
+    ArSnapResult snapFeedback{};
+    void snapMove(const ArDtpSelection &a,int &dx,int &dy){
+        snapFeedback.axes=0;
+        if(snapping&&snapTargets&&ar_dtp_snap_translation(&doc.doc,&a,dx,dy,snapTargets,10,6,&snapFeedback)){
+            dx=snapFeedback.dx;dy=snapFeedback.dy;
+        }
+    }
     uint32_t nodeObject=0;
     Frame *nodeFrame(){Frame *f=ar_dtp_selected(&doc);if(f&&f->kind==F_PATH)return f;return nullptr;}
     void nodeCycle(){
@@ -126,6 +135,21 @@ public:
     std::string status="Ready";
     DtpView(const TRect &r,ArOfficeSession &d,ArWorkspace &w):TView(r),arrangement(d.dtp_selection),workspace(w),doc(d){options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;hideCursor();}
     void groupCommand(bool ungroup){groupEdit(ungroup);drawView();}
+    void toggleSnap(){snapping=!snapping;snapFeedback.axes=0;status=snapping?"Smart Snapping ON | drag objects":"Smart Snapping OFF";drawView();}
+    void toggleSnapSource(unsigned source){
+        snapTargets^=source;snapFeedback.axes=0;
+        status=std::string(source==AR_SNAP_OBJECTS?"Object snapping":source==AR_SNAP_PAGE?"Page snapping":"Grid snapping")+(snapTargets&source?" ON":" OFF");
+        drawView();
+    }
+    void booleanCommand(ArBoolean op){
+        syncArrange();auto r=ar_dtp_boolean(&doc.doc,&doc.history,&arrangement,op);
+        if(r==AR_DTP_CHANGED){
+            doc.dirty=1;nodeMode=nodeChosen=false;arranging=true;
+            ar_ws_show(&workspace,AR_WS_RIGHT);ar_dtp_select(&doc,arrangement.ids[0]);
+            status="Boolean result | one Undo";
+        }else status="Boolean rejected | select two filled shapes in one layer; nonempty result required";
+        drawView();
+    }
     void toggleGuides(){guides=!guides;drawView();}
     void toggleNodes(){
         nodeMode=!nodeMode;nodeChosen=false;arranging=false;arrangement.count=0;
@@ -142,7 +166,7 @@ public:
         geometry();syncArrange();auto all=items();auto objects=objectRows();
         line(0,std::string(doc.doc.mode==AR_MODE_VECTOR?"Arderius Office | Vector Drawing | ":"Arderius Office | DTP | ")+(doc.path[0]?safe(doc.path):"Untitled")+(doc.dirty?" *":""),bar);
         line(1,(doc.doc.mode==AR_MODE_VECTOR?std::string("Artboard"):"Page "+std::to_string(doc.dtp_page+1)+"/"+std::to_string(doc.doc.page_count))+" | "+std::string(page_paper_name(doc.doc.layout.paper))+(doc.doc.layout.dtp_portrait?" P":" L")+" | F8 Paper"+(doc.doc.mode==AR_MODE_VECTOR?" | Layout: add shapes | File: SVG":" | F4 Story"),bar);
-        size_t first=0;int rows=std::max(1,arrangeActive()?size.y-10:canvas.h-1);
+        size_t first=0;int rows=std::max(1,arrangeActive()?size.y-12:canvas.h-1);
         if(sidebar&&objects.size()>static_cast<size_t>(rows))for(size_t i=0;i<objects.size();i++)if(objects[i]==doc.dtp_selected){if(i>=static_cast<size_t>(rows))first=i-(rows-1);break;}
         for(int y=2;y<size.y-2;y++){
             TDrawBuffer b;b.moveChar(0,' ',bar,size.x);
@@ -172,6 +196,12 @@ public:
                     }
                 }
             }
+            if(snapFeedback.axes&&y>=canvas.y&&y<canvas.y+canvas.h){
+                int gx=canvas.x+std::min(canvas.w-1,std::max(0,snapFeedback.x*canvas.w/page_canvas_width(&doc.doc)));
+                int gy=canvas.y+std::min(canvas.h-1,std::max(0,snapFeedback.y*canvas.h/page_canvas_height(&doc.doc)));
+                if((snapFeedback.axes&AR_SNAP_Y)&&y==gy)b.moveChar(canvas.x,'-',selection,canvas.w);
+                if(snapFeedback.axes&AR_SNAP_X)b.moveChar(gx,'|',selection,1);
+            }
             if(nodeMode&&y>=canvas.y&&y<canvas.y+canvas.h){Frame *f=nodeFrame();if(f){
                 for(unsigned role=0;role<3;role++)for(size_t i=0;i<f->path.count;i++){uint16_t a,z;ArPathHandle h{i,role};if(!ar_path_handle(&f->path,h,&a,&z))continue;
                     ArPathPoint p=ar_path_point(f->transform,a,z);
@@ -184,8 +214,8 @@ public:
             if(sidebar){
                 int x=size.x-sidebar;size_t idx=first+static_cast<size_t>(std::max(0,y-3));
                 if(y==2){std::string h=arrangement.scope?"Inside group #"+std::to_string(arrangement.scope):arrangeActive()?(doc.doc.group_count?"Arrange / Groups":"Arrange / select objects"):"Objects / back to front";b.moveStr(x,tv(h),bar,sidebar);}
-                else if(arrangeActive()&&y>=size.y-7){
-                    std::string a=y==size.y-7?"Selected: "+std::to_string(arrangement.count):y==size.y-6?"1 Left 2 H-Ctr 3 Right":y==size.y-5?"4 Top 5 V-Ctr 6 Bottom":y==size.y-4?"7 Dist-X 8 Dist-Y 9 Snap":"A All N None S Similar G/U";
+                else if(arrangeActive()&&y>=size.y-9){
+                    std::string a=y==size.y-9?std::string("M Snap ")+(snapping?"ON ":"OFF")+" | B Union":y==size.y-8?"I Intersect D Sub X XOR":y==size.y-7?"Selected: "+std::to_string(arrangement.count):y==size.y-6?"1 Left 2 H-Ctr 3 Right":y==size.y-5?"4 Top 5 V-Ctr 6 Bottom":y==size.y-4?"7 Dist-X 8 Dist-Y 9 Snap":"A All N None S Similar G/U";
                     b.moveStr(x,tv(a),bar,sidebar);
                 }else if(idx<objects.size()){
                     uint32_t id=objects[idx];auto text=objectLabel(id);
@@ -210,16 +240,22 @@ public:
                     while(mouseEvent(e,evMouseMove)){TPoint q=makeLocal(e.mouse.where);ex=(q.x-canvas.x)*page_canvas_width(&doc.doc)/canvas.w;ey=(q.y-canvas.y)*page_canvas_height(&doc.doc)/canvas.h;}
                     if(ar_dtp_selection_box(&doc.doc,&arrangement,dx,dy,ex,ey,add)&&arrangement.count){arranging=true;ar_ws_show(&workspace,AR_WS_RIGHT);}ar_dtp_select(&doc,0);drawView();clearEvent(e);return;
                 }
+                // Ctrl-drag an existing selection without toggling its members.
+                if(arranging&&arrangement.count&&ar_dtp_selection_contains(&arrangement,hit)&&(e.mouse.controlKeyState&kbCtrlShift)){
+                    int dx=0,dy=0;
+                    while(mouseEvent(e,evMouseMove)){TPoint q=makeLocal(e.mouse.where);dx=(q.x-p.x)*page_canvas_width(&doc.doc)/canvas.w;dy=(q.y-p.y)*page_canvas_height(&doc.doc)/canvas.h;snapMove(arrangement,dx,dy);drawView();}
+                    snapFeedback.axes=0;if(dx||dy)transformSelected(dx,dy);drawView();clearEvent(e);return;
+                }
                 if(arrangeActive()||(e.mouse.controlKeyState&kbShift)){if(!arrangement.count&&doc.dtp_selected&&(e.mouse.controlKeyState&kbShift))toggleCandidate(doc.dtp_selected);if(hit&&ar_dtp_select(&doc,hit))toggleCandidate(hit);arranging=true;drawView();clearEvent(e);return;}
                 if(page_group(&doc.doc,hit)){ar_dtp_select(&doc,hit);arrangement.count=0;toggleCandidate(hit);int dx=0,dy=0;
-                    while(mouseEvent(e,evMouseMove)){TPoint q=makeLocal(e.mouse.where);dx=(q.x-p.x)*page_canvas_width(&doc.doc)/canvas.w;dy=(q.y-p.y)*page_canvas_height(&doc.doc)/canvas.h;}
-                    if(dx||dy)transformSelected(dx,dy);drawView();clearEvent(e);return;
+                    while(mouseEvent(e,evMouseMove)){TPoint q=makeLocal(e.mouse.where);dx=(q.x-p.x)*page_canvas_width(&doc.doc)/canvas.w;dy=(q.y-p.y)*page_canvas_height(&doc.doc)/canvas.h;snapMove(arrangement,dx,dy);drawView();}
+                    snapFeedback.axes=0;if(dx||dy)transformSelected(dx,dy);drawView();clearEvent(e);return;
                 }
                 arrangement.count=0;
                 ar_dtp_select(&doc,hit);
                 Frame *f=ar_dtp_selected(&doc);
                 if(f){
-                    ArTransform before=f->transform;Box r=projection(before);
+                    ArTransform before=f->transform;Box r=projection(before);ArDtpSelection one=arrangement;ar_dtp_selection_toggle(&doc.doc,&one,hit);
                     bool resize=(e.mouse.controlKeyState&kbShift)||(r.w>2&&r.h>2&&p.x==r.x+r.w-1&&p.y==r.y+r.h-1);
                     // Drag a single shared transform; commit exactly one undo
                     // record on mouse release rather than one per mouse move.
@@ -227,15 +263,20 @@ public:
                         TPoint q=makeLocal(e.mouse.where);ArTransform next=before;
                         int dx=(q.x-p.x)*page_canvas_width(&doc.doc)/canvas.w,dy=(q.y-p.y)*page_canvas_height(&doc.doc)/canvas.h;
                         if(resize){next.rect.w+=dx;next.rect.h+=dy;}
-                        else{next.rect.x+=dx;next.rect.y+=dy;}
+                        else{f->transform=before;snapMove(one,dx,dy);next.rect.x+=dx;next.rect.y+=dy;}
                         f->transform=next;page_normalize(&doc.doc,f);drawView();
                     }
-                    ArTransform final=f->transform;f->transform=before;
+                    snapFeedback.axes=0;ArTransform final=f->transform;f->transform=before;
                     ar_dtp_transform(&doc,final);
                 }
             }else if(sidebar&&p.x>=size.x-sidebar&&p.y>=3){
-                if(arrangeActive()&&p.y>=size.y-7){clearEvent(e);return;}
-                auto objects=objectRows();size_t first=0;int rows=std::max(1,arrangeActive()?size.y-10:canvas.h-1);
+                if(arrangeActive()&&p.y>=size.y-9){
+                    int x=p.x-(size.x-sidebar);
+                    if(p.y==size.y-9){if(x<13)toggleSnap();else booleanCommand(AR_BOOL_UNION);}
+                    else if(p.y==size.y-8){booleanCommand(x<12?AR_BOOL_INTERSECT:x<18?AR_BOOL_DIFFERENCE:AR_BOOL_XOR);}
+                    clearEvent(e);return;
+                }
+                auto objects=objectRows();size_t first=0;int rows=std::max(1,arrangeActive()?size.y-12:canvas.h-1);
                 if(objects.size()>static_cast<size_t>(rows))for(size_t i=0;i<objects.size();i++)if(objects[i]==doc.dtp_selected){if(i>=static_cast<size_t>(rows))first=i-(rows-1);break;}
                 size_t idx=first+p.y-3;if(idx<objects.size()){auto id=objects[idx];if(ar_dtp_select(&doc,id)){if(arrangeActive())toggleCandidate(id);else arrangement.count=0;}}
             }
@@ -264,6 +305,11 @@ public:
                 else if(c=='s'||c=='S'){if(ar_dtp_selection_similar(&doc.doc,&arrangement,doc.dtp_selected))status="Similar objects selected";}
                 else if(c=='g'||c=='G')groupEdit(false);
                 else if(c=='u'||c=='U')groupEdit(true);
+                else if(c=='m'||c=='M')toggleSnap();
+                else if(c=='b'||c=='B')booleanCommand(AR_BOOL_UNION);
+                else if(c=='i'||c=='I')booleanCommand(AR_BOOL_INTERSECT);
+                else if(c=='d'||c=='D')booleanCommand(AR_BOOL_DIFFERENCE);
+                else if(c=='x'||c=='X')booleanCommand(AR_BOOL_XOR);
                 else if(c=='+'||c=='-')transformSelected(0,0,c=='+'?1.1:1./1.1);
                 else if(c=='r'||c=='R')transformSelected(0,0,1.,15);
                 else {TView::handleEvent(e);return;}
