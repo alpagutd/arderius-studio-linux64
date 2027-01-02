@@ -25,7 +25,7 @@ static void session_open(void){if((dirty||midi_dirty)&&session_confirm!=2){sessi
 static int session_file(int action,const char *path){
  if(action==12){
   if(!ar_session_load(&tl,&song,path)){msg(ar_io_error());return 0;}
-  ar_history_clear(&history);ar_history_clear(&mh);dirty=midi_dirty=confirm=midi_confirm=session_confirm=0;selected=mpart=0;cursor=scroll=mcursor=mscroll=mroll_scroll=0;mtrack=track=track_top=0;piano=wave_ok=0;mnote=SIZE_MAX;session_synth_stale=1;
+  ar_history_clear(&history);ar_history_clear(&mh);ar_note_selection_free(&mselection);dirty=midi_dirty=confirm=midi_confirm=session_confirm=0;selected=mpart=0;cursor=scroll=mcursor=mscroll=mroll_scroll=0;mtrack=track=track_top=0;piano=wave_ok=0;mnote=SIZE_MAX;session_synth_stale=1;
   kit_selected=0;kit_first=0;kit_info.kind=0;kit_wave_ok=0;kit_fx.count=0;
   snprintf(session_path,sizeof session_path,"%s",path);session_bound=1;msg("Shared project loaded: audio, video and MIDI.");return 1;
  }

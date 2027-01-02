@@ -115,6 +115,27 @@ with tempfile.TemporaryDirectory(prefix="ard-linked-pty-") as tmp:
         subprocess.run([str(fixture),"--check-unlink-tui",str(doc)],check=True)
         t.exit()
 print("PASS: terminal linked pattern edits and independent copies")
+with tempfile.TemporaryDirectory(prefix="ard-marks-pty-") as tmp:
+    doc=Path(tmp)/"session.arm"
+    subprocess.run([str(fixture),"--fixture-marks",str(doc)],check=True)
+    original=doc.read_bytes()
+    with Terminal(binary,doc,tmp,rows=32,cols=110) as t:
+        t.wait_screen("PART TOOLS")
+        t.send(b"\x1b[B");t.pump(.2);t.send(b"\t");t.pump(.2)
+        t.send(b"\x1bOS");t.wait_screen("NOTE TOOLS")
+        t.send(b"\x1bn");t.pump(.3);t.send(b"m");t.wait_screen("MARKED NOTES")
+        t.send(b" ");t.wait_screen("1 notes marked")
+        t.send(b"\x1b[C");t.pump(.15);t.send(b"\x1b[A");t.pump(.15);t.send(b"\x1b[A");t.pump(.15)
+        t.send(b" ");t.wait_screen("2 notes marked")
+        t.send(b"q");t.wait_screen("Marked notes quantized")
+        t.send(b"w");t.wait_screen("Marked notes swung")
+        t.send(b"+");t.wait_screen("Marked notes updated")
+        t.send(b"\x1a");t.pump(.2);t.send(b"\x19");t.pump(.2)
+        t.send(b"\x1bOQ");t.wait_until(lambda:doc.read_bytes()!=original,"marked edits saved")
+        subprocess.run([str(fixture),"--check-marks",str(doc)],check=True)
+        t.exit()
+print("PASS: terminal multi-select, quantize, swing, velocity, undo/redo")
+
 
 
 with tempfile.TemporaryDirectory(prefix="ard-tempo-pty-") as tmp:

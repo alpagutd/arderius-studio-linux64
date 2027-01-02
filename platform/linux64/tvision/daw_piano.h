@@ -4,14 +4,14 @@ class PianoRoll : public TView {
     uint32_t tick=0,origin=0;
     unsigned key=60,topKey=72,division=4,zoomCells=2,velocity=96;
     static constexpr int ruler=9;
-    bool steps=false;unsigned stepRow=0,stepCol=0;static constexpr int stepLabel=12,stepWidth=3;
+    bool steps=false,marking=false;ArNoteSelection marks{};unsigned stepRow=0,stepCol=0;static constexpr int stepLabel=12,stepWidth=3;
     ArWorkspace noteWorkspace=AR_WORKSPACE_INIT(AR_WS_RIGHT,0,20,0);
     int dockWidth()const{return size.x>=84?ar_ws_extent(&noteWorkspace,AR_WS_RIGHT,size.x,64,16):0;}
     int canvasWidth()const{return size.x-dockWidth();}
-    unsigned toolsFlags()const{unsigned f=daw_session_flags(s);ArPart *p=part();if(p){f|=AR_DAW_HAS_PART;if(p->pattern->notes.count)f|=AR_DAW_HAS_NOTES;}return f;}
+    unsigned toolsFlags()const{unsigned f=daw_session_flags(s);ArPart *p=part();if(p){f|=AR_DAW_HAS_PART;if(p->pattern->notes.count)f|=AR_DAW_HAS_NOTES;}if(marking&&marks.count)f|=AR_DAW_HAS_SELECTION;return f;}
     void drawTools(){
-        int w=dockWidth();if(!w)return;int x=canvasWidth();size_t n;const ArDawTool *tools=ar_daw_tools(steps?2:1,&n);unsigned flags=toolsFlags();
-        for(int y=2;y<size.y-2;y++){TDrawBuffer b;const char *label=y==2?(steps?"STEP TOOLS":"NOTE TOOLS"):y-3<(int)n?tools[y-3].label:"";
+        int w=dockWidth();if(!w)return;int x=canvasWidth();size_t n;const ArDawTool *tools=ar_daw_tools(steps?2:marking?3:1,&n);unsigned flags=toolsFlags();
+        for(int y=2;y<size.y-2;y++){TDrawBuffer b;const char *label=y==2?(steps?"STEP TOOLS":marking?"MARKED NOTES":"NOTE TOOLS"):y-3<(int)n?tools[y-3].label:"";
             TColorAttr c=y==2?bar:(y-3<(int)n&&ar_daw_tool_enabled(tools+y-3,flags)?selected:muted);
             b.moveChar(0,' ',c,w);b.moveStr(1,tv(label),c,w-1);writeLine(x,y,w,1,b);}
     }
@@ -75,7 +75,33 @@ class PianoRoll : public TView {
 public:
     uint32_t id=0;
     bool stepMode()const{return steps;}
-    void toggleSteps(){steps=!steps;stepRow=stepCol=0;status=steps?"Step Editor ready":"Piano Roll ready";drawView();}
+    bool selectMode()const{return marking;}
+    ~PianoRoll(){ar_note_selection_free(&marks);}
+    void clearMarks(){ar_note_selection_clear(&marks);}
+    void toggleSelection(){
+        if(steps||!part())return;
+        if(!marking&&!part()->pattern->notes.count){status="Insert notes first";drawView();return;}
+        marking=!marking;clearMarks();
+        status=marking?"Mark notes with Space or mouse":"Piano Roll ready";drawView();
+    }
+    void markAtCursor(){
+        size_t i=hit();ArPart *p=part();
+        if(p&&i==SIZE_MAX){
+            // Off-grid notes may be shorter than a character cell. Mark the
+            // earliest note whose rendered cell intersects the cursor.
+            uint64_t end=static_cast<uint64_t>(tick)+grid();uint32_t earliest=UINT32_MAX;
+            for(size_t j=0;j<p->pattern->notes.count;j++){AmNote n=p->pattern->notes.notes[j];if(n.key==key&&n.start<end&&static_cast<uint64_t>(n.start)+n.length>tick&&n.start<earliest){earliest=n.start;i=j;}}
+        }
+        if(!p||i==SIZE_MAX){status="No note at cursor";return;}
+        status=ar_note_selection_toggle(&marks,i,p->pattern->notes.count)?std::to_string(marks.count)+" notes marked":"Cannot mark note";
+    }
+    void editMarks(bool rhythm,unsigned swing,int pitch,int velocityDelta){
+        if(!marking||!marks.count){status="Mark notes first";drawView();return;}
+        bool ok=s.editSong([&]{return rhythm?ar_song_quantize_selected(&s.song,id,marks.items,marks.count,grid(),swing)!=0:ar_song_transform_notes(&s.song,id,marks.items,marks.count,0,pitch,0,velocityDelta)!=0;});
+        status=ok?(rhythm?(swing?"Marked notes swung":"Marked notes quantized"):"Marked notes updated"):"Marked edit rejected: collision or boundary";
+        drawView();
+    }
+    void toggleSteps(){steps=!steps;marking=false;clearMarks();stepRow=stepCol=0;status=steps?"Step Editor ready":"Piano Roll ready";drawView();}
     std::string status="Arrows navigate | Space toggle | Esc arrangement";
     PianoRoll(const TRect &r,Session &ss,uint32_t partId):TView(r),s(ss),id(partId){
         options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;
@@ -84,6 +110,7 @@ public:
     ArPart *part()const{return ar_part(&s.song,id);}
     void toggleTools(){ar_ws_toggle(&noteWorkspace,AR_WS_RIGHT);ensure();drawView();}
     void transformAll(int pitch,int velocity){
+        if(marking){editMarks(false,0,pitch,velocity);return;}
         if(!part())return;
         bool ok=s.editSong([&]{return ar_song_transform_notes(&s.song,id,nullptr,0,0,pitch,0,velocity)!=0;});
         status=ok?"All notes updated (one Undo)":"Part edit rejected: note boundary or collision";
@@ -93,11 +120,13 @@ public:
     void setGrid(unsigned d){division=d;ensure();drawView();}
     void zoom(bool in){zoomCells=in?std::min(8u,zoomCells*2):std::max(1u,zoomCells/2);ensure();drawView();}
     void quantize(){
+        if(marking){editMarks(true,0,0,0);return;}
         if(!part())return;
         status=s.editSong([&]{return ar_song_quantize(&s.song,id,grid())!=0;})?"Part quantized":"Quantize rejected: collision or part boundary";
         drawView();
     }
     void add(bool toggle){
+        if(marking){markAtCursor();drawView();return;}
         ArPart *p=part();if(!p)return;size_t i=hit();
         if(i!=SIZE_MAX){if(toggle)remove();else status="Note already exists";drawView();return;}
         AmNote n={tick,std::min(grid(),p->length-tick),static_cast<uint8_t>(key),static_cast<uint8_t>(velocity),0};
@@ -105,11 +134,16 @@ public:
         drawView();
     }
     void remove(){
+        if(marking){status="Leave mark mode before removing notes";drawView();return;}
         size_t i=hit();
         if(i==SIZE_MAX){status="No note at cursor";drawView();return;}
         status=s.editSong([&]{return ar_song_note_remove(&s.song,id,i)!=0;})?"Note removed":"Note removal failed";drawView();
     }
     void transform(int dx,int dy,int duration,int volume){
+        if(marking){
+            if(dx||duration){status="Use quantize/swing for marked timing";drawView();return;}
+            editMarks(false,0,dy,volume);return;
+        }
         ArPart *p=part();size_t i=hit();
         if(!p||i==SIZE_MAX){
             if(volume){velocity=static_cast<unsigned>(std::max(1,std::min(127,static_cast<int>(velocity)+volume)));status="Default velocity changed";}
@@ -131,7 +165,10 @@ public:
         ensure();
         char btext[160];std::snprintf(btext,sizeof btext,"Piano Roll | MIDI %02u | Part %u | Pattern %u x%zu | %s%s",p->track+1,p->id,p->pattern->id,p->pattern->refs,s.path.empty()?"Untitled":s.path.c_str(),s.dirty?" *":"");
         line(0,safe(btext),bar);
-        size_t n=hit();std::snprintf(btext,sizeof btext,"Tick %u / %u | Pitch %u | Velocity %u | Grid 1/%u | Notes %zu",tick,p->length,key,n==SIZE_MAX?velocity:p->pattern->notes.notes[n].velocity,division*4,p->pattern->notes.count);line(1,btext,field);
+        size_t n=hit();
+        if(marking)std::snprintf(btext,sizeof btext,"Tick %u | Pitch %u | Grid 1/%u | %zu notes marked",tick,key,division*4,marks.count);
+        else std::snprintf(btext,sizeof btext,"Tick %u / %u | Pitch %u | Velocity %u | Grid 1/%u | Notes %zu",tick,p->length,key,n==SIZE_MAX?velocity:p->pattern->notes.notes[n].velocity,division*4,p->pattern->notes.count);
+        line(1,btext,field);
         static const char *names[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
         const unsigned width=static_cast<unsigned>(canvasWidth()-ruler);
         const uint64_t span=(static_cast<uint64_t>(width)+zoomCells-1)/zoomCells*grid(),end=static_cast<uint64_t>(origin)+span;
@@ -153,7 +190,7 @@ public:
                 unsigned left=static_cast<unsigned>((std::max<uint64_t>(note.start,origin)-origin)/grid()*zoomCells);
                 unsigned right=static_cast<unsigned>(((std::min(z,end)-origin+grid()-1)/grid())*zoomCells);
                 left=std::min(width,left);right=std::min(width,right);
-                if(right>left)b.moveChar(ruler+left,'=',i==n?selected:midi,right-left);
+                if(right>left){bool marked=marking&&ar_note_selection_has(&marks,i);b.moveChar(ruler+left,marked?'*':'=',marked||(!marking&&i==n)?selected:midi,right-left);}
             }
             if(static_cast<unsigned>(pitch)==key&&tick>=origin){
                 uint64_t x=static_cast<uint64_t>((tick-origin)/grid())*zoomCells;
@@ -163,13 +200,13 @@ public:
         }
         for(int y=rows()+2;y<size.y-2;y++)line(y,"",field);
         drawTools();
-        line(size.y-2,"Ctrl+arrows move | Shift+Left/Right length | +/- velocity | Del remove",field);
+        line(size.y-2,marking?"Space mark | Q quantize | W swing | +/- velocity | M done | C clear":"Ctrl+arrows move | Shift+Left/Right length | +/- velocity | Del remove",field);
         line(size.y-1,s.transportActive?s.transport:status,bar);
     }
     void handleEvent(TEvent &e)override{
         if(e.what==evMouseDown){
             TPoint q=makeLocal(e.mouse.where);ArPart *p=part();
-            if(dockWidth()&&q.x>=canvasWidth()&&q.y>=2&&q.y<size.y-2){if(ushort cmd=daw_palette_hit(q.y-3,steps?2:1,toolsFlags())){TEvent ev{};ev.what=evCommand;ev.message.command=cmd;putEvent(ev);}clearEvent(e);return;}
+            if(dockWidth()&&q.x>=canvasWidth()&&q.y>=2&&q.y<size.y-2){if(ushort cmd=daw_palette_hit(q.y-3,steps?2:marking?3:1,toolsFlags())){TEvent ev{};ev.what=evCommand;ev.message.command=cmd;putEvent(ev);}clearEvent(e);return;}
             if(steps){
                 if(p&&stepFits()&&q.x>=stepLabel&&q.x<stepLabel+AR_DAW_STEP_COLUMNS*stepWidth&&q.y>=3&&q.y<3+AR_DAW_STEP_ROWS){
                     stepCol=(q.x-stepLabel)/stepWidth;stepRow=q.y-3;toggleCell();
@@ -179,7 +216,7 @@ public:
                 uint64_t at=static_cast<uint64_t>(origin)+static_cast<uint64_t>((q.x-ruler)/zoomCells)*grid();
                 if(at<p->length){
                     tick=static_cast<uint32_t>(at);key=topKey-static_cast<unsigned>(q.y-2);
-                    if(e.mouse.eventFlags&meDoubleClick)add(true);
+                    if(marking)markAtCursor();else if(e.mouse.eventFlags&meDoubleClick)add(true);
                 }
             }
             ensure();drawView();clearEvent(e);return;
@@ -194,6 +231,14 @@ public:
                 else if(e.keyDown.textLength==1&&e.keyDown.text[0]=='-')velocity=std::max(1,static_cast<int>(velocity)-5);
                 else{TView::handleEvent(e);return;}
                 drawView();clearEvent(e);return;
+            }
+            if(marking&&e.keyDown.textLength==1&&!(mods&(kbCtrlShift|kbAltShift))){
+                char c=e.keyDown.text[0];
+                if(c==' '){markAtCursor();drawView();clearEvent(e);return;}
+                if(c=='q'||c=='w'){editMarks(true,c=='w'?25:0,0,0);clearEvent(e);return;}
+                if(c=='+'||c=='-'){editMarks(false,0,0,c=='+'?5:-5);clearEvent(e);return;}
+                if(c=='c'){clearMarks();status="Selection cleared";drawView();clearEvent(e);return;}
+                if(c=='m'){TEvent ev{};ev.what=evCommand;ev.message.command=cSelectNotes;putEvent(ev);clearEvent(e);return;}
             }
             if(k==kbCtrlLeft||k==kbCtrlRight)transform(k==kbCtrlLeft?-1:1,0,0,0);
             else if(k==kbCtrlUp||k==kbCtrlDown)transform(0,k==kbCtrlUp?1:-1,0,0);

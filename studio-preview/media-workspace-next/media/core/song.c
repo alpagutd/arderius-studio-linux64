@@ -198,6 +198,40 @@ int ar_song_transform_notes(ArSong *s,uint32_t id,const size_t *indices,size_t c
     if(!ok){am_midi_free(&m);return 0;}
     am_midi_free(&p->pattern->notes);p->pattern->notes=m;return 1;
 }
+static size_t selection_at(const ArNoteSelection *s,size_t index){
+    size_t lo=0,hi=s->count;while(lo<hi){size_t mid=lo+(hi-lo)/2;if(s->items[mid]<index)lo=mid+1;else hi=mid;}return lo;
+}
+int ar_note_selection_has(const ArNoteSelection *s,size_t index){
+    if(!s)return 0;size_t i=selection_at(s,index);return i<s->count&&s->items[i]==index;
+}
+void ar_note_selection_clear(ArNoteSelection *s){if(s)s->count=0;}
+void ar_note_selection_free(ArNoteSelection *s){if(s){free(s->items);memset(s,0,sizeof *s);}}
+int ar_note_selection_toggle(ArNoteSelection *s,size_t index,size_t note_count){
+    if(!s||index>=note_count)return 0;size_t i=selection_at(s,index);
+    if(i<s->count&&s->items[i]==index){memmove(s->items+i,s->items+i+1,(s->count-i-1)*sizeof *s->items);s->count--;return 1;}
+    if(s->count==s->capacity){
+        size_t n=s->capacity?s->capacity*2:8;if(n<s->capacity||n>SIZE_MAX/sizeof *s->items)return 0;
+        size_t *v=realloc(s->items,n*sizeof *v);if(!v)return 0;s->items=v;s->capacity=n;
+    }
+    memmove(s->items+i+1,s->items+i,(s->count-i)*sizeof *s->items);s->items[i]=index;s->count++;return 1;
+}
+int ar_song_quantize_selected(ArSong *s,uint32_t id,const size_t *indices,size_t count,uint32_t grid,unsigned swing){
+    ArPart *p=s?ar_part(s,id):NULL;
+    if(!p||!indices||!count||count>p->pattern->notes.count||!grid||swing>49)return 0;
+    AmMidi m;if(!clone_notes(&m,&p->pattern->notes))return 0;int ok=1;
+    for(size_t j=0;j<count&&ok;j++){
+        size_t i=indices[j];if(i>=m.count){ok=0;break;}
+        for(size_t k=0;k<j;k++)if(indices[k]==i){ok=0;break;}if(!ok)break;
+        AmNote n=m.notes[i];uint64_t subdivision=((uint64_t)n.start+grid/2)/grid;
+        uint64_t start=subdivision*grid+(subdivision&1u?(uint64_t)grid*swing/100u:0);
+        if(start>=p->length||n.length>p->length-start){ok=0;break;}
+        n.start=(uint32_t)start;m.notes[i]=n;
+    }
+    for(size_t i=0;i<m.count&&ok;i++)for(size_t j=0;j<i;j++){
+        AmNote a=m.notes[i],b=m.notes[j];if(a.key==b.key&&a.start<b.start+b.length&&b.start<a.start+a.length){ok=0;break;}
+    }
+    if(!ok){am_midi_free(&m);return 0;}am_midi_free(&p->pattern->notes);p->pattern->notes=m;return 1;
+}
 int ar_song_quantize(ArSong *s,uint32_t id,uint32_t grid){ArPart *p=ar_part(s,id);if(!p)return 0;AmMidi n;if(!clone_notes(&n,&p->pattern->notes))return 0;if(!am_midi_quantize(&n,grid)){am_midi_free(&n);return 0;}for(size_t i=0;i<n.count;i++)if(!note_valid(n.notes[i],p->length)){am_midi_free(&n);return 0;}am_midi_free(&p->pattern->notes);p->pattern->notes=n;return 1;}
 uint32_t ar_song_duration(const ArSong *s){uint32_t end=0;for(size_t i=0;i<s->count;i++){uint32_t n=s->parts[i].start+s->parts[i].length;if(n>end)end=n;}if(s->controls.count&&s->controls.items[s->controls.count-1].tick>end)end=s->controls.items[s->controls.count-1].tick;return end;}
 int ar_song_flatten(AmMidi *out,const ArSong *s){

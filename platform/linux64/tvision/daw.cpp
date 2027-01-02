@@ -39,7 +39,7 @@ extern "C" {
 #include <unistd.h>
 namespace {
 using namespace ard_tv;
-enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset,cToolPanel,cAllPitchUp,cAllPitchDown,cAllVelocityUp,cAllVelocityDown,cTempoUp,cTempoDown,cTempoRemove,cTempoSet,cMeterCycle,cMeterRemove,cMeterSet,cMidiImport,cMidiExport1,cMidiExport0,cMidiControl,cStepGrid,cLinkCopy,cUnlink };
+enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset,cToolPanel,cAllPitchUp,cAllPitchDown,cAllVelocityUp,cAllVelocityDown,cTempoUp,cTempoDown,cTempoRemove,cTempoSet,cMeterCycle,cMeterRemove,cMeterSet,cMidiImport,cMidiExport1,cMidiExport0,cMidiControl,cStepGrid,cLinkCopy,cUnlink,cSelectNotes,cClearMarks,cQuantizeMarks,cSwingMarks,cMarkVelUp,cMarkVelDown,cMarkPitchUp,cMarkPitchDown };
 struct Session {
     ArTimeline timeline;ArSong song;ard_vst3::Rack rack;ArHistory history;ArSessionTarget target{&timeline,&song};
     std::string path,transport;bool dirty=false,transportActive=false;uint64_t transportSample=0;
@@ -79,6 +79,10 @@ const TColorAttr bar=0x1F, field=0x07, audio=0x09, midi=0x0A, selected=0x6F, mut
 static ushort daw_tool_command(ArDawAction action){
     switch(action){
     case AR_DAW_STEPS:return cStepGrid;
+    case AR_DAW_MULTI_SELECT:return cSelectNotes;case AR_DAW_CLEAR_SELECTION:return cClearMarks;
+    case AR_DAW_SEL_QUANTIZE:return cQuantizeMarks;case AR_DAW_SEL_SWING:return cSwingMarks;
+    case AR_DAW_SEL_VEL_UP:return cMarkVelUp;case AR_DAW_SEL_VEL_DOWN:return cMarkVelDown;
+    case AR_DAW_SEL_PITCH_UP:return cMarkPitchUp;case AR_DAW_SEL_PITCH_DOWN:return cMarkPitchDown;
     case AR_DAW_LINK_COPY:return cLinkCopy;case AR_DAW_UNLINK:return cUnlink;
     case AR_DAW_ADD:return cPartAdd;case AR_DAW_EDIT:case AR_DAW_ARRANGE:return cPiano;
     case AR_DAW_DUP:return cPartDuplicate;case AR_DAW_DELETE:return cPartDelete;
@@ -452,6 +456,8 @@ class DawApp:public TApplication{
         for(ushort c=cNoteAdd;c<=cGrid32;c++){if(piano&&!piano->stepMode())enableCommand(c);else disableCommand(c);}
         for(ushort c=cAllPitchUp;c<=cAllVelocityDown;c++){if(piano&&!piano->stepMode())enableCommand(c);else disableCommand(c);}
         if(piano)enableCommand(cStepGrid);else disableCommand(cStepGrid);
+        for(ushort c=cSelectNotes;c<=cMarkPitchDown;c++){if(piano&&!piano->stepMode())enableCommand(c);else disableCommand(c);}
+        if(piano&&piano->selectMode()){disableCommand(cNoteAdd);disableCommand(cNoteDelete);}
         if(editing()){disableCommand(cLinkCopy);disableCommand(cUnlink);}else{enableCommand(cLinkCopy);enableCommand(cUnlink);}
         if(!editing()||piano)enableCommand(cToolPanel);else disableCommand(cToolPanel);
         for(ushort c=cRename;c<=cMoveDown;c++){if(editing())disableCommand(c);else enableCommand(c);}
@@ -482,7 +488,7 @@ class DawApp:public TApplication{
     void history(bool redo){
         bool ok=s.historyStep(redo);
         if((piano&&!piano->part())||(wave&&!wave->clip()))closePiano();
-        if(piano)piano->status=ok?"Edit restored":"Nothing to undo or redo";
+        if(piano){if(ok)piano->clearMarks();piano->status=ok?"Edit restored":"Nothing to undo or redo";}
         else if(wave)wave->status=ok?"Edit restored":"Nothing to undo or redo";
         else if(mixer){mixer->status=ok?"Edit restored":"Nothing to undo or redo";mixer->invalidate();}
         else view->status=ok?"Edit restored":"Nothing to undo or redo";
@@ -577,6 +583,8 @@ public:
             *new TMenuItem("~P~itch all +1",cAllPitchUp,kbNoKey)+*new TMenuItem("All pitches -1",cAllPitchDown,kbNoKey)+
             *new TMenuItem("All velocities +",cAllVelocityUp,kbNoKey)+*new TMenuItem("All velocities -",cAllVelocityDown,kbNoKey)+newLine()+
             *new TMenuItem("Grid 1/4",cGrid4,kbNoKey)+*new TMenuItem("Grid 1/8",cGrid8,kbNoKey)+*new TMenuItem("Grid 1/16",cGrid16,kbNoKey)+*new TMenuItem("Grid 1/32",cGrid32,kbNoKey)+newLine()+*new TMenuItem("~S~tep Editor / Piano Roll",cStepGrid,kbNoKey)+
+            *new TMenuItem("~M~ulti-select notes / Done",cSelectNotes,kbNoKey)+*new TMenuItem("~Q~uantize marked",cQuantizeMarks,kbNoKey)+
+            *new TMenuItem("S~w~ing marked",cSwingMarks,kbNoKey)+*new TMenuItem("~C~lear marks",cClearMarks,kbNoKey)+
             *new TSubMenu("~E~dit",kbAltE)+*new TMenuItem("Undo",cUndo,kbCtrlZ)+*new TMenuItem("Redo",cRedo,kbCtrlY)+
             *new TSubMenu("~V~iew",kbAltV)+*new TMenuItem("Zoom In",cZoomIn,kbNoKey)+*new TMenuItem("Zoom Out",cZoomOut,kbNoKey)+
             *new TSubMenu("~W~indow",kbAltW)+*new TMenuItem("~T~oggle Track Names",cTrackPanel,kbNoKey)+*new TMenuItem("Wider Track Pane",cTrackGrow,kbNoKey)+*new TMenuItem("Narrower Track Pane",cTrackShrink,kbNoKey)+*new TMenuItem("Focus Timeline",cTrackFocus,kbNoKey)+*new TMenuItem("Reset Workspace",cTrackReset,kbNoKey)+*new TMenuItem("DAW Tools Palette",cToolPanel,kbNoKey)+
@@ -608,6 +616,11 @@ public:
         case cZoomIn:if(piano)piano->zoom(true);else if(wave)wave->zoom(true);else view->zoom(true);break;case cZoomOut:if(piano)piano->zoom(false);else if(wave)wave->zoom(false);else view->zoom(false);break;
         case cPiano:pianoToggle();break;
         case cStepGrid:if(piano){piano->toggleSteps();updateMenus();}break;
+        case cSelectNotes:if(piano){piano->toggleSelection();updateMenus();}break;
+        case cClearMarks:if(piano){piano->clearMarks();piano->status="Selection cleared";piano->drawView();}break;
+        case cQuantizeMarks:case cSwingMarks:if(piano)piano->editMarks(true,e.message.command==cSwingMarks?25:0,0,0);break;
+        case cMarkVelUp:case cMarkVelDown:if(piano)piano->editMarks(false,0,0,e.message.command==cMarkVelUp?5:-5);break;
+        case cMarkPitchUp:case cMarkPitchDown:if(piano)piano->editMarks(false,0,e.message.command==cMarkPitchUp?1:-1,0);break;
         case cMixer:mixerToggle();break;
         case cTransport:togglePlayback();break;case cStop:if(playback)ar_play_stop(playback);break;case cAudioSetup:audioSetup();break;
         case cMixMeasure:if(mixer&&!s.transportActive)mixer->measure();break;case cMixExport:if(mixer)mixer->exportWav();break;

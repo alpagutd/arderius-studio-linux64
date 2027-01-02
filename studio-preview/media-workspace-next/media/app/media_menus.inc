@@ -11,7 +11,7 @@ enum {
     MM_GAIN_UP,MM_GAIN_DOWN,MM_PAN_LEFT,MM_PAN_RIGHT,MM_FADE,MM_MUTE,MM_SOLO,
     MM_ADD_PART,MM_PIANO,MM_DUP_PART,MM_QUANTIZE,MM_VEL_UP,MM_VEL_DOWN,
     MM_INSPECT,MM_RANGE_A,MM_RANGE_B,MM_RANGE_ALL,MM_SOURCE_OUT,MM_GRAY,MM_BRIGHT,MM_CONTRAST,MM_INVERT,MM_FLIP,MM_UNDO_FX,MM_CLEAR_FX,
-    MM_DELETE_CLIP,MM_BENCH,MM_SOUNDFONTS,MM_LUA_MACRO,MM_EXPORT_SMF0,MM_MIDI_CONTROL,MM_LINK_COPY,MM_UNLINK,MM_UNAVAILABLE
+    MM_DELETE_CLIP,MM_BENCH,MM_SOUNDFONTS,MM_LUA_MACRO,MM_EXPORT_SMF0,MM_MIDI_CONTROL,MM_LINK_COPY,MM_UNLINK,MM_MULTI_SELECT,MM_UNAVAILABLE
 };
 #define MM_ITEM(s,c) {s,MM_##c}
 #define MM_SEP {NULL,0}
@@ -60,7 +60,7 @@ static const ArMenuItem mm_midi[]={
     MM_ITEM("MIDI arrangement",MIDI),MM_ITEM("Open Piano Roll",PIANO),MM_ITEM("Import MIDI SMF0/1...",IMPORT_MIDI),MM_ITEM("Export MIDI SMF1...",EXPORT_MIDI),MM_ITEM("Export MIDI SMF0...",EXPORT_SMF0),
     MM_ITEM("Render MIDI to WAV...",MIDI_WAV),MM_ITEM("Control event at playhead...",MIDI_CONTROL),MM_SEP,MM_ITEM("Insert MIDI part",ADD_PART),MM_ITEM("Duplicate MIDI part",DUP_PART),
     MM_ITEM("Quantize notes",QUANTIZE),MM_ITEM("Increase note velocity",VEL_UP),MM_ITEM("Decrease note velocity",VEL_DOWN),MM_SEP,
-    MM_ITEM("Find system SoundFonts",SOUNDFONTS),MM_ITEM("MIDI ports / instruments",UNAVAILABLE),MM_SEP,MM_ITEM("Linked pattern copy",LINK_COPY),MM_ITEM("Make pattern independent",UNLINK)
+    MM_ITEM("Find system SoundFonts",SOUNDFONTS),MM_ITEM("MIDI ports / instruments",UNAVAILABLE),MM_SEP,MM_ITEM("Linked pattern copy",LINK_COPY),MM_ITEM("Make pattern independent",UNLINK),MM_ITEM("Select notes / Done",MULTI_SELECT)
 };
 static const ArMenuItem mm_tools[]={
     MM_ITEM("Media Kit",KIT),MM_ITEM("Inspect selected source",INSPECT),MM_SEP,
@@ -128,8 +128,9 @@ static int media_menu_enabled(int action){
     case MM_ADD_PART:return mv&&!piano;
     case MM_PIANO:case MM_DUP_PART:case MM_LINK_COPY:return mv&&p&&!piano;
     case MM_UNLINK:return mv&&p&&!piano&&p->pattern->refs>1;
-    case MM_QUANTIZE:return mv&&p;
-    case MM_VEL_UP:case MM_VEL_DOWN:return mv&&piano&&p&&mnote<p->pattern->notes.count;
+    case MM_MULTI_SELECT:return mv&&p&&(piano==1||piano==3)&&p->pattern->notes.count;
+    case MM_QUANTIZE:return mv&&p&&(piano!=3||mselection.count);
+    case MM_VEL_UP:case MM_VEL_DOWN:return mv&&piano&&p&&(piano==3?mselection.count>0:mnote<p->pattern->notes.count);
     case MM_MUTE:case MM_SOLO:return tv||mv;
     case MM_INSPECT:return tv&&c;
     case MM_RANGE_A:return source_view()&&kit_cursor<kit_b;
@@ -232,6 +233,7 @@ static void media_menu_action(int a){
     case MM_DUP_PART:mpart_op(2);break;
     case MM_LINK_COPY:mpart_op(8);break;
     case MM_UNLINK:mpart_op(9);break;
+    case MM_MULTI_SELECT:mselect_toggle();break;
     case MM_QUANTIZE:mnote_edit(1);break;
     case MM_VEL_UP:mnote_edit(3);break;
     case MM_VEL_DOWN:mnote_edit(4);break;
@@ -307,7 +309,7 @@ static int mixer_mouse(int x,int y,int press){
         unsigned row=(unsigned)(y-218)/86,ch=row*8+col;int local_y=(y-218)%86;
         if(ch>=AR_MIDI_TRACKS||local_y>=82)return 0;
         if(local_y>=48&&local_y<71){if(local>=4&&local<43)media_route(0,1,ch);else if(local>=48&&local<87)media_route(1,1,ch);}
-        else{session_cursor(2);mtrack=ch;track_top=ch>=MROWS?ch-MROWS+1:0;mpart=0;piano=0;mnote=SIZE_MAX;
+        else{session_cursor(2);mtrack=ch;track_top=ch>=MROWS?ch-MROWS+1:0;mpart=0;piano=0;ar_note_selection_clear(&mselection);mnote=SIZE_MAX;
             for(size_t i=0;i<song.count;i++)if(song.parts[i].track==ch){mpart=song.parts[i].id;mpiano();break;}}
         return 1;
     }

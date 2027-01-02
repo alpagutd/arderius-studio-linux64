@@ -67,6 +67,25 @@ click 185 99
 xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/daw-independent.arm";xdotool key Return
 for i in {1..100};do [[ -s daw-independent.arm ]]&&break;sleep .1;done
 "$B/test-tvision-daw" --check-unlink-x11 "$W/daw-independent.arm"
+"$B/test-tvision-daw" --fixture-marks "$W/marks.arm"
+click 140 99 # open workspace
+xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/marks.arm";xdotool key Return
+sleep .35
+click 130 222 # select the MIDI part at tick 0
+click 120 164 # open Piano Roll
+click 645 529 # Select notes
+click 145 247 # off-grid note pitch 79
+click 167 221 # off-grid note pitch 81
+click 202 164 # Quantize marked
+click 273 164 # Swing marked
+click 400 164 # Velocity up
+click 461 99 # Undo
+click 518 99 # Redo
+click 185 99
+xdotool key F2;xdotool type --clearmodifiers --delay 10 "$W/marks-result.arm";xdotool key Return
+for i in {1..100};do [[ -s marks-result.arm ]]&&break;sleep .1;done
+"$B/test-tvision-daw" --check-marks "$W/marks-result.arm"
+
 
 
 "$B/test-x11" --close 'Arderius Media Workspace'

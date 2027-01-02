@@ -12,6 +12,7 @@ static uint32_t mpart,mcursor,mscroll,mstep=6,mroll_scroll,mclock,mplay_cursor;
 static uint64_t mplay_sample;
 static unsigned mtrack,track_top,pitch_top=83,mvelocity=90,mlength=1,mexport_format=1;
 static size_t mnote=SIZE_MAX;
+static ArNoteSelection mselection;
 static unsigned step_row,step_column;
 static int mdrag,mdrag_x,mdrag_y,mdrag_resize;
 static char midiproject[AR_PATH]="song.ams";
@@ -34,7 +35,7 @@ static int midi_dock_start(void){return MX+MW;}
 static void prompt(int which,const char *def);
 static void mcontrol_open(void);
 static void mexport_prompt(unsigned format){mexport_format=format;prompt(10,format?"song.mid":"song-smf0.mid");}
-static void midi_reset(void){session_synth_stale=1;ar_song_free(&song);session_synth_stale=1;ar_history_clear(&mh);mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_dirty=midi_playing=midi_confirm=mproject_bound=0;mnote=SIZE_MAX;mplay_sample=mplay_cursor=0;mdrag=0;}
+static void midi_reset(void){ar_note_selection_free(&mselection);session_synth_stale=1;ar_song_free(&song);session_synth_stale=1;ar_history_clear(&mh);mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_dirty=midi_playing=midi_confirm=mproject_bound=0;mnote=SIZE_MAX;mplay_sample=mplay_cursor=0;mdrag=0;}
 static ArTimeView mview(int roll){ArTimeView v={0};uint32_t scale=roll?(song.ppqn/80?song.ppqn/80:1):mstep;ar_timeview_init(&v,MX,MW,scale,roll?mroll_scroll:mscroll);return v;}
 static uint32_t mtime(int x,int roll){uint64_t t=ar_timeview_time(mview(roll),x);return t>UINT32_MAX?UINT32_MAX:(uint32_t)t;}
 static uint32_t mgrid(void){return song.ppqn/4?song.ppqn/4:1;}
@@ -50,7 +51,7 @@ static void mdone(ArSong *before,int ok,const char *s){
     if(!ok){ar_song_free(&song);song=*before;ar_song_init(before);msg("Edit rejected (range, overlap or memory).");}
     else if(!ar_song_record(&mh,&song,before))msg("Edit rolled back: history allocation failed.");
     else{session_synth_stale=1;midi_dirty=1;midi_confirm=0;msg(s);}
-    ar_song_free(before);if(!ar_part(&song,mpart)){mpart=0;piano=0;}mnote=SIZE_MAX;
+    ar_song_free(before);if(!ar_part(&song,mpart)){mpart=0;piano=0;ar_note_selection_clear(&mselection);}mnote=SIZE_MAX;
 }
 static void mnew(void){if(midi_dirty&&midi_confirm!=1){midi_confirm=1;msg("Unsaved MIDI project. Click New again to discard, or Save.");return;}midi_reset();snprintf(midiproject,sizeof midiproject,"song.ams");msg("New MIDI arrangement.");}
 static void mopen(int import){int k=import?9:7;if((midi_dirty||(import&&(song.count||song.meter.count||song.timing.count||song.controls.count)))&&midi_confirm!=k){midi_confirm=k;msg(import?"Replace MIDI arrangement? Repeat Import (Undo available). Audio retained.":"Unsaved MIDI project. Repeat action to discard, or Save.");return;}midi_confirm=0;prompt(k,import?"":"");}
@@ -70,7 +71,7 @@ static void mpart_op(int op){
     }
     mdone(&b,ok,op==1?"MIDI part inserted. Double-click or choose Piano.":op==2?"Independent copy created.":op==8?"Linked copy created.":op==9?"Pattern made independent.":op==3?"Part removed.":"Part edited.");
 }
-static void mhistory(int redo){if(redo?ar_history_redo(&mh,&song):ar_history_undo(&mh,&song)){session_synth_stale=1;midi_dirty=1;mnote=SIZE_MAX;if(!ar_part(&song,mpart)){mpart=0;piano=0;}msg(redo?"MIDI redo.":"MIDI undo.");}else msg("No history entry.");}
+static void mhistory(int redo){if(redo?ar_history_redo(&mh,&song):ar_history_undo(&mh,&song)){session_synth_stale=1;midi_dirty=1;mnote=SIZE_MAX;ar_note_selection_clear(&mselection);if(!ar_part(&song,mpart)){mpart=0;piano=0;}msg(redo?"MIDI redo.":"MIDI undo.");}else msg("No history entry.");}
 static void mtransport(void){if(midi_playing){midi_playing=0;msg("MIDI preview stopped.");return;}uint32_t end=ar_song_duration(&song);if(!end){msg("Add a MIDI part first.");return;}if(mcursor>=end)mcursor=0;mclock=(uint32_t)_ksys1(26,9);if(!ar_session_sample(&song,mcursor,&mplay_sample))return;mplay_cursor=mcursor;midi_playing=1;msg("Silent MIDI transport. Use MIDI or WAV output for audio.");}
 static int madvance(void){
     if(!midi_playing)return 0;
@@ -86,12 +87,31 @@ static int madvance(void){
     if(!piano){uint64_t v=ar_timeview_reveal(mview(0),mcursor);mscroll=v>UINT32_MAX?UINT32_MAX:(uint32_t)v;}
     return 1;
 }
-static void mpiano(void){if(!ar_part(&song,mpart)){msg("Select a MIDI part first.");return;}piano=1;mroll_scroll=0;mnote=SIZE_MAX;midi_playing=0;msg("Piano Roll: click to add/select; Delete removes. J/L moves, +/- velocity.");}
+static void mpiano(void){if(!ar_part(&song,mpart)){msg("Select a MIDI part first.");return;}piano=1;ar_note_selection_clear(&mselection);mroll_scroll=0;mnote=SIZE_MAX;midi_playing=0;msg("Piano Roll: click to add/select; Delete removes. J/L moves, +/- velocity.");}
 static void msteps(void){
     if(!ar_part(&song,mpart)){msg("Select a MIDI part first.");return;}
     if(piano==2){mpiano();return;}
-    piano=2;step_row=step_column=0;mnote=SIZE_MAX;midi_playing=0;
+    piano=2;ar_note_selection_clear(&mselection);step_row=step_column=0;mnote=SIZE_MAX;midi_playing=0;
     msg("Step editor: click cells or arrows + Enter. X protects freeform notes.");
+}
+static void mselect_toggle(void){
+    if(piano!=1&&piano!=3)return;
+    ArPart *p=ar_part(&song,mpart);if(!p)return;
+    if(piano==1&&!p->pattern->notes.count){msg("Insert notes first.");return;}
+    ar_note_selection_clear(&mselection);mnote=SIZE_MAX;midi_playing=0;
+    piano=piano==3?1:3;msg(piano==3?"Select notes: click existing notes to mark/unmark.":"Piano Roll.");
+}
+static void mselect_mark(size_t i){
+    ArPart *p=ar_part(&song,mpart);if(!p||i==SIZE_MAX)return;
+    char b[100];if(ar_note_selection_toggle(&mselection,i,p->pattern->notes.count)){
+        snprintf(b,sizeof b,"%zu notes marked.",mselection.count);msg(b);
+    }else msg("Cannot mark note.");
+}
+static void mselect_edit(int rhythm,unsigned swing,int pitch,int velocity){
+    if(piano!=3||!mselection.count){msg("Mark notes first.");return;}
+    ArSong b;if(!mshot(&b))return;midi_playing=0;
+    int ok=rhythm?ar_song_quantize_selected(&song,mpart,mselection.items,mselection.count,mgrid(),swing):ar_song_transform_notes(&song,mpart,mselection.items,mselection.count,0,pitch,0,velocity);
+    mdone(&b,ok,rhythm?(swing?"Marked notes swung (one Undo).":"Marked notes quantized (one Undo)."):"Marked notes updated (one Undo).");
 }
 static void mstep_toggle(void){
     ArSong b;if(!mshot(&b))return;midi_playing=0;
@@ -126,6 +146,7 @@ static unsigned midi_tools_flags(void){
     unsigned flags=AR_DAW_MIDI_LANE;
     if(p){flags|=AR_DAW_HAS_PART|AR_DAW_CAN_EDIT;if(p->pattern->refs>1)flags|=AR_DAW_LINKED;}
     if(p&&p->pattern->notes.count)flags|=AR_DAW_HAS_NOTES;
+    if(piano==3&&mselection.count)flags|=AR_DAW_HAS_SELECTION;
     if(mh.cursor)flags|=AR_DAW_CAN_UNDO;
     if(mh.cursor<mh.count)flags|=AR_DAW_CAN_REDO;
     if(ar_song_duration(&song)||midi_playing)flags|=AR_DAW_CAN_PLAY;
@@ -145,7 +166,7 @@ static void midi_tools_draw(void){
     button(628,69,43,"CC",0);button(675,69,112,w?"Hide tools":"DAW tools",w!=0);
     if(!w)return;
     rect(x,133,w+5,391,PANEL);rect(x,133,1,391,EDGE);
-    txt(x+7,137,INK,piano==2?"STEP TOOLS":piano?"NOTE TOOLS":"PART TOOLS");
+    txt(x+7,137,INK,piano==3?"MARKED NOTES":piano==2?"STEP TOOLS":piano?"NOTE TOOLS":"PART TOOLS");
     size_t n;const ArDawTool *tools=ar_daw_tools(piano,&n);
     unsigned flags=midi_tools_flags();int y=157;
     for(size_t i=0;i<n;i++){
@@ -177,20 +198,24 @@ static void mdraw(void){
         if(!ar_part(&song,mpart)){piano=0;return;}mstep_draw();
     }else{
         ArPart *p=ar_part(&song,mpart);if(!p){piano=0;return;}
-        button(12,101,72,"Arrange",0);button(88,101,74,"Quantize",1);button(166,101,73,"Length",0);button(243,101,61,"Vel-",0);button(308,101,61,"Vel+",0);button(373,101,59,"Delete",0);button(436,101,66,"Pitch-",0);button(506,101,66,"Pitch+",0);button(576,101,64,"Earlier",0);button(644,101,64,"Later",0);button(712,101,75,"Steps",0);
+        if(piano==3){
+            button(12,101,72,"Arrange",0);button(88,101,74,"Done",1);button(166,101,73,"Quantize",0);button(243,101,61,"Swing",0);button(308,101,61,"Vel-",0);button(373,101,59,"Vel+",0);button(436,101,66,"View-",0);button(506,101,66,"View+",0);button(576,101,64,"Earlier",0);button(644,101,64,"Later",0);button(712,101,75,"Clear",0);
+        }else{
+        button(12,101,72,"Arrange",0);button(88,101,74,"Quantize",1);button(166,101,73,"Length",0);button(243,101,61,"Vel-",0);button(308,101,61,"Vel+",0);button(373,101,59,"Delete",0);button(436,101,66,"Pitch-",0);button(506,101,66,"Pitch+",0);button(576,101,64,"Earlier",0);button(644,101,64,"Later",0);button(712,101,75,"Steps",0);}
         ArTimeView v=mview(1);uint32_t grid=mgrid();
         for(unsigned r=0;r<PROWS;r++){unsigned key=pitch_top-r;int y=PY+(int)r*PRH;unsigned k=key%12;int black=k==1||k==3||k==6||k==8||k==10;rect(12,y,106,PRH-1,black?INK:PANEL);snprintf(b,sizeof b,"%u",key);txt(21,y,black?WHITE:INK,b);rect(MX,y,MW,PRH-1,black?0xE4EBED:WHITE);}
         uint64_t start=v.origin/grid*grid;if(start<v.origin)start+=grid;
         for(uint64_t t=start;t<v.origin+ar_timeview_span(v);t+=grid){int x=ar_timeview_pixel(v,t);rect(x,PY,1,PROWS*PRH,t%song.ppqn?EDGE:MUTED);if(t>=p->length){rect(x,PY,MX+MW-x,PROWS*PRH,0xAAB7BD);break;}}
-        for(size_t i=0;i<p->pattern->notes.count;i++){AmNote n=p->pattern->notes.notes[i];if(n.key>pitch_top||n.key<pitch_top-PROWS+1||n.start+n.length<=v.origin||n.start>=v.origin+ar_timeview_span(v))continue;int x=ar_timeview_pixel(v,n.start),z=ar_timeview_pixel(v,(uint64_t)n.start+n.length);if(x<MX)x=MX;if(z<=x)z=x+2;int y=PY+(int)(pitch_top-n.key)*PRH+1;rect(x,y,z-x,PRH-2,i==mnote?0xE8A94A:ACCENT);}
+        for(size_t i=0;i<p->pattern->notes.count;i++){AmNote n=p->pattern->notes.notes[i];if(n.key>pitch_top||n.key<pitch_top-PROWS+1||n.start+n.length<=v.origin||n.start>=v.origin+ar_timeview_span(v))continue;int x=ar_timeview_pixel(v,n.start),z=ar_timeview_pixel(v,(uint64_t)n.start+n.length);if(x<MX)x=MX;if(z<=x)z=x+2;int y=PY+(int)(pitch_top-n.key)*PRH+1;rect(x,y,z-x,PRH-2,(piano==3?ar_note_selection_has(&mselection,i):i==mnote)?0xE8A94A:ACCENT);}
         rect(12,454,770,43,PANEL);txt(18,459,MUTED,"VELOCITY");
-        for(size_t i=0;i<p->pattern->notes.count;i++){AmNote n=p->pattern->notes.notes[i];if(n.start<v.origin||n.start>=v.origin+ar_timeview_span(v))continue;int x=ar_timeview_pixel(v,n.start),h=n.velocity*30/127;rect(x,493-h,3,h,i==mnote?0xE8A94A:ACCENT);}
-        snprintf(b,sizeof b,"Part %u | CH%u | note length %u grid | new velocity %u",p->id,p->track+1,mlength,mvelocity);txt(12,503,INK,b);
+        for(size_t i=0;i<p->pattern->notes.count;i++){AmNote n=p->pattern->notes.notes[i];if(n.start<v.origin||n.start>=v.origin+ar_timeview_span(v))continue;int x=ar_timeview_pixel(v,n.start),h=n.velocity*30/127;rect(x,493-h,3,h,(piano==3?ar_note_selection_has(&mselection,i):i==mnote)?0xE8A94A:ACCENT);}
+        if(piano==3)snprintf(b,sizeof b,"Part %u | %zu notes marked | Swing +25%% of odd subdivisions",p->id,mselection.count);else snprintf(b,sizeof b,"Part %u | CH%u | note length %u grid | new velocity %u",p->id,p->track+1,mlength,mvelocity);txt(12,503,INK,b);
     }
     midi_tools_draw();
     rect(12,526,775,1,EDGE);text(14,534,midi_confirm?WARNING:MUTED,status,86);if(midi_dirty)txt(713,534,WARNING,"Modified");
 }
 static int mnote_edit(int op){
+    if(piano==3){if(op==1)mselect_edit(1,0,0,0);else if(op==3||op==4)mselect_edit(0,0,0,op==3?5:-5);return 1;}
     ArPart *p=ar_part(&song,mpart);if(!p)return 0;ArSong b;if(!mshot(&b))return 0;int ok=0;size_t selected=mnote;
     if(op==1)ok=ar_song_quantize(&song,mpart,mgrid());
     else if(mnote<p->pattern->notes.count){
@@ -235,7 +260,15 @@ static void midi_tool_action(ArDawAction id){
     case AR_DAW_LINK_COPY:mpart_op(8);break;
     case AR_DAW_UNLINK:mpart_op(9);break;
     case AR_DAW_DELETE:mpart_op(3);break;
-    case AR_DAW_ARRANGE:piano=0;break;
+    case AR_DAW_ARRANGE:piano=0;ar_note_selection_clear(&mselection);break;
+    case AR_DAW_MULTI_SELECT:mselect_toggle();break;
+    case AR_DAW_CLEAR_SELECTION:ar_note_selection_clear(&mselection);msg("Selection cleared.");break;
+    case AR_DAW_SEL_QUANTIZE:mselect_edit(1,0,0,0);break;
+    case AR_DAW_SEL_SWING:mselect_edit(1,25,0,0);break;
+    case AR_DAW_SEL_VEL_UP:mselect_edit(0,0,0,5);break;
+    case AR_DAW_SEL_VEL_DOWN:mselect_edit(0,0,0,-5);break;
+    case AR_DAW_SEL_PITCH_UP:mselect_edit(0,0,1,0);break;
+    case AR_DAW_SEL_PITCH_DOWN:mselect_edit(0,0,-1,0);break;
     case AR_DAW_STEPS:msteps();break;
     case AR_DAW_QUANTIZE:mnote_edit(1);break;
     case AR_DAW_PITCH_UP:midi_transform_part(1,0);break;
@@ -324,6 +357,19 @@ static int mmouse(int x,int y,int press,int release,int left,int dbl){
         if(left&&x>=MX&&x<MX+cw*AR_DAW_STEP_COLUMNS&&y>=174&&y<174+AR_DAW_STEP_ROWS*29){
             step_column=(unsigned)(x-MX)/cw;step_row=(unsigned)(y-174)/29;mstep_toggle();return 1;
         }
+    }else if(piano==3){
+        if(y>=101&&y<124){
+            if(x<84){piano=0;ar_note_selection_clear(&mselection);}else if(x<162)mselect_toggle();
+            else if(x<239)mselect_edit(1,0,0,0);else if(x<304)mselect_edit(1,25,0,0);
+            else if(x<369)mselect_edit(0,0,0,-5);else if(x<432)mselect_edit(0,0,0,5);
+            else if(x<502&&pitch_top>=35)pitch_top-=12;else if(x<572&&pitch_top<=115)pitch_top+=12;
+            else if(x<640&&mroll_scroll>=song.ppqn)mroll_scroll-=song.ppqn;
+            else if(x<708&&mroll_scroll<=UINT32_MAX-song.ppqn)mroll_scroll+=song.ppqn;
+            else if(x>=712){ar_note_selection_clear(&mselection);msg("Selection cleared.");}return 1;
+        }
+        if(left&&x>=MX&&x<MX+MW&&y>=PY&&y<PY+PROWS*PRH){
+            size_t i=ar_song_note_at(&song,mpart,mtime(x,1),pitch_top-(unsigned)(y-PY)/PRH);if(i!=SIZE_MAX)mselect_mark(i);return 1;
+        }
     }else {
         if(y>=101&&y<124){if(x>=712&&x<787){msteps();return 1;}if(x<84)piano=0;else if(x<162)mnote_edit(1);else if(x<239)mlength=mlength%4+1;else if(x<304){if(mnote!=SIZE_MAX)mnote_edit(4);else if(mvelocity>5)mvelocity-=5;}else if(x<369){if(mnote!=SIZE_MAX)mnote_edit(3);else if(mvelocity<122)mvelocity+=5;}else if(x<432)mnote_edit(2);else if(x<502&&pitch_top>=35)pitch_top-=12;else if(x<572&&pitch_top<=115)pitch_top+=12;else if(x<640){if(mnote!=SIZE_MAX)mnote_edit(5);else if(mroll_scroll>=song.ppqn)mroll_scroll-=song.ppqn;}else if(x<708){if(mnote!=SIZE_MAX)mnote_edit(6);else if(mroll_scroll<=UINT32_MAX-song.ppqn)mroll_scroll+=song.ppqn;}return 1;}
         if(x>=MX&&x<MX+MW&&y>=PY&&y<PY+PROWS*PRH){ArPart *p=ar_part(&song,mpart);if(!p)return 1;uint32_t raw=mtime(x,1),t=snap(raw,mgrid());unsigned key=pitch_top-(unsigned)(y-PY)/PRH;mnote=SIZE_MAX;
@@ -336,7 +382,7 @@ static int mmouse(int x,int y,int press,int release,int left,int dbl){
 }
 static int mkey(unsigned long k){
     if(k&255)return 0;confirm=0;unsigned ch=(k>>8)&255,scan=(k>>16)&255;
-    if(scan==1){midi_confirm=0;midi_playing=0;if(piano)piano=0;return 1;}
+    if(scan==1){midi_confirm=0;midi_playing=0;if(piano==3){mselect_toggle();return 1;}if(piano)piano=0;return 1;}
     if(piano==2&&scan==28){mstep_toggle();return 1;}
     if(ch==' '){mtransport();return 1;}if(scan==65){mhistory(0);return 1;}if(scan==66){mhistory(1);return 1;}
     if(piano==2){
@@ -344,7 +390,12 @@ static int mkey(unsigned long k){
         else if(scan==72&&step_row)step_row--;else if(scan==80&&step_row+1<AR_DAW_STEP_ROWS)step_row++;
         else if(ch=='d')mpiano();else return 0;return 1;
     }
-    if(piano){if(ch=='d'){msteps();return 1;}if(scan==83)return mnote_edit(2);if(scan==75)return mnote_edit(5);if(scan==77)return mnote_edit(6);if(scan==72)return mnote_edit(7);if(scan==80)return mnote_edit(8);if(ch=='+')return mnote_edit(9);if(ch=='-')return mnote_edit(10);}
+    if(piano==3){
+        if(ch=='s')mselect_toggle();else if(ch=='q')mselect_edit(1,0,0,0);else if(ch=='w')mselect_edit(1,25,0,0);
+        else if(ch=='+')mselect_edit(0,0,0,5);else if(ch=='-')mselect_edit(0,0,0,-5);
+        else return 0;return 1;
+    }
+    if(piano){if(ch=='s'){mselect_toggle();return 1;}if(ch=='d'){msteps();return 1;}if(scan==83)return mnote_edit(2);if(scan==75)return mnote_edit(5);if(scan==77)return mnote_edit(6);if(scan==72)return mnote_edit(7);if(scan==80)return mnote_edit(8);if(ch=='+')return mnote_edit(9);if(ch=='-')return mnote_edit(10);}
     else{if(scan==28){mpiano();return 1;}if(scan==83){mpart_op(3);return 1;}if(ch=='c'){mpart_op(2);return 1;}if(ch=='l'){mpart_op(8);return 1;}if(ch=='u'){mpart_op(9);return 1;}if(ch=='n'){mpart_op(1);return 1;}
         if(scan==75)mcursor=mbar_step(mcursor,-1);else if(scan==77)mcursor=mbar_step(mcursor,1);else if(scan==72&&mtrack)mtrack--;else if(scan==80&&mtrack+1<AR_MIDI_TRACKS)mtrack++;else return 0;
         if(mtrack<track_top)track_top=mtrack;if(mtrack>=track_top+MROWS)track_top=mtrack-MROWS+1;mscroll=(uint32_t)ar_timeview_reveal(mview(0),mcursor);return 1;}
@@ -383,7 +434,7 @@ static int mfile(int action,const char *path){
     if(action==7||action==9){
         if(action==7){if(!ar_song_load(&song,path)){msg(ar_io_error());return 0;}ar_history_clear(&mh);}
         else {ArSong before;if(!mshot(&before))return 0;if(!ar_song_import_midi(&song,path)){ar_song_free(&before);msg("Unsupported MIDI: SMF0/1 notes, tempo, meter, CC/PC/bend; no ambiguous overlaps.");return 0;}if(!ar_song_record(&mh,&song,&before)){ar_song_free(&before);msg("Import rolled back: history allocation failed.");return 0;}ar_song_free(&before);}
-        session_synth_stale=1;mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_playing=midi_confirm=0;mnote=SIZE_MAX;midi_dirty=action==9;
+        session_synth_stale=1;ar_note_selection_clear(&mselection);mpart=mcursor=mscroll=mroll_scroll=0;mtrack=track_top=0;piano=midi_playing=midi_confirm=0;mnote=SIZE_MAX;midi_dirty=action==9;
         mproject_bound=action==7;if(action==7)snprintf(midiproject,sizeof midiproject,"%s",path);else snprintf(midiproject,sizeof midiproject,"song.ams");msg("MIDI arrangement loaded.");return 1;
     }
     if(action==8){int exists=ar_fs_exists(path);if(exists&&(!mproject_bound||strcmp(path,midiproject))&&strcmp(path,approved)){snprintf(approved,sizeof approved,"%s",path);msg("File exists. Click Save again to replace with backup.");return 0;}

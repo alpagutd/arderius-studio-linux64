@@ -4,12 +4,13 @@
 #undef main
 #include <assert.h>
 #include <unistd.h>
-static unsigned long mouse_pos, mouse_event;
+static unsigned long mouse_pos, mouse_event, mouse_buttons;
 static unsigned text_count;
 unsigned long _ksys0(unsigned long a){(void)a;return 0;}
 unsigned long _ksys1(unsigned long a,unsigned long b){
     if(a==SF_MOUSE_GET&&b==SSF_WINDOW_POSITION)return mouse_pos;
     if(a==SF_MOUSE_GET&&b==SSF_BUTTON_EXT)return mouse_event;
+    if(a==SF_MOUSE_GET&&b==2)return mouse_buttons;
     return 0;
 }
 unsigned long _ksys2(unsigned long a,unsigned long b,unsigned long c){(void)a;(void)b;(void)c;return 0;}
@@ -17,6 +18,7 @@ unsigned long _ksys3(unsigned long a,unsigned long b,unsigned long c,unsigned lo
 unsigned long _ksys4(unsigned long a,unsigned long b,unsigned long c,unsigned long d,unsigned long e){(void)a;(void)b;(void)c;(void)d;(void)e;return 0;}
 unsigned long _ksys5(unsigned long a,unsigned long b,unsigned long c,unsigned long d,unsigned long e,unsigned long f){(void)b;(void)c;(void)d;(void)e;(void)f;if(a==SF_DRAW_TEXT)text_count++;return 0;}
 static void click_at(int x,int y){mouse_pos=(unsigned long)(unsigned)x<<16|(unsigned)y;mouse_event=1u<<8;assert(mouse());mouse_event=0;}
+static void left_click_at(int x,int y){mouse_pos=(unsigned long)(unsigned)x<<16|(unsigned)y;mouse_event=1u<<8;mouse_buttons=1;assert(mouse());mouse_buttons=0;mouse_event=1u<<16;mouse();mouse_event=0;}
 static void command(unsigned group,int act){
     media_menu_init();if(media_menu.open>=0)assert(key(1u<<16));
     ArRect r=ar_menu_head(&media_menu,group);click_at(r.x+r.w/2,r.y+r.h/2);
@@ -116,6 +118,19 @@ int main(void){
     assert(ar_session_load(&t,&s,"menu-mixer.arm")&&t.count==2&&s.count==1);
     assert((t.mute&1)&&(s.mute&1)&&(s.solo&1));
     ar_timeline_free(&t);ar_song_free(&s);
+    /* Exercise the exact pointer coordinates of native multi-select acceptance. */
+    midi_reset();session_cursor(2);pitch_top=83;mpart=ar_song_add(&song,0,0,960);assert(mpart);
+    assert(ar_song_note(&song,mpart,(AmNote){113,60,79,80,0})&&ar_song_note(&song,mpart,(AmNote){247,60,81,90,0})&&ar_song_note(&song,mpart,(AmNote){367,60,83,70,0}));
+    mpiano();draw();click_at(645,475+YOFF);assert(piano==3);
+    left_click_at(145,193+YOFF);left_click_at(167,167+YOFF);assert(mselection.count==2);
+    click_at(202,110+YOFF);click_at(273,110+YOFF);click_at(400,110+YOFF);
+    AmMidi *marks=&ar_part(&song,mpart)->pattern->notes;
+    assert(marks->notes[0].start==150&&marks->notes[1].start==240&&marks->notes[2].start==367);
+    assert(marks->notes[0].velocity==85&&marks->notes[1].velocity==95&&marks->notes[2].velocity==70);
+    click_at(461,45+YOFF);assert(!mselection.count);click_at(518,45+YOFF);
+    assert(ar_part(&song,mpart)->pattern->notes.notes[0].velocity==85);
+    ar_note_selection_free(&mselection);
+    puts("PASS: marked-note pointer selection, timing, velocity, untouched third note and undo/redo");
     ar_soundfonts_free(&system_fonts);ar_file_free(&browser);ar_history_clear(&history);ar_history_clear(&mh);
     ar_timeline_free(&tl);ar_song_free(&song);ar_synth_free(&session_synth);
     puts("PASS: nine shared dropdown groups, disabled items, keyboard, edit dispatch, common mixer routing, Piano Roll, measured benchmark and saved session");

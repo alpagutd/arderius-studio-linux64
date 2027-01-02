@@ -159,7 +159,7 @@ static void openprompt(void){if(dirty&&confirm!=2){confirm=2;msg("Unsaved edits.
 static void newproject(void){if(dirty&&confirm!=1){confirm=1;msg("Unsaved edits. New again to discard, or Save.");return;}reset();confirm=0;msg("New timeline.");}
 static void modal_apply(void){int action=modal;if(action==16){mcontrol_apply();return;}char path[AR_PATH];if(!ar_file_resolve(&browser,input,save_action(action),path,sizeof path)){msg(ar_io_error());return;}
 #ifdef ARD_LINUX_LUA
- if(action==15){char note[512];int changed=0;ArFrameFx *fx=unified_mode==3?&kit_fx:NULL;int ok=midi_mode?ar_midi_macro(&song,&mh,mpart,path,note,sizeof note,&changed):ar_media_macro(&tl,&history,fx,fx?kit_selected:selected,fx?kit_cursor:cursor,path,note,sizeof note,&changed);if(!ok){msg(note);return;}if(changed&&!fx){if(midi_mode){midi_dirty=1;session_synth_stale=1;}else{dirty=1;wave_ok=0;}}modal=0;msg(note[0]?note:changed?"Lua macro applied.":"Lua macro completed.");return;}
+ if(action==15){char note[512];int changed=0;ArFrameFx *fx=unified_mode==3?&kit_fx:NULL;int ok=midi_mode?ar_midi_macro(&song,&mh,mpart,path,note,sizeof note,&changed):ar_media_macro(&tl,&history,fx,fx?kit_selected:selected,fx?kit_cursor:cursor,path,note,sizeof note,&changed);if(!ok){msg(note);return;}if(changed&&!fx){if(midi_mode){midi_dirty=1;session_synth_stale=1;ar_note_selection_clear(&mselection);mnote=SIZE_MAX;}else{dirty=1;wave_ok=0;}}modal=0;msg(note[0]?note:changed?"Lua macro applied.":"Lua macro completed.");return;}
 #endif
  if(AR_UNIFIED&&action>=12){if(!session_file(action,path))return;modal=0;approved[0]=0;return;}
  if(action>=7){if(!mfile(action,path))return;modal=0;approved[0]=0;return;}
@@ -264,4 +264,4 @@ int main(void){ArResourceProfile profile=AR_RESOURCE_BALANCED;
 #if defined(AR_MEDIA_MENUS) && AR_UNIFIED && defined(AR_LINUX_SOUNDFONTS)
  ar_soundfonts_free(&system_fonts);
 #endif
- ar_file_free(&browser);ar_history_clear(&history);ar_timeline_free(&tl);ar_history_clear(&mh);ar_song_free(&song);ar_synth_free(&session_synth);return 0;}
+ ar_file_free(&browser);ar_history_clear(&history);ar_timeline_free(&tl);ar_history_clear(&mh);ar_note_selection_free(&mselection);ar_song_free(&song);ar_synth_free(&session_synth);return 0;}

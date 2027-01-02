@@ -47,6 +47,16 @@ int ar_song_step_toggle(ArSong *s,uint32_t id,unsigned key,unsigned division,uns
  * Velocity changes saturate at 1..127. Selection indices stay stable. */
 int ar_song_transform_notes(ArSong *s,uint32_t id,const size_t *indices,size_t count,
                             int64_t tick_delta,int pitch_delta,int64_t length_delta,int velocity_delta);
+/* Sparse, sorted note-index marks. Clear on any insertion, removal, part
+ * switch or history restore; transforms preserve note indices. */
+typedef struct {size_t *items,count,capacity;} ArNoteSelection;
+int ar_note_selection_has(const ArNoteSelection *s,size_t index);
+int ar_note_selection_toggle(ArNoteSelection *s,size_t index,size_t note_count);
+void ar_note_selection_clear(ArNoteSelection *s);
+void ar_note_selection_free(ArNoteSelection *s);
+/* Round to nearest straight grid, optionally delay odd subdivisions by
+ * swing percent of one subdivision (0..49). Atomic; no trimming on collision. */
+int ar_song_quantize_selected(ArSong *s,uint32_t id,const size_t *indices,size_t count,uint32_t grid,unsigned swing);
 int ar_song_quantize(ArSong *s,uint32_t id,uint32_t grid);
 int ar_song_flatten(AmMidi *out,const ArSong *s);
 int ar_song_import_midi(ArSong *out,const char *path);

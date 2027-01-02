@@ -23,6 +23,17 @@ int main(int argc,char **argv){
     ar_song_init(&s);ar_song_init(&v);ar_history_init(&h,2*1024*1024);
     if(argc==3&&!strcmp(argv[1],"--fixture")){
         fixture(&t,&s);assert(ar_session_save(&t,&s,argv[2],0));
+    }else if(argc==3&&!strcmp(argv[1],"--fixture-marks")){
+        uint32_t id=ar_song_add(&s,0,0,960);assert(id);
+        assert(ar_song_note(&s,id,(AmNote){113,60,79,80,0})&&ar_song_note(&s,id,(AmNote){247,60,81,90,0})&&ar_song_note(&s,id,(AmNote){367,60,83,70,0}));
+        assert(ar_session_save(&t,&s,argv[2],0));
+    }else if(argc==3&&!strcmp(argv[1],"--check-marks")){
+        assert(ar_session_load(&t,&s,argv[2])&&t.count==0&&s.count==1);
+        AmMidi *m=&s.parts[0].pattern->notes;assert(m->count==3);
+        assert(m->notes[0].start==150&&m->notes[0].velocity==85&&m->notes[0].key==79);
+        assert(m->notes[1].start==240&&m->notes[1].velocity==95&&m->notes[1].key==81);
+        assert(m->notes[2].start==367&&m->notes[2].velocity==70&&m->notes[2].key==83);
+        puts("PASS: selected quantize, swing, velocity; unmarked note preserved");
     }else if(argc==3&&!strcmp(argv[1],"--check")){
         assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
         assert(t.layout.order[0]==ar_track_id(AR_LANE_MIDI,0)&&t.layout.order[1]==ar_track_id(AR_LANE_AUDIO,0));
