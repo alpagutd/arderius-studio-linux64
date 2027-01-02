@@ -93,6 +93,12 @@ cc "${FLAGS[@]}" -DAR_HOST_TEST "${COMMON[@]}" tests/test_nodes.c -lm -o test-no
 (cd node-test && ../test-nodes)
 cc "${FLAGS[@]}" -DAR_HOST_TEST -Itests/mock "${COMMON[@]}" tests/test_node_ui.c main-mock.o -lm -o test-node-ui
 (cd node-ui-test && ../test-node-ui)
+echo "===== SHARED FILL AND STROKE ====="
+mkdir -p paint-test paint-ui-test
+cc "${FLAGS[@]}" -DAR_HOST_TEST "${COMMON[@]}" tests/test_paint.c -lm -o test-paint
+(cd paint-test && ../test-paint)
+cc "${FLAGS[@]}" -DAR_HOST_TEST -Itests/mock "${COMMON[@]}" tests/test_paint_ui.c main-mock.o -lm -o test-paint-ui
+(cd paint-ui-test && ../test-paint-ui)
 echo "===== SHARED FILE SYSTEM REGRESSION ====="
 mkdir -p fs-test
 cc "${FLAGS[@]}" -DAR_HOST_TEST -DAR_FS_FAULT_TEST core/fileio.c tests/test_fileio.c -o test-fileio

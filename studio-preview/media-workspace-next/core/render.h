@@ -25,6 +25,7 @@ typedef struct {
  int (*fit)(void *,int,int,int,const char *,size_t,ArTextStyle);
 #endif
  int (*path)(void *,const ArPath *,ArTransform,unsigned);
+ int (*paint)(void *,const ArPath *,ArTransform,ArPaint);
 } ArPainter;
 void ar_border(ArPainter *p,ArRect r,unsigned color);
 void ar_text_fit(ArPainter *p,int x,int y,int width,const char *s,size_t n,ArTextStyle style);

@@ -23,7 +23,14 @@ static void table(PageDoc *d,ArPainter *p,const Frame *f,int guides){
 typedef struct {PageDoc *d;const Frame *f;} ChartCtx;
 static int read_chart(void *ctx,size_t index,double *value,char *name,size_t n){ChartCtx *c=ctx;uint32_t r=c->f->row+(uint32_t)index;if(r>=SHEET_ROWS)return 0;sheet_format(&c->d->data.sheet,r,0,name,n);if(n&&!*name)snprintf(name,n,"%u",r+1);Sv v=sheet_value(&c->d->data.sheet,r,c->f->col);if(v.type!=SV_NUMBER)return 0;*value=v.number;return 1;}
 static void chart(PageDoc *d,ArPainter *p,const Frame *f,int guides){ArRect r=f->transform.rect;fill(p,r.x,r.y,r.w,r.h,0xF7FAFA);if(guides)ar_border(p,r,EDGE);if(r.w<80||r.h<48)return;char cl[12],title[40];sheet_column(f->col,cl,sizeof cl);snprintf(title,sizeof title,"%s%u:%s%u",cl,(unsigned)f->row+1,cl,(unsigned)(f->row+6>SHEET_ROWS?SHEET_ROWS:f->row+6));ar_text_fit(p,r.x+5,r.y+3,r.w-10,title,strlen(title),muted);ChartCtx cc={d,f};ChartPoint points[6];ChartScale scale=chart_collect(read_chart,&cc,points,6);int lw=r.w>135?44:16,left=r.x+lw,right=r.x+r.w-7,space=(r.h-26)/6;if(space<3)return;int zero=left+(int)((right-left)*chart_fraction(scale,0));fill(p,zero,r.y+22,1,space*6,EDGE);for(int i=0;i<6;i++){int y=r.y+22+i*space;if(!points[i].valid)continue;int end=left+(int)((right-left)*chart_fraction(scale,points[i].value));int a=end<zero?end:zero,b=end>zero?end:zero;fill(p,a,y+2,b-a,space>15?12:space-2,points[i].value<0?0xC87961:ACCENT);if(space>=16)ar_text_fit(p,r.x+3,y,lw-4,points[i].label,strlen(points[i].label),muted);}}
-int page_render(PageDoc *d,uint32_t page,ArPainter *p,int guides){if(!d||page>=d->page_count||!p||!p->fill||!p->text||!p->image||!p->shape)return 0;fill(p,0,0,page_canvas_width(d),page_canvas_height(d),PAPER);for(size_t l=0;l<page_layers_count(d);l++)for(size_t i=0;i<d->count;i++){Frame *f=d->frames+i;if(f->page!=page||f->layer!=page_layer_at(d,l)->id||!page_frame_visible(d,f,!guides))continue;ArRect r=f->transform.rect;switch(f->kind){case F_TEXT:{int over=0;LineCtx l={p,f};
+int page_render(PageDoc *d,uint32_t page,ArPainter *p,int guides){if(!d||page>=d->page_count||!p||!p->fill||!p->text||!p->image||!p->shape)return 0;fill(p,0,0,page_canvas_width(d),page_canvas_height(d),PAPER);for(size_t l=0;l<page_layers_count(d);l++)for(size_t i=0;i<d->count;i++){Frame *f=d->frames+i;if(f->page!=page||f->layer!=page_layer_at(d,l)->id||!page_frame_visible(d,f,!guides))continue;ArRect r=f->transform.rect;
+ if(f->paint.flags){
+  ArPathSegment items[6];ArPath path;if(!page_frame_path(f,items,&path))return 0;
+  if(p->paint){if(!p->paint(p->ctx,&path,f->transform,f->paint))return 0;}
+  else if(!ar_path_paint_raster(&path,f->transform,f->paint,(ArRect){0,0,page_canvas_width(d),page_canvas_height(d)},p->fill,p->ctx))return 0;
+  continue;
+ }
+ switch(f->kind){case F_TEXT:{int over=0;LineCtx l={p,f};
 #ifdef ARD_LINUX_TYPOGRAPHY
  ArTypeLayout layout={0};size_t from=0,rows=0;
  if(p->shaped&&page_type_frame(d,f,&layout,&from,&rows,&over)){
@@ -46,7 +53,7 @@ int page_render_rect_damage(PageDoc *d,uint32_t page,ArPainter *p,ArRect damage)
     Rotated/elliptical rasterization is also left to the full renderer;
     clipping its floating-point scan origin can change edge pixels. */
  for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;
-  if(f->page==page&&page_frame_visible(d,f,0)&&(f->kind!=F_RECT||f->transform.angle))return 0;
+  if(f->page==page&&page_frame_visible(d,f,0)&&(f->kind!=F_RECT||f->transform.angle||f->paint.flags))return 0;
  }
  fill(p,clip.x,clip.y,clip.w,clip.h,PAPER);
  for(size_t l=0;l<page_layers_count(d);l++)for(size_t i=0;i<d->count;i++){

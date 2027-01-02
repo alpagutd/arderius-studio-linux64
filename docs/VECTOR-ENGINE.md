@@ -131,7 +131,7 @@ Current controls (shared by DTP and Vector Drawing):
 * Object Inspector exposes **Stroke** width (1–40 logical page units,
   independent of zoom and object resizing), Nodes and Edit Path. Command
   dialogs accept `stroke 7 M 0 0 C 3000 0 7000 10000 10000 10000`.
-  Fill and stroke are exclusive at present.
+  Legacy single-color paths use exclusive fill or stroke; the shared explicit style below supports both.
 * Terminal **Path** menu (Alt+T): Pen Tool accepts page-coordinate groups
   `open 30 40 30 40 140 80 180 80 220 140 220 140` (anchor x/y,
   outgoing handle x/y; equal coordinates indicate a corner). Prefix
@@ -251,3 +251,33 @@ the optional SDK is available.
   closure, rejection, history and ARP/SVG/PDF. `test_node_ui.c` executes
   actual Node palette events in the syscall mock; the optional Tvision PTY
   test exercises terminal controls.
+
+
+### Shared opaque Fill & Stroke
+
+- DTP and Vector use the same compact seven-field paint record, independent of
+  path geometry. Fill-only, stroke-only and combined opaque RGB are supported;
+  at least one is enabled. Open contours cannot be filled until closed. Legacy
+  shapes and files retain their original color and rendering until explicitly edited.
+- **X11:** select a rectangle, ellipse or path; open the Paint tool, Object > Fill
+  & Stroke, or the inspector's Fill/Stroke button. Toggle each paint, choose a
+  swatch or enter six RGB hex digits, adjust width (1–40 logical units), cycle
+  solid/dash/dot, butt/round/square caps and miter/round/bevel joins. Reset restores
+  the underlying legacy style. Each edit is one Undo/Redo step.
+- **TUI:** Path > Fill & Stroke Palette; F/S toggle fill/stroke, -/+ adjusts
+  width, D/C/J cycle dash/cap/join, R restores legacy. Path > Paint Values accepts
+  e.g. `both D03020 174AB0 7 dash square bevel` or `legacy`. The canvas
+  uses distinct character marks for fill and stroke, not exact RGB preview.
+- The software stroker uses bounded flattened contour primitives, cumulative
+  dash phase per contour, even-odd filling, round/butt/square caps and
+  miter (limit 4)/round/bevel joins. Dash intervals are 3×width on/2×width off;
+  dots are 1×width on/2×width off. Hit testing follows painted pixels, including
+  gaps. Bounds conservatively include stroke extensions. Zero-length segments
+  do not generate a standalone dot in the portable renderer.
+- PDF uses native path paint and stroke commands; the optional Cairo backend
+  uses matching native stroke settings. Vector SVG uses editable paths and
+  style attributes, not raster images. DTP PDF shares the same paint engine.
+- ARDPG15 is emitted only when an object uses explicit paint. The reader
+  accepts older revisions unchanged; older builds cannot read ARDPG15. No
+  new link dependency. Gradients, opacity and blend modes are not implemented
+  in this stage.

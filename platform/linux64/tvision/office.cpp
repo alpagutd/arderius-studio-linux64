@@ -44,7 +44,7 @@ namespace {
 using namespace ard_tv;
 enum : ushort { cNew=150,cOpen,cSave,cSaveAs,cUndo,cRedo,cAll,cBold,cItalic,cUnder,cFont,cSize,
     cLeft,cCenter,cRight,cJustify,cStyleBody,cStyleTitle,cStyleH1,cStyleH2,cStyleQuote,cStyleCaption,cClear,cPortrait,cLandscape,cMargins,cPDF,cHelp,cNewWord,cNewSheet,cEditCell,cGoto,cCopy,cCut,cPaste,cCellClear,
-    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cArrange,cNamedLayers,cAddLine,cAddCurve,cAddPath,cConvertPath,cPen,cNodeTool,cEditPath,cStrokeWidth,cGuides,cPaper,cWindowPanel,cWindowFocus,cWindowGrow,cWindowShrink,cWindowReset,cWindowArrange,cNewVector,cSVG,cGroup,cUngroup,cSmartSnap,cSnapObjects,cSnapPage,cSnapGrid,cBooleanUnion,cBooleanIntersect,cBooleanDifference,cBooleanXor,cNodeCorner,cNodeSmooth,cNodeSymmetric,cNodeSplit,cNodeDelete,cNodeAll,cNodeClear,cQuit };
+    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cArrange,cNamedLayers,cAddLine,cAddCurve,cAddPath,cConvertPath,cPen,cNodeTool,cEditPath,cStrokeWidth,cGuides,cPaper,cWindowPanel,cWindowFocus,cWindowGrow,cWindowShrink,cWindowReset,cWindowArrange,cNewVector,cSVG,cGroup,cUngroup,cSmartSnap,cSnapObjects,cSnapPage,cSnapGrid,cBooleanUnion,cBooleanIntersect,cBooleanDifference,cBooleanXor,cNodeCorner,cNodeSmooth,cNodeSymmetric,cNodeSplit,cNodeDelete,cNodeAll,cNodeClear,cPaintPanel,cPaintSpec,cQuit };
 const TColorAttr paper=0x70,bar=0x1F,selection=0x3F,toolColor=0x17;
 class NamedFontList : public TListViewer {
     const ArFontList &fonts;
@@ -312,6 +312,7 @@ class OfficeApp : public TApplication {
         for(ushort c=cWindowPanel;c<=cWindowArrange;c++){if(layoutView)enableCommand(c);else disableCommand(c);}
         for(ushort c=cSmartSnap;c<=cBooleanXor;c++){if(layoutView)enableCommand(c);else disableCommand(c);}
         for(ushort c=cNodeCorner;c<=cNodeClear;c++){if(layoutView)enableCommand(c);else disableCommand(c);}
+        for(ushort c=cPaintPanel;c<=cPaintSpec;c++){if(layoutView)enableCommand(c);else disableCommand(c);}
         if(doc.doc.mode==AR_MODE_VECTOR){
             for(ushort c:{cStory,cAddText,cAddTable,cAddChart,cAddImage,cPageAdd,cPageGoto,cLink,cBind,cEditData})disableCommand(c);
             enableCommand(cSVG);
@@ -443,6 +444,15 @@ class OfficeApp : public TApplication {
     void command(ushort c){
         char path[4096]={};
         switch(c){
+        case cPaintPanel:if(layoutView)layoutView->togglePaint();break;
+        case cPaintSpec:if(layoutView){
+            Frame *f=ar_dtp_selected(&doc);if(!f||!ar_vector_kind(f->kind)){note("Select a vector object");break;}
+            char spec[256];if(!ar_paint_format(page_frame_paint(f),spec,sizeof spec))break;
+            if(ask("Paint Values","mode fillRGB strokeRGB width dash cap join",spec,sizeof spec)){
+                ArPaint p{};if(ar_paint_parse(&p,spec)&&change_paint(&doc.doc,&doc.history,f->id,p)){doc.dirty=1;layoutView->activatePaint();note("Paint updated | one Undo");}
+                else note("Invalid paint or protected object");
+            }
+        }break;
         case cNodeCorner:case cNodeSmooth:case cNodeSymmetric:case cNodeSplit:case cNodeDelete:case cNodeAll:case cNodeClear:
             if(layoutView)layoutView->nodeCommand(c-cNodeCorner);break;
         case cWindowArrange:if(layoutView)layoutView->toggleArrange();break;
@@ -540,8 +550,8 @@ class OfficeApp : public TApplication {
             if(!ask("Edit Path","stroke [width]/fill M L C Z (0..10000)",path,sizeof path))return true;
             ok=ar_dtp_path_edit(&doc,path);break;
         case cStrokeWidth:
-            if(!f||f->kind!=F_PATH||f->path.style!=AR_PATH_STROKE)break;
-            std::snprintf(path,sizeof path,"%u",ar_path_width(&f->path));
+            if(!f||!ar_vector_kind(f->kind)||!(page_frame_paint(f).flags&AR_PAINT_STROKE))break;
+            std::snprintf(path,sizeof path,"%u",page_frame_paint(f).width);
             if(!ask("Stroke Width","Width 1..40 logical units",path,sizeof path))return true;
             ok=unsignedValue(path,n)&&ar_dtp_stroke(&doc,n);break;
         case cAddPath:
@@ -670,7 +680,7 @@ public:
             *new TSubMenu("~L~ayout",kbAltL)+*new TMenuItem("Edit Story / Layout",cStory,kbNoKey)+*new TMenuItem("Add Text Frame",cAddText,kbNoKey)+*new TMenuItem("Add Table",cAddTable,kbNoKey)+*new TMenuItem("Add Chart",cAddChart,kbNoKey)+*new TMenuItem("Add Rectangle",cAddRect,kbNoKey)+*new TMenuItem("Add Ellipse",cAddEllipse,kbNoKey)+*new TMenuItem("Import Image...",cAddImage,kbNoKey)+newLine()+
             *new TMenuItem("Add Page",cPageAdd,kbNoKey)+*new TMenuItem("Go to Page...",cPageGoto,kbNoKey)+*new TMenuItem("Select Object...",cSelectObject,kbNoKey)+*new TMenuItem("Geometry...",cGeometry,kbNoKey)+*new TMenuItem(AR_DTP_ARRANGE_LABEL,cArrange,kbNoKey)+*new TMenuItem("Group",cGroup,kbNoKey)+*new TMenuItem("Ungroup",cUngroup,kbNoKey)+*new TMenuItem(AR_DTP_LAYERS_LABEL,cNamedLayers,kbNoKey)+*new TMenuItem("Move Forward",cLayerUp,kbNoKey)+*new TMenuItem("Move Backward",cLayerDown,kbNoKey)+*new TMenuItem("Delete Object...",cDeleteObject,kbNoKey)+
             *new TMenuItem("Link Text Frames...",cLink,kbNoKey)+*new TMenuItem("Bind Data...",cBind,kbNoKey)+*new TMenuItem("Edit Data Cell...",cEditData,kbNoKey)+*new TMenuItem("Shape Color...",cColor,kbNoKey)+*new TMenuItem("Toggle Guides",cGuides,kbNoKey)+
-            *new TSubMenu("Pa~t~h",kbAltT)+*new TMenuItem("~P~en Tool...",cPen,kbNoKey)+*new TMenuItem("~N~ode Tool",cNodeTool,kbNoKey)+*new TMenuItem("Add Line",cAddLine,kbNoKey)+*new TMenuItem("Add Bezier",cAddCurve,kbNoKey)+*new TMenuItem("Path Commands...",cAddPath,kbNoKey)+*new TMenuItem("Convert to Path",cConvertPath,kbNoKey)+*new TMenuItem("Edit Path...",cEditPath,kbNoKey)+*new TMenuItem("~S~troke Width...",cStrokeWidth,kbNoKey)+newLine()+*new TMenuItem("~C~orner Nodes",cNodeCorner,kbNoKey)+*new TMenuItem("S~m~ooth Nodes",cNodeSmooth,kbNoKey)+*new TMenuItem("S~y~mmetric Nodes",cNodeSymmetric,kbNoKey)+*new TMenuItem("Spl~i~t Next Segment",cNodeSplit,kbNoKey)+*new TMenuItem("~D~elete Node",cNodeDelete,kbNoKey)+*new TMenuItem("Select ~A~ll Nodes",cNodeAll,kbNoKey)+*new TMenuItem("Clear Node Selection",cNodeClear,kbNoKey)+
+            *new TSubMenu("Pa~t~h",kbAltT)+*new TMenuItem("~P~en Tool...",cPen,kbNoKey)+*new TMenuItem("~N~ode Tool",cNodeTool,kbNoKey)+*new TMenuItem("Add Line",cAddLine,kbNoKey)+*new TMenuItem("Add Bezier",cAddCurve,kbNoKey)+*new TMenuItem("Path Commands...",cAddPath,kbNoKey)+*new TMenuItem("Convert to Path",cConvertPath,kbNoKey)+*new TMenuItem("Edit Path...",cEditPath,kbNoKey)+*new TMenuItem("~S~troke Width...",cStrokeWidth,kbNoKey)+*new TMenuItem("~F~ill & Stroke Palette",cPaintPanel,kbNoKey)+*new TMenuItem("Paint ~V~alues...",cPaintSpec,kbNoKey)+newLine()+*new TMenuItem("~C~orner Nodes",cNodeCorner,kbNoKey)+*new TMenuItem("S~m~ooth Nodes",cNodeSmooth,kbNoKey)+*new TMenuItem("S~y~mmetric Nodes",cNodeSymmetric,kbNoKey)+*new TMenuItem("Spl~i~t Next Segment",cNodeSplit,kbNoKey)+*new TMenuItem("~D~elete Node",cNodeDelete,kbNoKey)+*new TMenuItem("Select ~A~ll Nodes",cNodeAll,kbNoKey)+*new TMenuItem("Clear Node Selection",cNodeClear,kbNoKey)+
             *new TSubMenu("P~r~ecision",kbAltR)+*new TMenuItem("~M~agnet: Smart Snapping",cSmartSnap,kbNoKey)+*new TMenuItem("Toggle ~O~bject Snap",cSnapObjects,kbNoKey)+*new TMenuItem("Toggle ~P~age Snap",cSnapPage,kbNoKey)+*new TMenuItem("Toggle ~G~rid Snap",cSnapGrid,kbNoKey)+newLine()+*new TMenuItem("~A~rrange Selection",cWindowArrange,kbNoKey)+*new TMenuItem("~U~nion",cBooleanUnion,kbNoKey)+*new TMenuItem("~I~ntersection",cBooleanIntersect,kbNoKey)+*new TMenuItem("~S~ubtract (back - front)",cBooleanDifference,kbNoKey)+*new TMenuItem("~X~OR",cBooleanXor,kbNoKey)+
             *new TSubMenu("~W~indow",kbAltW)+*new TMenuItem("~T~oggle Object Palette",cWindowPanel,kbNoKey)+*new TMenuItem("Wider Palette",cWindowGrow,kbNoKey)+*new TMenuItem("Narrower Palette",cWindowShrink,kbNoKey)+*new TMenuItem("Focus Mode",cWindowFocus,kbNoKey)+*new TMenuItem("Reset Workspace",cWindowReset,kbNoKey)+*new TMenuItem("~A~rrange Palette",cWindowArrange,kbNoKey)+
             *new TSubMenu("~H~elp",kbAltH)+*new TMenuItem("Keys...",cHelp,kbF1));

@@ -15,7 +15,7 @@
 typedef enum { F_TEXT=1,F_TABLE,F_CHART,F_IMAGE,F_RECT,F_ELLIPSE,F_PATH } FrameKind;
 typedef struct {
  uint32_t id,page,next,text_root,layer,parent; FrameKind kind; ArTransform transform;
- unsigned color; ArTextStyle style; uint32_t row,col; ArPieceText *story; ArImage image; ArRich rich; ArPath path;
+ unsigned color; ArTextStyle style; uint32_t row,col; ArPieceText *story; ArImage image; ArRich rich; ArPath path; ArPaint paint;
 } Frame;
 typedef enum { AR_MODE_DTP=1, AR_MODE_WORD=2, AR_MODE_SHEET=3, AR_MODE_VECTOR=4 } ArOfficeMode;
 static inline int ar_graphics_mode(ArOfficeMode mode){return mode==AR_MODE_DTP||mode==AR_MODE_VECTOR;}
@@ -58,6 +58,10 @@ Frame *page_find(PageDoc *d,uint32_t id);
 Frame *page_add(PageDoc *d,uint32_t page,FrameKind kind,ArRect rect);
 Frame *page_add_path(PageDoc *,uint32_t,ArRect,const ArPath *);
 int page_convert_path(PageDoc *,uint32_t);
+ArPaint page_frame_paint(const Frame *);
+int page_frame_paint_valid(const Frame *,ArPaint);
+int page_frame_path(const Frame *,ArPathSegment items[6],ArPath *);
+int page_frame_visual_bounds(const Frame *,ArRect *);
 Frame *page_add_path_gesture(PageDoc *,uint32_t,int,int,int,int,int);
 void page_normalize(const PageDoc *,Frame *f);
 int page_set_text(PageDoc *d,uint32_t id,const char *text);

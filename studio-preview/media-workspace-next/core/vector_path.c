@@ -450,3 +450,114 @@ int ar_path_boolean(const ArPath *a,ArTransform ta,const ArPath *b,ArTransform t
  *box=bounds;ok=1;
  done:free(boundary);ar_path_lines_free(&la);ar_path_lines_free(&lb);return ok;
 }
+
+/* Shared opaque fill/stroke model. Explicit paint is orthogonal to the
+ * legacy path style (which still encodes contour closure/old files). */
+int ar_paint_valid(ArPaint p){
+ if(!p.flags)return !p.fill&&!p.stroke&&!p.width&&!p.dash&&!p.cap&&!p.join;
+ return !(p.flags&~3u)&&p.fill<=0xffffff&&p.stroke<=0xffffff&&p.width>0&&p.width<=AR_PATH_WIDTH_MAX&&p.dash<=AR_DASH_DOT&&p.cap<=AR_CAP_SQUARE&&p.join<=AR_JOIN_BEVEL;
+}
+static const char *const dash_names[]={"solid","dash","dot"},*const cap_names[]={"butt","round","square"},*const join_names[]={"miter","round","bevel"};
+int ar_paint_format(ArPaint p,char *s,size_t n){
+ if(!s||!n||!ar_paint_valid(p))return 0;
+ int z=!p.flags?snprintf(s,n,"legacy"):snprintf(s,n,"%s %06X %06X %u %s %s %s",p.flags==3?"both":p.flags==1?"fill":"stroke",p.fill,p.stroke,p.width,dash_names[p.dash],cap_names[p.cap],join_names[p.join]);return z>=0&&(size_t)z<n;
+}
+static int lookup_paint(const char *s,const char *const *v){for(int i=0;i<3;i++)if(!strcmp(s,v[i]))return i;return -1;}
+static int hex_color(const char *s,uint32_t *out){if(strlen(s)!=6)return 0;for(size_t i=0;i<6;i++)if(!isxdigit((unsigned char)s[i]))return 0;*out=(uint32_t)strtoul(s,NULL,16);return 1;}
+int ar_paint_parse(ArPaint *out,const char *s){
+ if(!out||!s)return 0;char mode[10],fill[8],stroke[8],width[12],dash[10],cap[10],join[10],extra[2];ArPaint p={0};
+ int n=sscanf(s,"%9s %7s %7s %11s %9s %9s %9s %1s",mode,fill,stroke,width,dash,cap,join,extra);
+ if(n==1&&!strcmp(mode,"legacy")){*out=p;return 1;}if(n!=7)return 0;
+ p.flags=!strcmp(mode,"both")?3:!strcmp(mode,"fill")?1:!strcmp(mode,"stroke")?2:0;
+ if(!p.flags||!hex_color(fill,&p.fill)||!hex_color(stroke,&p.stroke)||!*width)return 0;
+ unsigned w=0;for(const char *q=width;*q;q++){if(!isdigit((unsigned char)*q))return 0;w=w*10+*q-'0';if(w>AR_PATH_WIDTH_MAX)return 0;}p.width=w;
+ int a=lookup_paint(dash,dash_names),b=lookup_paint(cap,cap_names),c=lookup_paint(join,join_names);if(a<0||b<0||c<0)return 0;p.dash=a;p.cap=b;p.join=c;
+ if(!ar_paint_valid(p))return 0;*out=p;return 1;
+}
+int ar_path_closed(const ArPath *p){
+ if(!ar_path_valid(p))return 0;int open=0;
+ for(size_t i=0;i<p->count;i++){if(p->items[i].op==AR_PATH_MOVE){if(open)return 0;open=1;}else if(p->items[i].op==AR_PATH_CLOSE)open=0;}return !open;
+}
+void ar_shape_path(int ellipse,ArPathSegment items[6],ArPath *p){
+ static const ArPathSegment rects[]={{AR_PATH_MOVE,0,0,0,0,0,0,0},{AR_PATH_LINE,0,0,0,0,10000,0,0},{AR_PATH_LINE,0,0,0,0,10000,10000,0},{AR_PATH_LINE,0,0,0,0,0,10000,0},{AR_PATH_CLOSE,0,0,0,0,0,0,0}};
+ static const ArPathSegment ellipses[]={{AR_PATH_MOVE,0,0,0,0,10000,5000,0},{AR_PATH_CUBIC,10000,7761,7761,10000,5000,10000,0},{AR_PATH_CUBIC,2239,10000,0,7761,0,5000,0},{AR_PATH_CUBIC,0,2239,2239,0,5000,0,0},{AR_PATH_CUBIC,7761,0,10000,2239,10000,5000,0},{AR_PATH_CLOSE,0,0,0,0,0,0,0}};
+ size_t n=ellipse?6:5;memcpy(items,ellipse?ellipses:rects,n*sizeof *items);*p=(ArPath){items,n,AR_PATH_FILL,0};
+}
+int ar_path_paint_valid(const ArPath *p,ArPaint s){return ar_paint_valid(s)&&s.flags&&ar_path_valid(p)&&(!(s.flags&AR_PAINT_FILL)||ar_path_closed(p));}
+int ar_path_paint_bounds(const ArPath *p,ArTransform t,ArPaint s,ArRect *out){
+ if(!out||!ar_path_paint_valid(p,s))return 0;ArPath q=*p;q.style=AR_PATH_STROKE;q.width=1;ArRect r;if(!ar_path_bounds(&q,t,&r))return 0;
+ int pad=s.flags&AR_PAINT_STROKE?(int)ceil(s.width*(s.join==AR_JOIN_MITER?2.:s.cap==AR_CAP_SQUARE?.707107:.5)):0;
+ if((int64_t)r.x-pad<INT_MIN||(int64_t)r.y-pad<INT_MIN||(int64_t)r.x+r.w+pad>INT_MAX||(int64_t)r.y+r.h+pad>INT_MAX||(int64_t)r.w+2*pad>INT_MAX||(int64_t)r.h+2*pad>INT_MAX)return 0;
+ *out=(ArRect){r.x-pad,r.y-pad,r.w+2*pad,r.h+2*pad};return 1;
+}
+int ar_paint_dashes(ArPaint s,double pattern[2]){
+ if(!pattern||!ar_paint_valid(s)||!s.flags||s.dash==AR_DASH_SOLID)return 0;
+ pattern[0]=(s.dash==AR_DASH_DASH?3.:1.)*s.width;pattern[1]=2.*s.width;return 2;
+}
+/* Portable stroker builds bounded opaque convex primitives instead of
+ * repeatedly testing every pixel against the whole flattened path. Each
+ * contour carries its own cumulative dash phase, including cubic pieces. */
+typedef struct {ArRect clip;unsigned color;ArPathSpan span;void *ctx;ArPaint style;double r;} StrokeDraw;
+static ArPathPoint addp(ArPathPoint a,ArPathPoint b){return (ArPathPoint){a.x+b.x,a.y+b.y};}
+static ArPathPoint mulp(ArPathPoint a,double s){return (ArPathPoint){a.x*s,a.y*s};}
+static void stroke_poly(StrokeDraw *d,const ArPathPoint *v,size_t n){
+ double top=v[0].y,bottom=top;for(size_t i=1;i<n;i++){top=fmin(top,v[i].y);bottom=fmax(bottom,v[i].y);}
+ int lo=(int)fmax(d->clip.y,ceil(top-.5)),hi=(int)fmin(d->clip.y+d->clip.h,ceil(bottom-.5));
+ for(int y=lo;y<hi;y++){double a=HUGE_VAL,b=-HUGE_VAL;
+  for(size_t i=0;i<n;i++){double x;if(crossing((ArPathEdge){v[i],v[(i+1)%n]},y+.5,&x)){a=fmin(a,x);b=fmax(b,x);}}
+  if(a<b){int l=(int)fmax(d->clip.x,ceil(a-.5)),r=(int)fmin(d->clip.x+d->clip.w,ceil(b-.5));if(r>l)d->span(d->ctx,(ArRect){l,y,r-l,1},d->color);}
+ }
+}
+static void stroke_circle(StrokeDraw *d,ArPathPoint p){
+ int lo=(int)fmax(d->clip.y,ceil(p.y-d->r-.5)),hi=(int)fmin(d->clip.y+d->clip.h,ceil(p.y+d->r-.5));
+ for(int y=lo;y<hi;y++){double dy=y+.5-p.y,z=sqrt(fmax(0,d->r*d->r-dy*dy));int a=(int)fmax(d->clip.x,ceil(p.x-z-.5)),b=(int)fmin(d->clip.x+d->clip.w,ceil(p.x+z-.5));if(b>a)d->span(d->ctx,(ArRect){a,y,b-a,1},d->color);}
+}
+static ArPathPoint unit(ArPathEdge e){ArPathPoint v=subpoint(e.b,e.a);double l=hypot(v.x,v.y);return l?mulp(v,1/l):(ArPathPoint){0,0};}
+static void stroke_body(StrokeDraw *d,ArPathEdge e){
+ ArPathPoint u=unit(e),n={-u.y*d->r,u.x*d->r};ArPathPoint v[]={addp(e.a,n),addp(e.b,n),subpoint(e.b,n),subpoint(e.a,n)};stroke_poly(d,v,4);
+}
+static void stroke_cap(StrokeDraw *d,ArPathEdge e,int start){
+ ArPathPoint a=start?e.a:e.b;if(d->style.cap==AR_CAP_ROUND){stroke_circle(d,a);return;}
+ if(d->style.cap==AR_CAP_SQUARE){ArPathPoint u=mulp(unit(e),d->r*(start?-1:1));stroke_body(d,(ArPathEdge){a,addp(a,u)});}
+}
+static void stroke_join(StrokeDraw *d,ArPathEdge a,ArPathEdge b){
+ ArPathPoint u=unit(a),v=unit(b),p=a.b;double cross=crosspoint(u,v);
+ if(d->style.join==AR_JOIN_ROUND){stroke_circle(d,p);return;}
+ if(fabs(cross)<1e-9)return;
+ double k=cross>0?-d->r:d->r;ArPathPoint n={-u.y*k,u.x*k},m={-v.y*k,v.x*k};
+ ArPathPoint x=addp(p,n),y=addp(p,m),poly[]={p,x,y};
+ if(d->style.join==AR_JOIN_MITER){double t=crosspoint(subpoint(y,x),v)/cross;ArPathPoint tip=addp(x,mulp(u,t));
+  if(hypot(tip.x-p.x,tip.y-p.y)<=4*d->r+1e-8){ArPathPoint q[]={p,x,tip,y};stroke_poly(d,q,4);return;}}
+ stroke_poly(d,poly,3);
+}
+static int stroke_contour(const ArPath *p,ArTransform t,StrokeDraw *d,size_t *budget){
+ ArPathLines l={0};if(!ar_path_flatten(p,t,.25,&l))return 0;
+ double pattern[2],left=0;int dashed=ar_paint_dashes(d->style,pattern),on=1; if(dashed)left=pattern[0];
+ ArPathEdge first={{0,0},{0,0}},prev=first;int have=0,first_cap=1,prev_connected=0,first_at_start=0;
+ int closed=p->items[p->count-1].op==AR_PATH_CLOSE;ArPathPoint start=l.items[0].a;
+ for(size_t i=0;i<l.count;i++){ArPathEdge e=l.items[i];double len=hypot(e.b.x-e.a.x,e.b.y-e.a.y);if(len<1e-9)continue;
+  for(double pos=0;pos<len-1e-9;){double n=dashed?fmin(left,len-pos):len-pos;
+   if(++*budget>32768){ar_path_lines_free(&l);return 0;}
+   if(on){ArPathEdge cur={mix(e.a,e.b,pos/len),mix(e.a,e.b,(pos+n)/len)};stroke_body(d,cur);
+    if(!have){first=cur;first_at_start=samepoint(cur.a,start);have=1;}
+    else if(prev_connected&&samepoint(prev.b,cur.a))stroke_join(d,prev,cur);
+    else {stroke_cap(d,prev,0);stroke_cap(d,cur,1);}
+    prev=cur;prev_connected=1;
+   }else prev_connected=0;
+   pos+=n;if(dashed){left-=n;if(left<1e-9){on=!on;left=pattern[on?0:1];}}
+  }
+ }
+ if(have){if(closed&&first_at_start&&prev_connected&&samepoint(prev.b,first.a)){stroke_join(d,prev,first);first_cap=0;}else stroke_cap(d,prev,0);if(first_cap)stroke_cap(d,first,1);}
+ ar_path_lines_free(&l);return 1;
+}
+int ar_path_paint_raster(const ArPath *p,ArTransform t,ArPaint s,ArRect clip,ArPathSpan span,void *ctx){
+ ArRect bounds,r;if(!span||!ar_path_paint_bounds(p,t,s,&bounds))return 0;if(!ar_intersect(bounds,clip,&r))return 1;
+ if(s.flags&AR_PAINT_FILL){ArPath q=*p;q.style=AR_PATH_FILL;q.width=0;if(!ar_path_raster(&q,t,r,s.fill,span,ctx))return 0;}
+ if(s.flags&AR_PAINT_STROKE){StrokeDraw d={r,s.stroke,span,ctx,s,s.width*.5};size_t budget=0;
+  for(size_t a=0;a<p->count;){size_t b=a+1;while(b<p->count&&p->items[b].op!=AR_PATH_MOVE)b++;ArPath q={p->items+a,b-a,AR_PATH_STROKE,s.width};if(!stroke_contour(&q,t,&d,&budget))return 0;a=b;}
+ }return 1;
+}
+static void paint_hit_span(void *ctx,ArRect r,unsigned c){(void)r;(void)c;*(int *)ctx=1;}
+int ar_path_paint_hit(const ArPath *p,ArTransform t,ArPaint s,int x,int y){
+ int hit=0;return ar_path_paint_raster(p,t,s,(ArRect){x,y,1,1},paint_hit_span,&hit)&&hit;
+}

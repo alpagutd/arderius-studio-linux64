@@ -73,6 +73,12 @@ int main(int argc,char **argv){
     assert(ar_dtp_path_edit(&pathdoc,"stroke 9 M 0 0 L 10000 10000")&&ar_office_undo(&pathdoc,0)&&ar_dtp_selected(&pathdoc)->path.items[1].op==AR_PATH_CUBIC);
     assert(page_save(&pathdoc.doc,"tui-path.arp")&&page_pdf(&pathdoc.doc,"tui-path.pdf"));
     assert(ar_dtp_add(&pathdoc,F_ELLIPSE)&&ar_dtp_convert_path(&pathdoc)&&ar_dtp_selected(&pathdoc)->path.count==6);
+    Frame *styled=ar_dtp_selected(&pathdoc);ArPaint paint={3,0xD03020,0x174AB0,7,AR_DASH_DASH,AR_CAP_SQUARE,AR_JOIN_BEVEL};
+    assert(styled&&change_paint(&pathdoc.doc,&pathdoc.history,styled->id,paint));
+    assert(ar_office_undo(&pathdoc,0)&&!styled->paint.flags&&ar_office_undo(&pathdoc,1)&&styled->paint.width==7);
+    assert(page_save(&pathdoc.doc,"tui-paint.arp")&&page_pdf(&pathdoc.doc,"tui-paint.pdf"));
+    PageDoc painted;page_init(&painted);assert(page_load(&painted,"tui-paint.arp")&&painted.frames[painted.count-1].paint.flags==3&&painted.frames[painted.count-1].paint.stroke==paint.stroke);
+    page_free(&painted);unlink("tui-paint.arp");unlink("tui-paint.pdf");
     ar_office_free(&pathdoc);
     ArOfficeSession o;assert(ar_office_init(&o,AR_MODE_DTP));
     uint32_t text=add(&o,F_TEXT);

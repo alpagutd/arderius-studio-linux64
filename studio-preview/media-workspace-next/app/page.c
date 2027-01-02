@@ -52,6 +52,29 @@ Frame *page_add_path(PageDoc *d,uint32_t pg,ArRect r,const ArPath *path){
  ArPath copy={0};if(!ar_path_clone(&copy,path))return NULL;
  Frame *f=page_add(d,pg,F_PATH,r);if(!f){ar_path_free(&copy);return NULL;}ar_path_free(&f->path);f->path=copy;return f;
 }
+int page_frame_path(const Frame *f,ArPathSegment items[6],ArPath *p){
+ if(!f||!p||!ar_vector_kind(f->kind))return 0;
+ if(f->kind==F_PATH)*p=f->path;else ar_shape_path(f->kind==F_ELLIPSE,items,p);return ar_path_valid(p);
+}
+ArPaint page_frame_paint(const Frame *f){
+ if(!f||!ar_vector_kind(f->kind))return (ArPaint){0};if(f->paint.flags)return f->paint;
+ int stroke=f->kind==F_PATH&&f->path.style==AR_PATH_STROKE;
+ return (ArPaint){stroke?AR_PAINT_STROKE:AR_PAINT_FILL,f->color,stroke?f->color:0x24343D,stroke?ar_path_width(&f->path):2,AR_DASH_SOLID,AR_CAP_ROUND,AR_JOIN_ROUND};
+}
+int page_frame_paint_valid(const Frame *f,ArPaint s){
+ if(!f||!ar_paint_valid(s))return 0;if(!s.flags)return 1;
+ ArPathSegment items[6];ArPath p;return page_frame_path(f,items,&p)&&ar_path_paint_valid(&p,s);
+}
+int page_frame_visual_bounds(const Frame *f,ArRect *out){
+ if(!f||!out)return 0;
+ if(f->paint.flags){ArPathSegment items[6];ArPath p;return page_frame_path(f,items,&p)&&ar_path_paint_bounds(&p,f->transform,f->paint,out);}
+ if(f->kind==F_PATH)return ar_path_bounds(&f->path,f->transform,out);
+ *out=ar_bounds(f->transform);return 1;
+}
+static int frame_hit(const Frame *f,int x,int y){
+ if(f->paint.flags){ArPathSegment items[6];ArPath p;return page_frame_path(f,items,&p)&&ar_path_paint_hit(&p,f->transform,f->paint,x,y);}
+ return f->kind==F_PATH?ar_path_hit(&f->path,f->transform,x,y):ar_shape_hit(f->transform,f->kind==F_ELLIPSE,x,y);
+}
 int page_convert_path(PageDoc *d,uint32_t id){
  Frame *f=page_find(d,id);if(!page_frame_editable(d,f)||!ar_graphics_mode(d->mode))return 0;
  const char *spec=f->kind==F_RECT?"fill M 0 0 L 10000 0 L 10000 10000 L 0 10000 Z":f->kind==F_ELLIPSE?
@@ -118,7 +141,7 @@ int page_layer(PageDoc *d,uint32_t id,int front){
  d->frames[j]=saved;return 1;
 }
 uint32_t page_hit(PageDoc *d,uint32_t page,int x,int y){
- for(size_t l=page_layers_count(d);l;l--){uint32_t id=page_layer_at(d,l-1)->id;for(size_t i=d->count;i;i--){Frame *f=d->frames+i-1;if(f->layer==id&&f->page==page&&page_frame_visible(d,f,0)&&(f->kind==F_PATH?ar_path_hit(&f->path,f->transform,x,y):ar_shape_hit(f->transform,f->kind==F_ELLIPSE,x,y)))return page_frame_editable(d,f)?f->id:0;}}
+ for(size_t l=page_layers_count(d);l;l--){uint32_t id=page_layer_at(d,l-1)->id;for(size_t i=d->count;i;i--){Frame *f=d->frames+i-1;if(f->layer==id&&f->page==page&&page_frame_visible(d,f,0)&&frame_hit(f,x,y))return page_frame_editable(d,f)?f->id:0;}}
  return 0;
 }
 int page_import_image(PageDoc *d,uint32_t page,const char *path,uint32_t *id){ArImage im={0};if(!ar_image_load(path,&im))return 0;double scale=fmin(220.0/im.w,170.0/im.h);if(scale>1)scale=1;int w=(int)(im.w*scale+.5),h=(int)(im.h*scale+.5);Frame *f=page_add(d,page,F_IMAGE,(ArRect){36,40,w,h});if(!f){ar_image_free(&im);return 0;}f->image=im;if(id)*id=f->id;return 1;}
@@ -167,7 +190,7 @@ int page_layout_fits(const PageDoc *d,ArOfficeLayout l){
 int page_mode_valid(const PageDoc *d){
  if(!layers_valid(d)||!page_groups_valid(d)||!page_layout_fits(d,d->layout)||d->sheet_style_count>AR_SHEET_STYLE_LIMIT||(d->sheet_style_count&&(!d->sheet_styles||d->mode!=AR_MODE_SHEET)))return 0;
  for(size_t i=0;i<d->sheet_style_count;i++)if(!sheet_style_valid(d->sheet_styles[i]))return 0;
- for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;if(f->kind==F_PATH){if(!ar_graphics_mode(d->mode)||!ar_path_valid(&f->path))return 0;}else if(f->path.items||f->path.count||f->path.style||f->path.width)return 0;}
+ for(size_t i=0;i<d->count;i++){const Frame *f=d->frames+i;if(!page_frame_paint_valid(f,f->paint))return 0;if(f->kind==F_PATH){if(!ar_graphics_mode(d->mode)||!ar_path_valid(&f->path))return 0;}else if(f->path.items||f->path.count||f->path.style||f->path.width)return 0;}
  if(d->mode==AR_MODE_DTP)return 1;
  if(d->page_count!=1)return 0;
  if(d->mode==AR_MODE_VECTOR){if(d->data.sheet.count)return 0;for(size_t i=0;i<d->count;i++)if(!ar_vector_kind(d->frames[i].kind)||d->frames[i].page||d->frames[i].color>0xffffff)return 0;return 1;}
@@ -259,7 +282,7 @@ int page_object_editable(const PageDoc *d,uint32_t page,uint32_t id){
 int page_object_bounds(const PageDoc *d,uint32_t id,ArRect *out){
  if(!d||!id||!out)return 0;int have=0;
  for(size_t i=0;i<d->count;i++)if(page_object_contains(d,id,d->frames+i)){
-  ArRect r=ar_bounds(d->frames[i].transform);
+  ArRect r=ar_bounds(d->frames[i].transform);if(d->frames[i].paint.flags)page_frame_visual_bounds(d->frames+i,&r);
   if(!have){*out=r;have=1;}else{
    int x=out->x<r.x?out->x:r.x,y=out->y<r.y?out->y:r.y;
    int z=out->x+out->w>r.x+r.w?out->x+out->w:r.x+r.w,b=out->y+out->h>r.y+r.h?out->y+out->h:r.y+r.h;
@@ -274,7 +297,7 @@ uint32_t page_object_hit_cycle(const PageDoc *d,uint32_t page,uint32_t scope,int
   const Frame *f=d->frames+i-1;
   if(f->page!=page||f->layer!=page_layer_at(d,l-1)->id||!page_frame_editable(d,f))continue;
   uint32_t id=page_frame_in_scope(d,f,scope);if(!id||id==previous)continue;
-  if(!(f->kind==F_PATH?ar_path_hit(&f->path,f->transform,x,y):ar_shape_hit(f->transform,f->kind==F_ELLIPSE,x,y)))continue;
+  if(!frame_hit(f,x,y))continue;
   previous=id;if(!first)first=id;if(found)return id;if(id==after)found=1;
  }
  return first;

@@ -6,12 +6,20 @@
 #include <string.h>
 #include <stdio.h>
 static int svg_path(ArFile *f,const Frame *p){
- if(ar_fprintf(f,"  <path d=\"")<0)return 0;
- for(size_t j=0;j<p->path.count;j++){ArPathSegment s=p->path.items[j];ArPathPoint a=ar_path_point(p->transform,s.x,s.y);int ok;
+ ArPathSegment items[6];ArPath path;if(!page_frame_path(p,items,&path)||ar_fprintf(f,"  <path d=\"")<0)return 0;
+ for(size_t j=0;j<path.count;j++){ArPathSegment s=path.items[j];ArPathPoint a=ar_path_point(p->transform,s.x,s.y);int ok;
   if(s.op==AR_PATH_MOVE||s.op==AR_PATH_LINE)ok=ar_fprintf(f,"%c %.6f %.6f ",s.op==AR_PATH_MOVE?'M':'L',a.x,a.y);
   else if(s.op==AR_PATH_CUBIC){ArPathPoint b=ar_path_point(p->transform,s.x1,s.y1),c=ar_path_point(p->transform,s.x2,s.y2);ok=ar_fprintf(f,"C %.6f %.6f %.6f %.6f %.6f %.6f ",b.x,b.y,c.x,c.y,a.x,a.y);}
   else ok=ar_fprintf(f,"Z ");
   if(ok<0)return 0;
+ }
+ if(p->paint.flags){
+  ArPaint s=p->paint;const char *caps[]={"butt","round","square"},*joins[]={"miter","round","bevel"};
+  if(s.flags&AR_PAINT_FILL){if(ar_fprintf(f,"\" fill=\"#%06X\" fill-rule=\"evenodd\"",s.fill)<0)return 0;}
+  else if(ar_fprintf(f,"\" fill=\"none\"")<0)return 0;
+  if(s.flags&AR_PAINT_STROKE){if(ar_fprintf(f," stroke=\"#%06X\" stroke-width=\"%u\" stroke-linecap=\"%s\" stroke-linejoin=\"%s\" stroke-miterlimit=\"4\"",s.stroke,s.width,caps[s.cap],joins[s.join])<0)return 0;
+   double ds[2];if(ar_paint_dashes(s,ds)&&ar_fprintf(f," stroke-dasharray=\"%.5f %.5f\"",ds[0],ds[1])<0)return 0;}
+  return ar_fprintf(f,"/>\n")>0;
  }
  return p->path.style==AR_PATH_FILL?ar_fprintf(f,"\" fill=\"#%06X\" fill-rule=\"evenodd\"/>\n",p->color)>0:ar_fprintf(f,"\" fill=\"none\" stroke=\"#%06X\" stroke-width=\"%u\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n",p->color,ar_path_width(&p->path))>0;
 }
@@ -105,7 +113,7 @@ int page_svg(PageDoc *d,const char *path){
   while(ok&&depth<count){uint32_t id=chain[count-1-depth];stack[depth++]=id;ok=ar_fprintf(f,"  <g id=\"group-%u\">\n",id)>0;}
   if(!ok)break;
   ArRect r=p->transform.rect;int cx=2*r.x+r.w,cy=2*r.y+r.h;
-  if(p->kind==F_PATH){ok=svg_path(f,p);continue;}
+  if(p->kind==F_PATH||p->paint.flags){ok=svg_path(f,p);continue;}
   if(p->kind==F_RECT)ok=ar_fprintf(f,"  <rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\"",r.x,r.y,r.w,r.h)>0;
   else ok=ar_fprintf(f,"  <ellipse cx=\"%d.%d\" cy=\"%d.%d\" rx=\"%d.%d\" ry=\"%d.%d\"",cx/2,cx%2*5,cy/2,cy%2*5,r.w/2,r.w%2*5,r.h/2,r.h%2*5)>0;
   if(ok)ok=ar_fprintf(f," fill=\"#%06X\" transform=\"rotate(%d %d.%d %d.%d)\"/>\n",p->color,p->transform.angle,cx/2,cx%2*5,cy/2,cy%2*5)>0;

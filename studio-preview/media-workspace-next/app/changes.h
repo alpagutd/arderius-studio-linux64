@@ -71,6 +71,7 @@ int change_path_nodes(PageDoc *,ArHistory *,uint32_t,const ArNodeSelection *,int
 int change_path_node_kind(PageDoc *,ArHistory *,uint32_t,const ArNodeSelection *,ArNodeKind);
 int change_path_topology(PageDoc *,ArHistory *,uint32_t,size_t,int,size_t *);
 int change_path_width(PageDoc *,ArHistory *,uint32_t,unsigned);
+int change_paint(PageDoc *,ArHistory *,uint32_t,ArPaint);
 int change_shape_color(PageDoc *,ArHistory *,uint32_t,unsigned);
 void record_transform(ArHistory *h,const Frame *f,ArTransform before);
 void record_style(ArHistory *h,const Frame *f,ArTextStyle before);

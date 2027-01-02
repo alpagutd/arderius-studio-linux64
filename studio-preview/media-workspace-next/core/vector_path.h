@@ -59,5 +59,22 @@ int ar_path_boolean(const ArPath *,ArTransform,const ArPath *,ArTransform,ArBool
 int ar_path_hit(const ArPath *,ArTransform,int x,int y);
 /* Clip-aware portable fill (even-odd) / variable-width round stroke preview. */
 typedef void (*ArPathSpan)(void *,ArRect,unsigned);
+/* Explicit opaque paint; flags==0 denotes the legacy frame color/style.
+ * Cap/join values match PDF and Cairo. Miter limit is fixed at 4. */
+enum { AR_PAINT_FILL=1,AR_PAINT_STROKE=2 };
+typedef enum { AR_DASH_SOLID,AR_DASH_DASH,AR_DASH_DOT } ArDash;
+typedef enum { AR_CAP_BUTT,AR_CAP_ROUND,AR_CAP_SQUARE } ArCap;
+typedef enum { AR_JOIN_MITER,AR_JOIN_ROUND,AR_JOIN_BEVEL } ArJoin;
+typedef struct {uint32_t flags,fill,stroke,width,dash,cap,join;} ArPaint;
+int ar_paint_valid(ArPaint);
+int ar_paint_parse(ArPaint *,const char *);
+int ar_paint_format(ArPaint,char *,size_t);
+int ar_path_closed(const ArPath *);
+void ar_shape_path(int ellipse,ArPathSegment items[6],ArPath *);
+int ar_path_paint_valid(const ArPath *,ArPaint);
+int ar_path_paint_bounds(const ArPath *,ArTransform,ArPaint,ArRect *);
+int ar_path_paint_raster(const ArPath *,ArTransform,ArPaint,ArRect,ArPathSpan,void *);
+int ar_path_paint_hit(const ArPath *,ArTransform,ArPaint,int,int);
+int ar_paint_dashes(ArPaint,double pattern[2]);
 int ar_path_raster(const ArPath *,ArTransform,ArRect,unsigned,ArPathSpan,void *);
 #endif

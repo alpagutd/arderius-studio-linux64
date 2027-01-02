@@ -3,7 +3,7 @@
 class DtpView : public TView {
     struct Box {int x,y,w,h;};
     Box canvas{};
-    bool guides=true,arranging=false,nodeMode=false,nodeChosen=false;
+    bool guides=true,arranging=false,nodeMode=false,nodeChosen=false,paintMode=false;
     ArPathHandle handle{};
     bool snapping=false;
     unsigned snapTargets=AR_SNAP_ALL;
@@ -57,6 +57,19 @@ class DtpView : public TView {
         }else status="Node edit rejected | minimum contour, endpoint, seam or path limit";
     }
 
+    Frame *paintFrame(){Frame *f=ar_dtp_selected(&doc);return f&&ar_vector_kind(f->kind)?f:nullptr;}
+    void paintEdit(int op){
+        Frame *f=paintFrame();if(!f){status="Select a vector object";return;}ArPaint p=page_frame_paint(f);
+        if(op==0||op==1){p.flags^=op==0?AR_PAINT_FILL:AR_PAINT_STROKE;if(!p.flags){status="Keep at least one paint enabled";return;}}
+        else if(op==2&&p.width>1)p.width--;
+        else if(op==3&&p.width<AR_PATH_WIDTH_MAX)p.width++;
+        else if(op==4)p.dash=(p.dash+1)%3;
+        else if(op==5)p.cap=(p.cap+1)%3;
+        else if(op==6)p.join=(p.join+1)%3;
+        else if(op==7)p=ArPaint{};
+        if(change_paint(&doc.doc,&doc.history,f->id,p)){doc.dirty=1;status="Paint updated | one Undo";}
+        else status="Paint rejected | open paths require a stroke";
+    }
     ArDtpSelection &arrangement;
     void syncArrange(){if(arrangement.page!=doc.dtp_page)ar_dtp_selection_reset(&arrangement,doc.dtp_page);ar_dtp_selection_prune(&doc.doc,&arrangement);}
     void groupEdit(bool ungroup){
@@ -120,17 +133,22 @@ class DtpView : public TView {
     std::string label(const Frame &f) const {return "#"+std::to_string(f.id)+" L"+std::to_string(f.layer)+" "+ar_dtp_kind(f.kind)+(page_frame_editable(&doc.doc,&f)?"":" *");}
     std::string addr(uint32_t r,uint32_t c) const {char b[16];sheet_column(c,b,sizeof b);return std::string(b)+std::to_string(r+1);}
     struct Item {Frame *f;Box box;std::vector<std::string> rows;};
-    struct PathCells {std::vector<std::string> *rows;int w,h,pw,ph;};
-    static void pathCell(void *ctx,ArRect r,unsigned){auto &c=*static_cast<PathCells *>(ctx);int y=r.y*c.h/c.ph,a=r.x*c.w/c.pw,z=(r.x+r.w-1)*c.w/c.pw;for(int x=a;x<=z;x++)if(y>=0&&y<c.h&&x>=0&&x<c.w)(*c.rows)[y][x]='#';}
+    struct PathCells {std::vector<std::string> *rows;int w,h,pw,ph;char mark;};
+    static void pathCell(void *ctx,ArRect r,unsigned){auto &c=*static_cast<PathCells *>(ctx);int y=r.y*c.h/c.ph,a=r.x*c.w/c.pw,z=(r.x+r.w-1)*c.w/c.pw;for(int x=a;x<=z;x++)if(y>=0&&y<c.h&&x>=0&&x<c.w)(*c.rows)[y][x]=c.mark;}
     std::vector<Item> items(){
         std::vector<Item> out;
         for(size_t l=0;l<page_layers_count(&doc.doc);l++)for(size_t i=0;i<doc.doc.count;i++){
             Frame *f=&doc.doc.frames[i];if(f->page!=doc.dtp_page||f->layer!=page_layer_at(&doc.doc,l)->id||!page_frame_visible(&doc.doc,f,0))continue;
             Item item{f,projection(f->transform),{}};
-            if(f->kind==F_PATH){
+            if(f->kind==F_PATH||f->paint.flags){
                 item.box=canvas;item.rows.assign(canvas.h,std::string(canvas.w,' '));
-                PathCells c{&item.rows,canvas.w,canvas.h,page_canvas_width(&doc.doc),page_canvas_height(&doc.doc)};
-                ar_path_raster(&f->path,f->transform,ArRect{0,0,c.pw,c.ph},f->color,pathCell,&c);
+                PathCells c{&item.rows,canvas.w,canvas.h,page_canvas_width(&doc.doc),page_canvas_height(&doc.doc),'#'};
+                if(f->paint.flags){ArPathSegment seg[6];ArPath path{};
+                    if(page_frame_path(f,seg,&path)){ArPaint p=f->paint;
+                        if(p.flags&AR_PAINT_FILL){ArPaint q=p;q.flags=AR_PAINT_FILL;c.mark='.';ar_path_paint_raster(&path,f->transform,q,ArRect{0,0,c.pw,c.ph},pathCell,&c);}
+                        if(p.flags&AR_PAINT_STROKE){ArPaint q=p;q.flags=AR_PAINT_STROKE;c.mark='#';ar_path_paint_raster(&path,f->transform,q,ArRect{0,0,c.pw,c.ph},pathCell,&c);}
+                    }
+                }else ar_path_raster(&f->path,f->transform,ArRect{0,0,c.pw,c.ph},f->color,pathCell,&c);
             }else if(f->kind==F_TEXT){
                 int over=0;page_flow(&doc.doc,f,flow,&item.rows,&over);
                 if(over)item.rows.push_back("[Overflow]");
@@ -172,22 +190,24 @@ public:
     void booleanCommand(ArBoolean op){
         syncArrange();auto r=ar_dtp_boolean(&doc.doc,&doc.history,&arrangement,op);
         if(r==AR_DTP_CHANGED){
-            doc.dirty=1;nodeMode=nodeChosen=false;arranging=true;
+            doc.dirty=1;nodeMode=nodeChosen=paintMode=false;arranging=true;
             ar_ws_show(&workspace,AR_WS_RIGHT);ar_dtp_select(&doc,arrangement.ids[0]);
             status="Boolean result | one Undo";
         }else status="Boolean rejected | select two filled shapes in one layer; nonempty result required";
         drawView();
     }
     void toggleGuides(){guides=!guides;drawView();}
+    void togglePaint(){paintMode=!paintMode;nodeMode=false;nodeReset();arranging=false;arrangement.count=0;if(paintMode){ar_ws_show(&workspace,AR_WS_RIGHT);status="Fill & Stroke | F/S +/- D C J R";}else status="Object palette";drawView();}
+    void activatePaint(){if(!paintMode)togglePaint();else drawView();}
     bool nodesActive()const{return nodeMode;}
     void resetNodeSelection(){nodeReset();}
-    void nodeCommand(int op){if(!nodeMode){nodeMode=true;arranging=false;arrangement.count=0;ar_ws_show(&workspace,AR_WS_RIGHT);nodeReset();nodeCycle();}nodeEdit(op);drawView();}
+    void nodeCommand(int op){if(!nodeMode){paintMode=false;nodeMode=true;arranging=false;arrangement.count=0;ar_ws_show(&workspace,AR_WS_RIGHT);nodeReset();nodeCycle();}nodeEdit(op);drawView();}
     void toggleNodes(){
-        nodeMode=!nodeMode;nodeReset();arranging=false;arrangement.count=0;
+        paintMode=false;nodeMode=!nodeMode;nodeReset();arranging=false;arrangement.count=0;
         if(nodeMode){ar_ws_show(&workspace,AR_WS_RIGHT);nodeCycle();status="Node Tool | Tab cycles, arrows nudge, Esc exits";}else status="Object palette";drawView();
     }
     void toggleArrange(){
-        nodeMode=nodeChosen=false;arranging=!arranging;syncArrange();
+        nodeMode=nodeChosen=paintMode=false;arranging=!arranging;syncArrange();
         if(arranging){ar_ws_show(&workspace,AR_WS_RIGHT);if(!arrangement.count&&doc.dtp_selected)toggleCandidate(doc.dtp_selected);geometry();status=sidebar?"Arrange palette | Tab, Space, A/N, 1-9":"Enlarge terminal to 84 columns";}
         else status="Object palette";
         drawView();
@@ -216,7 +236,7 @@ public:
                     if(!r.w||!r.h||y<r.y||y>=r.y+r.h)continue;
                     bool selected=(arrangeActive()?ar_dtp_selection_frame(&doc.doc,&arrangement,&f):page_frame_in_scope(&doc.doc,&f,arrangement.scope)==doc.dtp_selected)&&page_frame_editable(&doc.doc,&f);
                     TColorAttr a=selected?selection:paper;const int n=y-r.y;
-                    if(f.kind==F_PATH){for(int x=0;x<r.w;x++)if(item.rows[n][x]!=' ')b.moveChar(r.x+x,'#',a,1);continue;}
+                    if(f.kind==F_PATH||f.paint.flags){for(int x=0;x<r.w;x++)if(item.rows[n][x]!=' ')b.moveChar(r.x+x,item.rows[n][x],a,1);continue;}
                     b.moveChar(r.x,(n==0||n==r.h-1)?'-':' ',a,r.w);
                     b.moveChar(r.x,(n==0||n==r.h-1)?'+':'|',a,1);
                     if(r.w>1)b.moveChar(r.x+r.w-1,(n==0||n==r.h-1)?'+':'|',a,1);
@@ -244,8 +264,22 @@ public:
             }}
             if(sidebar){
                 int x=size.x-sidebar;size_t idx=first+static_cast<size_t>(std::max(0,y-3));
-                if(y==2){std::string h=nodeMode?"Node Tool":arrangement.scope?"Inside group #"+std::to_string(arrangement.scope):arrangeActive()?(doc.doc.group_count?"Arrange / Groups":"Arrange / select objects"):"Objects / back to front";b.moveStr(x,tv(h),bar,sidebar);}
-                else if(nodeMode){
+                if(y==2){std::string h=paintMode?"Fill & Stroke":nodeMode?"Node Tool":arrangement.scope?"Inside group #"+std::to_string(arrangement.scope):arrangeActive()?(doc.doc.group_count?"Arrange / Groups":"Arrange / select objects"):"Objects / back to front";b.moveStr(x,tv(h),bar,sidebar);}
+                else if(paintMode){
+                    std::string a;Frame *f=paintFrame();
+                    if(f){ArPaint p=page_frame_paint(f);char bfr[40];
+                        const char *dash[]={"Solid","Dash","Dot"},*cap[]={"Butt","Round","Square"},*join[]={"Miter","Round","Bevel"};
+                        if(y==3){std::snprintf(bfr,sizeof bfr,"F Fill %s #%06X",p.flags&1?"ON":"OFF",p.fill);a=bfr;}
+                        else if(y==4){std::snprintf(bfr,sizeof bfr,"S Stroke %s #%06X",p.flags&2?"ON":"OFF",p.stroke);a=bfr;}
+                        else if(y==5)a="Width "+std::to_string(p.width)+"   - / +";
+                        else if(y==6)a=std::string("D Dash: ")+dash[p.dash];
+                        else if(y==7)a=std::string("C Cap: ")+cap[p.cap];
+                        else if(y==8)a=std::string("J Join: ")+join[p.join];
+                        else if(y==9)a="R Reset legacy";
+                        else if(y==10)a="Path > Paint Values...";
+                    }else if(y==3)a="Select vector object";
+                    b.moveStr(x,tv(a),bar,sidebar);
+                }else if(nodeMode){
                     std::string a;
                     if(y==3)a="Selected: "+std::to_string(ar_path_node_count(&nodeSelection));
                     else if(y==4)a="Tab / Shift-Tab / Space";
@@ -322,6 +356,7 @@ public:
                     ar_dtp_transform(&doc,final);
                 }
             }else if(sidebar&&p.x>=size.x-sidebar&&p.y>=3){
+                if(paintMode){int x=p.x-(size.x-sidebar);if(p.y==3||p.y==4)paintEdit(p.y-3);else if(p.y==5)paintEdit(x<sidebar/2?2:3);else if(p.y>=6&&p.y<=9)paintEdit(p.y-2);drawView();clearEvent(e);return;}
                 if(nodeMode){
                     int x=p.x-(size.x-sidebar);
                     if(p.y==5)nodeEdit(x<8?5:6);else if(p.y==6)nodeEdit(x<10?0:1);
@@ -342,6 +377,13 @@ public:
         }
         if(e.what!=evKeyDown){TView::handleEvent(e);return;}
         geometry();
+        if(paintMode){
+            if(e.keyDown.keyCode==kbEsc){togglePaint();clearEvent(e);return;}
+            if(e.keyDown.textLength==1&&!(e.keyDown.controlKeyState&(kbCtrlShift|kbAltShift))){
+                char c=e.keyDown.text[0];int op=c=='f'||c=='F'?0:c=='s'||c=='S'?1:c=='-'?2:c=='+'?3:c=='d'||c=='D'?4:c=='c'||c=='C'?5:c=='j'||c=='J'?6:c=='r'||c=='R'?7:-1;
+                if(op>=0){paintEdit(op);drawView();clearEvent(e);return;}
+            }
+        }
         if(nodeMode){
             switch(e.keyDown.keyCode){
             case kbEsc:nodeMode=false;nodeReset();status="Object palette";break;

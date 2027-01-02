@@ -16,8 +16,20 @@ static void record(ArHistory *h,Delta *c){size_t n=sizeof *c+ar_rich_bytes(&c->b
 static int text_delta(PageDoc *d,ArHistory *h,unsigned kind,uint32_t id,uint32_t r,uint32_t col,const char *before,const char *after){if(!strcmp(before,after))return 1;Delta *c=calloc(1,sizeof *c);if(!c)return 0;c->kind=kind;c->id=id;c->row=r;c->col=col;c->before=duplicate(before);c->after=duplicate(after);if(!c->before||!c->after||!apply(d,c,1)){release(c);return 0;}record(h,c);return 1;}
 int change_text(PageDoc *d,ArHistory *h,uint32_t id,const char *s){Frame *f=page_find(d,id);if(!f||f->kind!=F_TEXT||!s)return 0;const char *old=page_text(d,f);size_t a=0,b=strlen(old),n=strlen(s);while(a<b&&a<n&&old[a]==s[a])a++;while(a&&((unsigned char)old[a]&0xc0)==0x80)a--;while(b>a&&n>a&&old[b-1]==s[n-1]){b--;n--;}while(((unsigned char)old[b]&0xc0)==0x80||((unsigned char)s[n]&0xc0)==0x80){b++;n++;}return change_text_range(d,h,f->id,a,b-a,s+a,n-a);}
 int change_cell(PageDoc *d,ArHistory *h,uint32_t r,uint32_t c,const char *s){if(!d||d->mode==AR_MODE_VECTOR)return 0;return text_delta(d,h,2,0,r,c,sheet_input(&d->data.sheet,r,c),s);}
+typedef struct {uint32_t id;ArPaint before,after;} PaintDelta;
+static int paint_delta_apply(void *ctx,void *v,int forward){
+ PageDoc *d=ctx;PaintDelta *c=v;Frame *f=page_find(d,c->id);ArPaint p=forward?c->after:c->before;
+ if(!page_frame_editable(d,f)||!ar_vector_kind(f->kind)||!page_frame_paint_valid(f,p))return 0;f->paint=p;return 1;
+}
+int change_paint(PageDoc *d,ArHistory *h,uint32_t id,ArPaint p){
+ Frame *f=page_find(d,id);if(!h||!page_frame_editable(d,f)||!ar_vector_kind(f->kind)||!page_frame_paint_valid(f,p))return 0;
+ if(!memcmp(&f->paint,&p,sizeof p))return 1;
+ PaintDelta *c=malloc(sizeof *c);if(!c)return 0;*c=(PaintDelta){id,f->paint,p};
+ if(!ar_history_record(h,(ArChange){c,paint_delta_apply,free,sizeof *c})){free(c);return 0;}return paint_delta_apply(d,c,1);
+}
 int change_shape_color(PageDoc *d,ArHistory *h,uint32_t id,unsigned color){
  Frame *f=page_find(d,id);if(!h||!page_frame_editable(d,f)||!ar_vector_kind(f->kind)||color>0xffffff)return 0;
+ if(f->paint.flags){ArPaint p=f->paint;if(p.flags&AR_PAINT_FILL)p.fill=color;else p.stroke=color;return change_paint(d,h,id,p);}
  if(f->color==color)return 1;Delta *c=calloc(1,sizeof *c);if(!c)return 0;
  c->kind=8;c->id=id;c->before_color=f->color;c->after_color=color;
  if(!ar_history_record(h,(ArChange){c,apply,release,sizeof *c})){release(c);return 0;}
@@ -33,7 +45,7 @@ static int path_delta_apply(void *ctx,void *v,int forward){
  ArPath old=f->path;f->path=c->alternate;c->alternate=old;return 1;
 }
 int change_path(PageDoc *d,ArHistory *h,uint32_t id,const ArPath *path){
- Frame *f=page_find(d,id);if(!h||!page_frame_editable(d,f)||f->kind!=F_PATH||!ar_path_valid(path))return 0;
+ Frame *f=page_find(d,id);if(!h||!page_frame_editable(d,f)||f->kind!=F_PATH||!ar_path_valid(path)||(f->paint.flags&&!ar_path_paint_valid(path,f->paint)))return 0;
  if(ar_path_equal(&f->path,path))return 1;
  PathDelta *c=calloc(1,sizeof *c);if(!c)return 0;c->id=id;
  if(!ar_path_clone(&c->alternate,path)){path_delta_free(c);return 0;}
@@ -73,7 +85,9 @@ static int width_delta_apply(void *ctx,void *v,int forward){
  f->path.width=forward?c->after:c->before;return 1;
 }
 int change_path_width(PageDoc *d,ArHistory *h,uint32_t id,unsigned w){
- Frame *f=page_find(d,id);if(!h||!page_frame_editable(d,f)||f->kind!=F_PATH||f->path.style!=AR_PATH_STROKE||!w||w>AR_PATH_WIDTH_MAX)return 0;
+ Frame *f=page_find(d,id);if(!h||!page_frame_editable(d,f)||!ar_vector_kind(f->kind)||!w||w>AR_PATH_WIDTH_MAX)return 0;
+ if(f->paint.flags){ArPaint p=f->paint;if(!(p.flags&AR_PAINT_STROKE))return 0;p.width=w;return change_paint(d,h,id,p);}
+ if(f->kind!=F_PATH||f->path.style!=AR_PATH_STROKE)return 0;
  if(ar_path_width(&f->path)==w)return 1;WidthDelta *c=malloc(sizeof *c);if(!c)return 0;*c=(WidthDelta){id,f->path.width,w};
  if(!ar_history_record(h,(ArChange){c,width_delta_apply,free,sizeof *c})){free(c);return 0;}return width_delta_apply(d,c,1);
 }
@@ -525,7 +539,7 @@ ArDtpActionResult ar_dtp_transform_selection(PageDoc *d,ArHistory *h,const ArDtp
 /* Read-only snap solver: nearest eligible guide, stable tie preference
  * (object > page > grid); the whole selection moves by the same delta. */
 static ArRect visual_bounds(const Frame *f){
- ArRect r;if(f->kind==F_PATH&&ar_path_bounds(&f->path,f->transform,&r))return r;return ar_bounds(f->transform);
+ ArRect r;if(page_frame_visual_bounds(f,&r))return r;return ar_bounds(f->transform);
 }
 static ArRect union_rect(ArRect a,ArRect b){
  int l=a.x<b.x?a.x:b.x,t=a.y<b.y?a.y:b.y,r=a.x+a.w>b.x+b.w?a.x+a.w:b.x+b.w,z=a.y+a.h>b.y+b.h?a.y+a.h:b.y+b.h;
@@ -594,14 +608,14 @@ static int boolean_apply(void *ctx,void *v,int forward){
  }
  return 1;
 }
-static int fill_operand(const Frame *f){return f&&ar_vector_kind(f->kind)&&!f->parent&&(f->kind!=F_PATH||f->path.style==AR_PATH_FILL);}
+static int fill_operand(const Frame *f){return f&&ar_vector_kind(f->kind)&&!f->parent&&(page_frame_paint(f).flags&AR_PAINT_FILL);}
 int ar_dtp_boolean_available(const PageDoc *d,const ArDtpSelection *s){
  if(!ar_dtp_selection_valid(d,s)||s->count!=2||s->scope)return 0;
  const Frame *a=NULL,*b=NULL;for(size_t i=0;i<d->count;i++){if(d->frames[i].id==s->ids[0])a=d->frames+i;if(d->frames[i].id==s->ids[1])b=d->frames+i;}
  return fill_operand(a)&&fill_operand(b)&&a->layer==b->layer;
 }
 static int operand_path(const Frame *f,ArPath *p){
- if(f->kind==F_PATH)return ar_path_clone(p,&f->path);
+ if(f->kind==F_PATH){ArPath q=f->path;q.style=AR_PATH_FILL;q.width=0;return ar_path_clone(p,&q);}
  return ar_path_parse(p,f->kind==F_RECT?"fill M 0 0 L 10000 0 L 10000 10000 L 0 10000 Z":
  "fill M 10000 5000 C 10000 7761 7761 10000 5000 10000 C 2239 10000 0 7761 0 5000 C 0 2239 2239 0 5000 0 C 7761 0 10000 2239 10000 5000 Z");
 }
