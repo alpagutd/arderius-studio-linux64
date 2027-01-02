@@ -57,6 +57,26 @@ with tempfile.TemporaryDirectory(prefix="ard-piano-pty-") as tmp:
         t.exit()
 print("PASS: real terminal part creation, Piano Roll insert/transpose/velocity/undo/redo, Esc and part move")
 
+# Shared context palette is actually rendered on a wide terminal. Exercise
+# its note command through the same dispatcher used by mouse buttons.
+with tempfile.TemporaryDirectory(prefix="ard-daw-tools-pty-") as tmp:
+    doc = Path(tmp)/"session.arm"
+    subprocess.run([str(fixture),"--fixture",str(doc)],check=True)
+    original=doc.read_bytes()
+    with Terminal(binary,doc,tmp,rows=32,cols=110) as t:
+        t.wait_screen("PART TOOLS")
+        t.send(b"\x1b[B");t.pump(.2)
+        t.send(b"\t");t.pump(.2)
+        t.send(b"\x1bOS");t.wait_screen("NOTE TOOLS")
+        t.wait_screen("All pitch +1")
+        t.send(b"\x1bn");t.pump(.3);t.send(b"p")
+        t.wait_screen("All notes updated")
+        t.send(b"\x1a");t.pump(.2);t.send(b"\x19");t.pump(.2)
+        t.send(b"\x1bOQ");t.wait_until(lambda:doc.read_bytes()!=original,"batch pitch saved")
+        subprocess.run([str(fixture),"--check-tools",str(doc)],check=True)
+        t.exit()
+print("PASS: real terminal DAW tool palettes, atomic pitch edit, undo/redo and save")
+
 with tempfile.TemporaryDirectory(prefix="ard-audio-pty-") as tmp:
     doc = Path(tmp)/"session.arm"
     source = Path(tmp)/"source.wav"

@@ -4,9 +4,19 @@ class PianoRoll : public TView {
     uint32_t tick=0,origin=0;
     unsigned key=60,topKey=72,division=4,zoomCells=2,velocity=96;
     static constexpr int ruler=9;
+    ArWorkspace noteWorkspace=AR_WORKSPACE_INIT(AR_WS_RIGHT,0,20,0);
+    int dockWidth()const{return size.x>=84?ar_ws_extent(&noteWorkspace,AR_WS_RIGHT,size.x,64,16):0;}
+    int canvasWidth()const{return size.x-dockWidth();}
+    unsigned toolsFlags()const{unsigned f=daw_session_flags(s);ArPart *p=part();if(p){f|=AR_DAW_HAS_PART;if(p->notes.count)f|=AR_DAW_HAS_NOTES;}return f;}
+    void drawTools(){
+        int w=dockWidth();if(!w)return;int x=canvasWidth();size_t n;const ArDawTool *tools=ar_daw_tools(1,&n);unsigned flags=toolsFlags();
+        for(int y=2;y<size.y-2;y++){TDrawBuffer b;const char *label=y==2?"NOTE TOOLS":y-3<(int)n?tools[y-3].label:"";
+            TColorAttr c=y==2?bar:(y-3<(int)n&&ar_daw_tool_enabled(tools+y-3,flags)?selected:muted);
+            b.moveChar(0,' ',c,w);b.moveStr(1,tv(label),c,w-1);writeLine(x,y,w,1,b);}
+    }
     int rows()const{return std::min(128,std::max(1,size.y-4));}
     uint32_t grid()const{return std::max(1u,static_cast<unsigned>(s.song.ppqn)/division);}
-    unsigned columns()const{return static_cast<unsigned>(std::max(1,size.x-ruler))/zoomCells+1;}
+    unsigned columns()const{return static_cast<unsigned>(std::max(1,canvasWidth()-ruler))/zoomCells+1;}
     void line(int y,const std::string &text,TColorAttr color){
         if(y<0||y>=size.y||size.x<=0)return;
         TDrawBuffer b;b.moveChar(0,' ',color,size.x);b.moveStr(0,tv(text),color,size.x);writeLine(0,y,size.x,1,b);
@@ -41,6 +51,14 @@ public:
         ArPart *p=part();if(p&&p->notes.count){tick=p->notes.notes[0].start;key=p->notes.notes[0].key;}
     }
     ArPart *part()const{return ar_part(&s.song,id);}
+    void toggleTools(){ar_ws_toggle(&noteWorkspace,AR_WS_RIGHT);ensure();drawView();}
+    void transformAll(int pitch,int velocity){
+        if(!part())return;
+        bool ok=s.editSong([&]{return ar_song_transform_notes(&s.song,id,nullptr,0,0,pitch,0,velocity)!=0;});
+        status=ok?"All notes updated (one Undo)":"Part edit rejected: note boundary or collision";
+        if(ok&&pitch)key=static_cast<unsigned>(std::max(0,std::min(127,static_cast<int>(key)+pitch)));
+        ensure();drawView();
+    }
     void setGrid(unsigned d){division=d;ensure();drawView();}
     void zoom(bool in){zoomCells=in?std::min(8u,zoomCells*2):std::max(1u,zoomCells/2);ensure();drawView();}
     void quantize(){
@@ -83,7 +101,7 @@ public:
         line(0,safe(btext),bar);
         size_t n=hit();std::snprintf(btext,sizeof btext,"Tick %u / %u | Pitch %u | Velocity %u | Grid 1/%u | Notes %zu",tick,p->length,key,n==SIZE_MAX?velocity:p->notes.notes[n].velocity,division*4,p->notes.count);line(1,btext,field);
         static const char *names[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
-        const unsigned width=static_cast<unsigned>(size.x-ruler);
+        const unsigned width=static_cast<unsigned>(canvasWidth()-ruler);
         const uint64_t span=(static_cast<uint64_t>(width)+zoomCells-1)/zoomCells*grid(),end=static_cast<uint64_t>(origin)+span;
         for(int y=0;y<rows();y++){
             int pitch=static_cast<int>(topKey)-y;
@@ -112,12 +130,14 @@ public:
             writeLine(0,y+2,size.x,1,b);
         }
         for(int y=rows()+2;y<size.y-2;y++)line(y,"",field);
+        drawTools();
         line(size.y-2,"Ctrl+arrows move | Shift+Left/Right length | +/- velocity | Del remove",field);
         line(size.y-1,s.transportActive?s.transport:status,bar);
     }
     void handleEvent(TEvent &e)override{
         if(e.what==evMouseDown){
             TPoint q=makeLocal(e.mouse.where);ArPart *p=part();
+            if(dockWidth()&&q.x>=canvasWidth()&&q.y>=2&&q.y<size.y-2){if(ushort cmd=daw_palette_hit(q.y-3,1,toolsFlags())){TEvent ev{};ev.what=evCommand;ev.message.command=cmd;putEvent(ev);}clearEvent(e);return;}
             if(p&&q.x>=ruler&&q.y>=2&&q.y<2+rows()&&q.y-2<=static_cast<int>(topKey)){
                 uint64_t at=static_cast<uint64_t>(origin)+static_cast<uint64_t>((q.x-ruler)/zoomCells)*grid();
                 if(at<p->length){

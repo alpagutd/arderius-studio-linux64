@@ -57,6 +57,16 @@ int main(void){
     command(7,MM_ADD_PART);assert(song.count==1&&mpart);
     command(7,MM_PIANO);assert(piano);
     click_at(130,150+YOFF);assert(ar_part(&song,mpart)->notes.count==1);
+    unsigned original_pitch=ar_part(&song,mpart)->notes.notes[0].key;
+    int dock=midi_dock_start();assert(midi_dock_width()>0);
+    click_at(dock+30,157+2*28+10+YOFF);
+    assert(ar_part(&song,mpart)->notes.notes[0].key==original_pitch+1);
+    click_at(dock+30,157+8*28+10+YOFF);
+    assert(ar_part(&song,mpart)->notes.notes[0].key==original_pitch);
+    click_at(dock+30,157+9*28+10+YOFF);
+    assert(ar_part(&song,mpart)->notes.notes[0].key==original_pitch+1);
+    click_at(720,80+YOFF);assert(!midi_dock_width());
+    click_at(720,80+YOFF);assert(midi_dock_width()>0);
     command(2,MM_MIXER);assert(unified_mode==4&&!midi_mode);
     /* route one audio track and one MIDI channel from the common mixer */
     click_at(20,157+YOFF);assert(tl.mute&1);

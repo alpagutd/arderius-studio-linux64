@@ -21,6 +21,11 @@ int ar_song_note(ArSong *s,uint32_t id,AmNote n);
 size_t ar_song_note_at(const ArSong *s,uint32_t id,uint32_t tick,unsigned key);
 int ar_song_note_update(ArSong *s,uint32_t id,size_t index,AmNote note);
 int ar_song_note_remove(ArSong *s,uint32_t id,size_t index);
+/* Atomically transform the selected note indices; NULL means every note.
+ * Reject overlap, invalid bounds and duplicate/out-of-range indices.
+ * Velocity changes saturate at 1..127. Selection indices stay stable. */
+int ar_song_transform_notes(ArSong *s,uint32_t id,const size_t *indices,size_t count,
+                            int64_t tick_delta,int pitch_delta,int64_t length_delta,int velocity_delta);
 int ar_song_quantize(ArSong *s,uint32_t id,uint32_t grid);
 int ar_song_flatten(AmMidi *out,const ArSong *s);
 int ar_song_import_midi(ArSong *out,const char *path);

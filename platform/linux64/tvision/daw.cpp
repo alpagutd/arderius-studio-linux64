@@ -24,6 +24,7 @@ extern "C" {
 #include "../../../studio-preview/media-workspace-next/core/resources.h"
 }
 #include "ui.h"
+#include "../../../studio-preview/media-workspace-next/media/core/daw_palette.h"
 #include "../vst3/catalog.h"
 #include "../vst3/rack.h"
 #include "../audio_playback.h"
@@ -38,7 +39,7 @@ extern "C" {
 #include <unistd.h>
 namespace {
 using namespace ard_tv;
-enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset };
+enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset,cToolPanel,cAllPitchUp,cAllPitchDown,cAllVelocityUp,cAllVelocityDown };
 struct Session {
     ArTimeline timeline;ArSong song;ard_vst3::Rack rack;ArHistory history;ArSessionTarget target{&timeline,&song};
     std::string path,transport;bool dirty=false,transportActive=false;uint64_t transportSample=0;
@@ -75,6 +76,26 @@ struct Session {
     }
 };
 const TColorAttr bar=0x1F, field=0x07, audio=0x09, midi=0x0A, selected=0x6F, muted=0x08;
+static ushort daw_tool_command(ArDawAction action){
+    switch(action){
+    case AR_DAW_ADD:return cPartAdd;case AR_DAW_EDIT:case AR_DAW_ARRANGE:return cPiano;
+    case AR_DAW_DUP:return cPartDuplicate;case AR_DAW_DELETE:return cPartDelete;
+    case AR_DAW_MIXER:return cMixer;case AR_DAW_UNDO:return cUndo;case AR_DAW_REDO:return cRedo;
+    case AR_DAW_QUANTIZE:return cQuantize;case AR_DAW_PITCH_UP:return cAllPitchUp;
+    case AR_DAW_PITCH_DOWN:return cAllPitchDown;case AR_DAW_VEL_UP:return cAllVelocityUp;
+    case AR_DAW_VEL_DOWN:return cAllVelocityDown;case AR_DAW_IMPORT:return cAudioImport;
+    case AR_DAW_PLAY:return cTransport;case AR_DAW_ZOOM_IN:return cZoomIn;case AR_DAW_ZOOM_OUT:return cZoomOut;
+    }
+    return 0;
+}
+static unsigned daw_session_flags(const Session &s){
+    return (s.history.cursor?AR_DAW_CAN_UNDO:0)|(s.history.cursor<s.history.count?AR_DAW_CAN_REDO:0)|
+           (s.transportActive||ar_session_duration(&s.timeline,&s.song)?AR_DAW_CAN_PLAY:0);
+}
+static ushort daw_palette_hit(int row,int piano,unsigned flags){
+    size_t n;const ArDawTool *tools=ar_daw_tools(piano,&n);
+    return row>=0&&static_cast<size_t>(row)<n&&ar_daw_tool_enabled(tools+row,flags)?daw_tool_command(tools[row].id):0;
+}
 #include "daw_piano.h"
 #include "daw_audio.h"
 #include "daw_vst3.h"
@@ -84,11 +105,25 @@ class Arrangement : public TView {
     Session &s;
     unsigned first=0;uint64_t origin=0;uint32_t cursor=0;
     unsigned scale=4;
-    ArWorkspace trackWorkspace=AR_WORKSPACE_INIT(AR_WS_LEFT,0,0,0);
+    ArWorkspace trackWorkspace=AR_WORKSPACE_INIT(AR_WS_LEFT|AR_WS_RIGHT,0,20,0);
+    int dockWidth()const{return size.x>=84?ar_ws_extent(&trackWorkspace,AR_WS_RIGHT,size.x,64,16):0;}
+    int canvasWidth()const{return size.x-dockWidth();}
+    unsigned toolsFlags(){
+        unsigned f=daw_session_flags(s);ArLaneKind kind;
+        if(ar_track_route(id,&kind,nullptr))f|=kind==AR_LANE_MIDI?AR_DAW_MIDI_LANE:AR_DAW_AUDIO_LANE;
+        ArPart *p=part();if(p){f|=AR_DAW_HAS_PART|AR_DAW_CAN_EDIT;if(p->notes.count)f|=AR_DAW_HAS_NOTES;}
+        if(audioClip())f|=AR_DAW_CAN_EDIT;return f;
+    }
+    void drawTools(){
+        int w=dockWidth();if(!w)return;int x=canvasWidth();size_t n;const ArDawTool *tools=ar_daw_tools(0,&n);unsigned flags=toolsFlags();
+        for(int y=2;y<size.y-2;y++){TDrawBuffer b;b.moveChar(0,' ',field,w);const char *label=y==2?"PART TOOLS":y-3<(int)n?tools[y-3].label:"";
+            TColorAttr c=y==2?bar:(y-3<(int)n&&ar_daw_tool_enabled(tools+y-3,flags)?selected:muted);
+            b.moveChar(0,' ',c,w);b.moveStr(1,tv(label),c,w-1);writeLine(x,y,w,1,b);}
+    }
     int gutter()const{
         ArWorkspace layout=trackWorkspace;
         if(!layout.preferred[0])layout.preferred[0]=std::min(28,std::max(15,size.x/3));
-        int w=ar_ws_extent(&layout,AR_WS_LEFT,size.x,16,8);
+        int w=ar_ws_extent(&layout,AR_WS_LEFT,canvasWidth(),16,8);
         return w?w:std::min(6,std::max(1,size.x));
     }
     int rows()const{return std::max(1,size.y-4);}
@@ -104,12 +139,12 @@ class Arrangement : public TView {
         if(r<0){id=s.timeline.layout.order[0];r=0;}
         if((unsigned)r<first)first=(unsigned)r;
         else if(r>=static_cast<int>(first)+rows())first=(unsigned)(r-rows()+1);
-        uint64_t span=step()*static_cast<unsigned>(std::max(1,size.x-gutter()));
+        uint64_t span=step()*static_cast<unsigned>(std::max(1,canvasWidth()-gutter()));
         if(cursor<origin)origin=cursor/step()*step();
         else if(cursor>=origin+span)origin=cursor/step()*step()-span+step();
     }
     void drawClip(TDrawBuffer &b,uint64_t a,uint64_t z,char ch,TColorAttr color){
-        int w=size.x-gutter();uint64_t st=step(),end=origin+st*static_cast<unsigned>(std::max(0,w));
+        int w=canvasWidth()-gutter();uint64_t st=step(),end=origin+st*static_cast<unsigned>(std::max(0,w));
         if(w<=0||z<=origin||a>=end||z<=a)return;
         int left=static_cast<int>((std::max(a,origin)-origin)/st);
         int right=static_cast<int>((std::min(z,end)-origin+st-1)/st);
@@ -120,6 +155,7 @@ public:
     std::string status="Up/Down select | Ctrl+Up/Down or drag track name to reorder";
     Arrangement(const TRect &r,Session &ss):TView(r),s(ss){options|=ofSelectable;growMode=gfGrowHiX|gfGrowHiY;eventMask|=evMouseDown;}
     void windowAction(ushort c){
+        if(c==cToolPanel){ar_ws_toggle(&trackWorkspace,AR_WS_RIGHT);status=dockWidth()?"DAW tools visible":"DAW tools hidden (wide terminal required)";ensure();drawView();return;}
         if(c==cTrackPanel)ar_ws_toggle(&trackWorkspace,AR_WS_LEFT);
         else if(c==cTrackFocus)ar_ws_focus(&trackWorkspace);
         else if(c==cTrackReset)ar_ws_reset(&trackWorkspace);
@@ -264,22 +300,24 @@ public:
             b.moveChar(0,' ',lane==id?selected:color,gutter());
             std::snprintf(info,sizeof info,"%02u %c%c %s",pos+1,a?'A':'M',(m&(1u<<slot))?'m':(so&(1u<<slot))?'s':' ',s.timeline.layout.names[lane-1]);
             b.moveStr(0,tv(safe(info)),lane==id?selected:color,gutter()-1);
-            for(int x=gutter();x<size.x;x++)b.moveChar(x,(origin+static_cast<uint64_t>(x-gutter())*step())%s.song.ppqn==0?'|':'.',field,1);
+            for(int x=gutter();x<canvasWidth();x++)b.moveChar(x,(origin+static_cast<uint64_t>(x-gutter())*step())%s.song.ppqn==0?'|':'.',field,1);
             if(a){
                 for(size_t i=0;i<s.timeline.count;i++){const ArClip &c=s.timeline.clips[i];if(c.track==slot){uint64_t start=ar_session_tick(&s.song,c.start),end=ar_session_tick(&s.song,c.start+c.len);drawClip(b,start,std::max(start+1,end),c.kind==AR_VIDEO?'#':'=',activeAudio==&c?selected:color);}}
             }else{
                 for(size_t i=0;i<s.song.count;i++){const ArPart &p=s.song.parts[i];if(p.track==slot)drawClip(b,p.start,static_cast<uint64_t>(p.start)+p.length,'+',activePart==&p?selected:color);}
             }
-            if(lane==id&&cursor>=origin){uint64_t x=(cursor-origin)/step();if(x<static_cast<unsigned>(size.x-gutter()))b.moveChar(gutter()+static_cast<int>(x),'|',selected,1);}
-            if(s.transportActive){uint64_t play=ar_session_tick(&s.song,s.transportSample);if(play>=origin){uint64_t x=(play-origin)/step();if(x<static_cast<unsigned>(size.x-gutter()))b.moveChar(gutter()+static_cast<int>(x),'>',TColorAttr(0x0E),1);}}
+            if(lane==id&&cursor>=origin){uint64_t x=(cursor-origin)/step();if(x<static_cast<unsigned>(canvasWidth()-gutter()))b.moveChar(gutter()+static_cast<int>(x),'|',selected,1);}
+            if(s.transportActive){uint64_t play=ar_session_tick(&s.song,s.transportSample);if(play>=origin){uint64_t x=(play-origin)/step();if(x<static_cast<unsigned>(canvasWidth()-gutter()))b.moveChar(gutter()+static_cast<int>(x),'>',TColorAttr(0x0E),1);}}
             writeLine(0,y,size.x,1,b);
         }
+        drawTools();
         line(size.y-2,"A = Audio   M = MIDI   = Audio clip   + MIDI part   # Video placeholder",field);
         line(size.y-1,s.transportActive?s.transport:status,bar);
     }
     void handleEvent(TEvent &e)override{
         if(e.what==evMouseDown){
             TPoint p=makeLocal(e.mouse.where);
+            if(dockWidth()&&p.x>=canvasWidth()&&p.y>=2&&p.y<size.y-2){if(ushort cmd=daw_palette_hit(p.y-3,0,toolsFlags())){TEvent ev{};ev.what=evCommand;ev.message.command=cmd;putEvent(ev);}clearEvent(e);return;}
             if(p.y>=2&&p.y<2+rows()&&first+static_cast<unsigned>(p.y-2)<AR_LANES){
                 id=s.timeline.layout.order[first+p.y-2];
                 if(p.x>=gutter()){
@@ -380,6 +418,8 @@ class DawApp:public TApplication{
         for(ushort c=cTrackPanel;c<=cTrackReset;c++){if(editing())disableCommand(c);else enableCommand(c);}
         for(ushort c=cPartAdd;c<=cPartLonger;c++){if(editing())disableCommand(c);else enableCommand(c);}
         for(ushort c=cNoteAdd;c<=cGrid32;c++){if(piano)enableCommand(c);else disableCommand(c);}
+        for(ushort c=cAllPitchUp;c<=cAllVelocityDown;c++){if(piano)enableCommand(c);else disableCommand(c);}
+        if(!editing()||piano)enableCommand(cToolPanel);else disableCommand(cToolPanel);
         for(ushort c=cRename;c<=cMoveDown;c++){if(editing())disableCommand(c);else enableCommand(c);}
         if(editing())disableCommand(cAudioImport);else enableCommand(cAudioImport);
         for(ushort c=cAudioSplit;c<=cAudioControls;c++){if(wave)enableCommand(c);else disableCommand(c);}
@@ -485,10 +525,12 @@ public:
             *new TMenuItem("Move Insert Up...",cFxUp,kbNoKey)+*new TMenuItem("Move Insert Down...",cFxDown,kbNoKey)+newLine()+
             *new TMenuItem("~S~ave Rack...",cFxSave,kbNoKey)+*new TMenuItem("~L~oad Rack...",cFxLoad,kbNoKey)+
             *new TSubMenu("~N~ote",kbAltN)+*new TMenuItem("Insert Note",cNoteAdd,kbNoKey)+*new TMenuItem("Delete Note",cNoteDelete,kbNoKey)+*new TMenuItem("Quantize Part",cQuantize,kbCtrlQ)+newLine()+
+            *new TMenuItem("~P~itch all +1",cAllPitchUp,kbNoKey)+*new TMenuItem("All pitches -1",cAllPitchDown,kbNoKey)+
+            *new TMenuItem("All velocities +",cAllVelocityUp,kbNoKey)+*new TMenuItem("All velocities -",cAllVelocityDown,kbNoKey)+newLine()+
             *new TMenuItem("Grid 1/4",cGrid4,kbNoKey)+*new TMenuItem("Grid 1/8",cGrid8,kbNoKey)+*new TMenuItem("Grid 1/16",cGrid16,kbNoKey)+*new TMenuItem("Grid 1/32",cGrid32,kbNoKey)+
             *new TSubMenu("~E~dit",kbAltE)+*new TMenuItem("Undo",cUndo,kbCtrlZ)+*new TMenuItem("Redo",cRedo,kbCtrlY)+
             *new TSubMenu("~V~iew",kbAltV)+*new TMenuItem("Zoom In",cZoomIn,kbNoKey)+*new TMenuItem("Zoom Out",cZoomOut,kbNoKey)+
-            *new TSubMenu("~W~indow",kbAltW)+*new TMenuItem("~T~oggle Track Names",cTrackPanel,kbNoKey)+*new TMenuItem("Wider Track Pane",cTrackGrow,kbNoKey)+*new TMenuItem("Narrower Track Pane",cTrackShrink,kbNoKey)+*new TMenuItem("Focus Timeline",cTrackFocus,kbNoKey)+*new TMenuItem("Reset Workspace",cTrackReset,kbNoKey)+
+            *new TSubMenu("~W~indow",kbAltW)+*new TMenuItem("~T~oggle Track Names",cTrackPanel,kbNoKey)+*new TMenuItem("Wider Track Pane",cTrackGrow,kbNoKey)+*new TMenuItem("Narrower Track Pane",cTrackShrink,kbNoKey)+*new TMenuItem("Focus Timeline",cTrackFocus,kbNoKey)+*new TMenuItem("Reset Workspace",cTrackReset,kbNoKey)+*new TMenuItem("DAW Tools Palette",cToolPanel,kbNoKey)+
             *new TSubMenu("~H~elp",kbAltH)+*new TMenuItem("Keys...",cHelp,kbF1));
     }
     static TStatusLine *initStatusLine(TRect r){
@@ -530,6 +572,10 @@ public:
         case cPartShorter:if(!editing())view->movePart(-1,true);break;case cPartLonger:if(!editing())view->movePart(1,true);break;
         case cNoteAdd:if(piano)piano->add(false);break;case cNoteDelete:if(piano)piano->remove();break;
         case cQuantize:if(piano)piano->quantize();break;
+        case cAllPitchUp:case cAllPitchDown:case cAllVelocityUp:case cAllVelocityDown:
+            if(piano)piano->transformAll(e.message.command==cAllPitchUp?1:e.message.command==cAllPitchDown?-1:0,
+                e.message.command==cAllVelocityUp?5:e.message.command==cAllVelocityDown?-5:0);break;
+        case cToolPanel:if(piano)piano->toggleTools();else if(!editing())view->windowAction(cToolPanel);break;
         case cGrid4:case cGrid8:case cGrid16:case cGrid32:if(piano)piano->setGrid(1u<<(e.message.command-cGrid4));break;
         case cHelp:messageBox(mixer?"Mixer: Left/Right selects a strip. Up/Down gain, Shift for fine steps, Enter exact controls, [/] pan, J/K send, M mute, S solo, Ctrl+Left/Right reorder. F8 measures actual PCM at arrangement cursor; export WAV via Mixer menu. AUX and MASTER are pinned. F5 starts/stops ALSA playback; live mixer controls update per block. Arrangement edits apply on restart.":wave?"Audio Editor: Left/Right seek; Shift+arrows fine seek; I/O mark range, T trims; S splits; +/- gain; F/G fades; Ctrl+Left/Right moves clip. Audio menu offers clip controls. Esc returns.":piano?"Piano Roll: arrows navigate, Space toggles notes, Insert/Delete add/remove. Ctrl+arrows move pitch or time; Shift+Left/Right changes length; +/- velocity. Note menu changes grid and quantizes. Esc returns.":"Arrangement: Up/Down select; Ctrl+Up/Down reorders. Left/Right moves time cursor. Insert creates MIDI part, Tab selects next part, F4 opens Piano Roll. Ctrl+Left/Right moves part; Shift+Left/Right resizes. Ctrl+Z/Y undo/redo. F5 starts/stops ALSA playback from cursor; Transport menu sets device and latency.",mfInformation|mfOKButton);break;
         default:return;

@@ -18,6 +18,20 @@ int main(void){
     assert(!ar_song_note(&s,a,(AmNote){1910,20,65,80,0}));assert(ar_song_note(&s,c,(AmNote){0,120,72,90,0}));
     assert(ar_song_clone(&b,&s)&&ar_song_quantize(&s,a,120)&&ar_part(&s,a)->notes.notes[0].start==0);
     assert(ar_song_record(&h,&s,&b));assert(ar_history_undo(&h,&s)&&ar_part(&s,a)->notes.notes[0].start==13);assert(ar_history_redo(&h,&s)&&ar_part(&s,a)->notes.notes[0].start==0);
+    /* Batch edits are atomic, including collisions with unselected notes. */
+    assert(ar_song_note(&s,a,(AmNote){0,120,61,95,0}));
+    size_t one=0,bad=7,duplicate[]={0,0};
+    assert(!ar_song_transform_notes(&s,a,&one,1,0,1,0,0));
+    assert(!ar_song_transform_notes(&s,a,&bad,1,0,1,0,0));
+    assert(!ar_song_transform_notes(&s,a,duplicate,2,0,1,0,0));
+    assert(ar_part(&s,a)->notes.notes[0].key==60);
+    assert(ar_song_clone(&b,&s));
+    assert(ar_song_transform_notes(&s,a,NULL,0,0,1,0,200));
+    assert(ar_part(&s,a)->notes.notes[0].key==61&&ar_part(&s,a)->notes.notes[0].velocity==127);
+    assert(ar_song_record(&h,&s,&b)&&ar_history_undo(&h,&s));
+    assert(ar_part(&s,a)->notes.notes[0].key==60&&ar_part(&s,a)->notes.notes[0].velocity==80);
+    assert(ar_history_redo(&h,&s)&&ar_part(&s,a)->notes.notes[1].key==62);
+    assert(ar_history_undo(&h,&s)&&ar_song_note_remove(&s,a,1));
     uint32_t dup=ar_song_duplicate(&s,a,0,1920);assert(dup&&ar_part(&s,dup)->notes.count==1);assert(ar_song_resize(&s,dup,960));
     assert(ar_song_save(&s,"test.ams",0)&&!ar_song_save(&s,"test.ams",0));assert(ar_song_load(&t,"test.ams")&&t.count==3&&t.ppqn==480);
     FILE *f=fopen("bad.ams","wb");assert(f);fputs("ARDMID01",f);fclose(f);assert(!ar_song_load(&t,"bad.ams")&&t.count==3);

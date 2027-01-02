@@ -74,6 +74,32 @@ int ar_song_note_update(ArSong *s,uint32_t id,size_t index,AmNote n){
 int ar_song_note_remove(ArSong *s,uint32_t id,size_t index){
     ArPart *p=ar_part(s,id);return p&&am_midi_remove(&p->notes,index);
 }
+int ar_song_transform_notes(ArSong *s,uint32_t id,const size_t *indices,size_t count,
+                            int64_t tick_delta,int pitch_delta,int64_t length_delta,int velocity_delta){
+    ArPart *p=s?ar_part(s,id):NULL;
+    if(!p||!p->notes.count||tick_delta<-(int64_t)UINT32_MAX||tick_delta>UINT32_MAX||
+       length_delta<-(int64_t)UINT32_MAX||length_delta>UINT32_MAX||pitch_delta < -127||pitch_delta>127)return 0;
+    if(!indices)count=p->notes.count;
+    if(!count||count>p->notes.count)return 0;
+    AmMidi m;if(!clone_notes(&m,&p->notes))return 0;
+    int ok=1;
+    for(size_t j=0;j<count&&ok;j++){
+        size_t i=indices?indices[j]:j;if(i>=m.count){ok=0;break;}
+        if(indices)for(size_t k=0;k<j;k++)if(indices[k]==i){ok=0;break;}
+        if(!ok)break;
+        AmNote n=m.notes[i];int64_t start=(int64_t)n.start+tick_delta,len=(int64_t)n.length+length_delta;
+        int pitch=(int)n.key+pitch_delta;int64_t vel=(int64_t)n.velocity+velocity_delta;
+        if(start<0||start>=p->length||len<1||len>p->length-start||pitch<0||pitch>127){ok=0;break;}
+        n.start=(uint32_t)start;n.length=(uint32_t)len;n.key=(uint8_t)pitch;
+        n.velocity=(uint8_t)(vel<1?1:vel>127?127:vel);m.notes[i]=n;
+    }
+    for(size_t i=0;i<m.count&&ok;i++)for(size_t j=0;j<i;j++){
+        AmNote a=m.notes[i],b=m.notes[j];
+        if(a.key==b.key&&a.start<b.start+b.length&&b.start<a.start+a.length){ok=0;break;}
+    }
+    if(!ok){am_midi_free(&m);return 0;}
+    am_midi_free(&p->notes);p->notes=m;return 1;
+}
 int ar_song_quantize(ArSong *s,uint32_t id,uint32_t grid){ArPart *p=ar_part(s,id);if(!p)return 0;AmMidi n;if(!clone_notes(&n,&p->notes))return 0;if(!am_midi_quantize(&n,grid)){am_midi_free(&n);return 0;}for(size_t i=0;i<n.count;i++)if(!note_valid(n.notes[i],p->length)){am_midi_free(&n);return 0;}am_midi_free(&p->notes);p->notes=n;return 1;}
 uint32_t ar_song_duration(const ArSong *s){uint32_t end=0;for(size_t i=0;i<s->count;i++){uint32_t n=s->parts[i].start+s->parts[i].length;if(n>end)end=n;}return end;}
 int ar_song_flatten(AmMidi *out,const ArSong *s){

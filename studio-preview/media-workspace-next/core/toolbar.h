@@ -104,6 +104,9 @@ static inline ArToolIcon ar_tool_name(const char *s){
  {"Left",AR_TI_BACK},{"Right",AR_TI_NEXT},{"Go start",AR_TI_BACK},{"Go end",AR_TI_NEXT},{"Loop",AR_TI_LOOP},{"Split",AR_TI_SPLIT},
  {"Text color",AR_TI_COLOR},{"Select all",AR_TI_SELECT},{"All",AR_TI_SELECT},{"Mark A",AR_TI_FLAG},{"Mark B",AR_TI_FLAG},
  {"Home",AR_TI_HOME},{"Demo",AR_TI_NEW},{"Sum",AR_TI_SUM},{"Avg",AR_TI_AVG},{"fx Edit",AR_TI_FORMULA},{"Import .ars",AR_TI_OPEN},
+ {"DAW tools",AR_TI_SETTINGS},{"Hide tools",AR_TI_SETTINGS},{"Open editor",AR_TI_MIDI},{"Arrangement",AR_TI_TABLE},
+ {"Copy part",AR_TI_COPY},{"Delete part",AR_TI_DELETE},{"Import audio",AR_TI_AUDIO},{"Play / Stop",AR_TI_PLAY},
+ {"All pitch +1",AR_TI_PLUS},{"All pitch -1",AR_TI_MINUS},{"All velocity+",AR_TI_PLUS},{"All velocity-",AR_TI_MINUS},
  {"Add part",AR_TI_PLUS},{"Arrange",AR_TI_TABLE},{"Quantize",AR_TI_CHECK},{"Length",AR_TI_SIZE},{"Gray",AR_TI_EFFECT},{"Bright",AR_TI_EFFECT},{"Bright+",AR_TI_EFFECT},{"Contrast",AR_TI_EFFECT},{"Invert",AR_TI_EFFECT},{"Flip X",AR_TI_EFFECT},
  {"Benchmark",AR_TI_SETTINGS},{"Run benchmark",AR_TI_SETTINGS},{"Back to mixer",AR_TI_BACK},{"Back to MIDI",AR_TI_BACK},{"Rescan",AR_TI_LOOP}
  };

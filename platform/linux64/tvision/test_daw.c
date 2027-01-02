@@ -26,6 +26,10 @@ int main(int argc,char **argv){
     }else if(argc==3&&!strcmp(argv[1],"--check")){
         assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
         assert(t.layout.order[0]==ar_track_id(AR_LANE_MIDI,0)&&t.layout.order[1]==ar_track_id(AR_LANE_AUDIO,0));
+    }else if(argc==3&&!strcmp(argv[1],"--check-tools")){
+        assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
+        assert(s.parts[0].notes.notes[0].key==61);
+        puts("PASS: palette batch transform persisted");
     }else if(argc==3&&!strcmp(argv[1],"--check-mixer")){
         assert(ar_session_load(&t,&s,argv[2])&&t.count==2&&s.count==1);
         unsigned a=ar_track_id(AR_LANE_AUDIO,0),m=ar_track_id(AR_LANE_MIDI,0);
