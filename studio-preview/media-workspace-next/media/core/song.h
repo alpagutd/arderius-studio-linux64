@@ -5,7 +5,11 @@
 #include "../../core/fileio.h"
 #include "timeline.h"
 typedef struct {uint32_t id,track,start,length;AmMidi notes;} ArPart;
-typedef struct {ArPart *parts;size_t count,capacity;uint32_t next,tempo,mute,solo;uint16_t ppqn;} ArSong;
+typedef struct {ArPart *parts;size_t count,capacity;uint32_t next,tempo,mute,solo;uint16_t ppqn;AmTempoMap timing;} ArSong;
+uint32_t ar_song_tempo_at(const ArSong *s,uint32_t tick);
+int ar_song_tempo_set(ArSong *s,uint32_t tick,uint32_t tempo);
+int ar_song_tempo_adjust(ArSong *s,uint32_t tick,int delta_bpm);
+int ar_song_tempo_remove(ArSong *s,uint32_t tick);
 void ar_song_init(ArSong *s);
 void ar_song_free(ArSong *s);
 int ar_song_clone(ArSong *out,const ArSong *s);

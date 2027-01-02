@@ -39,7 +39,7 @@ extern "C" {
 #include <unistd.h>
 namespace {
 using namespace ard_tv;
-enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset,cToolPanel,cAllPitchUp,cAllPitchDown,cAllVelocityUp,cAllVelocityDown };
+enum : ushort { cOpen=160,cSave,cSaveAs,cRename,cMoveUp,cMoveDown,cUndo,cRedo,cZoomIn,cZoomOut,cHelp,cNew,cQuit,cPiano,cPartAdd,cPartDelete,cPartDuplicate,cPartLeft,cPartRight,cPartShorter,cPartLonger,cNoteAdd,cNoteDelete,cQuantize,cGrid4,cGrid8,cGrid16,cGrid32,cAudioImport,cAudioSplit,cAudioTrim,cAudioControls,cVstList,cMixer,cMixMeasure,cMixExport,cMixControls,cMixMute,cMixSolo,cTransport,cStop,cAudioSetup,cFxAdd,cFxList,cFxParam,cFxBypass,cFxRemove,cFxUp,cFxDown,cFxSave,cFxLoad,cTrackPanel,cTrackFocus,cTrackGrow,cTrackShrink,cTrackReset,cToolPanel,cAllPitchUp,cAllPitchDown,cAllVelocityUp,cAllVelocityDown,cTempoUp,cTempoDown,cTempoRemove,cTempoSet };
 struct Session {
     ArTimeline timeline;ArSong song;ard_vst3::Rack rack;ArHistory history;ArSessionTarget target{&timeline,&song};
     std::string path,transport;bool dirty=false,transportActive=false;uint64_t transportSample=0;
@@ -84,6 +84,7 @@ static ushort daw_tool_command(ArDawAction action){
     case AR_DAW_QUANTIZE:return cQuantize;case AR_DAW_PITCH_UP:return cAllPitchUp;
     case AR_DAW_PITCH_DOWN:return cAllPitchDown;case AR_DAW_VEL_UP:return cAllVelocityUp;
     case AR_DAW_VEL_DOWN:return cAllVelocityDown;case AR_DAW_IMPORT:return cAudioImport;
+    case AR_DAW_TEMPO_UP:return cTempoUp;case AR_DAW_TEMPO_DOWN:return cTempoDown;case AR_DAW_TEMPO_REMOVE:return cTempoRemove;
     case AR_DAW_PLAY:return cTransport;case AR_DAW_ZOOM_IN:return cZoomIn;case AR_DAW_ZOOM_OUT:return cZoomOut;
     }
     return 0;
@@ -112,7 +113,7 @@ class Arrangement : public TView {
         unsigned f=daw_session_flags(s);ArLaneKind kind;
         if(ar_track_route(id,&kind,nullptr))f|=kind==AR_LANE_MIDI?AR_DAW_MIDI_LANE:AR_DAW_AUDIO_LANE;
         ArPart *p=part();if(p){f|=AR_DAW_HAS_PART|AR_DAW_CAN_EDIT;if(p->notes.count)f|=AR_DAW_HAS_NOTES;}
-        if(audioClip())f|=AR_DAW_CAN_EDIT;return f;
+        if(audioClip())f|=AR_DAW_CAN_EDIT;if(am_tempo_has(&s.song.timing,cursor))f|=AR_DAW_TEMPO_POINT;return f;
     }
     void drawTools(){
         int w=dockWidth();if(!w)return;int x=canvasWidth();size_t n;const ArDawTool *tools=ar_daw_tools(0,&n);unsigned flags=toolsFlags();
@@ -168,6 +169,12 @@ public:
         ensure();drawView();
     }
     uint32_t timeCursor()const{return cursor;}
+    void tempoEdit(ushort cmd){
+        unsigned bpm=60000000u/ar_song_tempo_at(&s.song,cursor);char value[32];
+        if(cmd==cTempoSet){std::snprintf(value,sizeof value,"%u",bpm);if(!ask("Tempo at cursor","BPM (20..300)",value,sizeof value))return;char tail;if(std::sscanf(value,"%u %c",&bpm,&tail)!=1||bpm<20||bpm>300){status="Invalid tempo";drawView();return;}}
+        bool ok=s.editSong([&]{if(cmd==cTempoRemove)return ar_song_tempo_remove(&s.song,cursor)!=0;if(cmd==cTempoSet)return ar_song_tempo_set(&s.song,cursor,60000000u/bpm)!=0;return ar_song_tempo_adjust(&s.song,cursor,cmd==cTempoUp?1:-1)!=0;});
+        status=ok?"Tempo map updated (Undo available)":"Tempo edit rejected";drawView();
+    }
     void selectLane(unsigned n){if(ar_track_position(&s.timeline.layout,n)>=0){id=n;ensure();}}
     void reset(){id=s.timeline.layout.order[0];first=0;origin=0;cursor=0;drawView();}
     void moveTo(unsigned p){
@@ -285,7 +292,7 @@ public:
         ensure();
         line(0,"Arderius DAW | Arrangement | "+(s.path.empty()?std::string("Untitled"):safe(s.path.c_str()))+(s.dirty?" *":""),bar);
         char info[128];uint64_t sample=0;ar_session_sample(&s.song,cursor,&sample);
-        std::snprintf(info,sizeof info,"Bar %u Beat %u | Tick %u | %.2fs | %u cells/beat | F5 Play/Stop",cursor/(4u*s.song.ppqn)+1,(cursor/s.song.ppqn)%4+1,cursor,static_cast<double>(sample)/AR_RATE,scale);
+        std::snprintf(info,sizeof info,"Bar %u Beat %u | Tick %u | %.2fs | %u BPM | %u cells/beat",cursor/(4u*s.song.ppqn)+1,(cursor/s.song.ppqn)%4+1,cursor,static_cast<double>(sample)/AR_RATE,60000000u/ar_song_tempo_at(&s.song,cursor),scale);
         line(1,info,field);
         ArPart *activePart=part();ArClip *activeAudio=audioClip();
         for(int row=0;row<rows();row++){
@@ -422,6 +429,7 @@ class DawApp:public TApplication{
         if(!editing()||piano)enableCommand(cToolPanel);else disableCommand(cToolPanel);
         for(ushort c=cRename;c<=cMoveDown;c++){if(editing())disableCommand(c);else enableCommand(c);}
         if(editing())disableCommand(cAudioImport);else enableCommand(cAudioImport);
+        for(ushort c=cTempoUp;c<=cTempoSet;c++){if(editing())disableCommand(c);else enableCommand(c);}
         for(ushort c=cAudioSplit;c<=cAudioControls;c++){if(wave)enableCommand(c);else disableCommand(c);}
         for(ushort c=cMixMeasure;c<=cMixSolo;c++){if(mixer)enableCommand(c);else disableCommand(c);}
     }
@@ -516,7 +524,7 @@ public:
             *new TMenuItem("Move Left",cPartLeft,kbNoKey)+*new TMenuItem("Move Right",cPartRight,kbNoKey)+*new TMenuItem("Shorten",cPartShorter,kbNoKey)+*new TMenuItem("Lengthen",cPartLonger,kbNoKey)+
             *new TSubMenu("~A~udio",kbAltA)+*new TMenuItem("Import WAV...",cAudioImport,kbNoKey)+*new TMenuItem("Split at Cursor",cAudioSplit,kbNoKey)+*new TMenuItem("Trim to Range",cAudioTrim,kbNoKey)+*new TMenuItem("Clip Controls...",cAudioControls,kbNoKey)+
             *new TMenuItem("Find VST3 Plug-ins...",cVstList,kbNoKey)+
-            *new TSubMenu("T~r~ansport",kbAltR)+*new TMenuItem("Play / Stop",cTransport,kbF5)+*new TMenuItem("Stop",cStop,kbNoKey)+*new TMenuItem("Audio Device...",cAudioSetup,kbNoKey)+
+            *new TSubMenu("T~r~ansport",kbAltR)+*new TMenuItem("Play / Stop",cTransport,kbF5)+*new TMenuItem("Stop",cStop,kbNoKey)+*new TMenuItem("Audio Device...",cAudioSetup,kbNoKey)+*new TMenuItem("~T~empo at cursor...",cTempoSet,kbNoKey)+*new TMenuItem("B~P~M + at cursor",cTempoUp,kbNoKey)+*new TMenuItem("BPM - at cursor",cTempoDown,kbNoKey)+*new TMenuItem("Remove tempo point",cTempoRemove,kbNoKey)+
             *new TSubMenu("~M~ixer",kbAltM)+*new TMenuItem("Mixer / Arrangement",cMixer,kbF7)+
             *new TMenuItem("Measure PCM Peak",cMixMeasure,kbF8)+*new TMenuItem("Channel Controls...",cMixControls,kbNoKey)+
             *new TMenuItem("Mute Channel",cMixMute,kbNoKey)+*new TMenuItem("Solo Channel",cMixSolo,kbNoKey)+*new TMenuItem("Export Mix WAV...",cMixExport,kbNoKey)+
@@ -562,6 +570,7 @@ public:
         case cTransport:togglePlayback();break;case cStop:if(playback)ar_play_stop(playback);break;case cAudioSetup:audioSetup();break;
         case cMixMeasure:if(mixer&&!s.transportActive)mixer->measure();break;case cMixExport:if(mixer)mixer->exportWav();break;
         case cMixControls:if(mixer)mixer->controls();break;case cMixMute:if(mixer)mixer->toggle(false);break;case cMixSolo:if(mixer)mixer->toggle(true);break;
+        case cTempoUp:case cTempoDown:case cTempoRemove:case cTempoSet:if(!editing()){if(playback){notice("Stop playback before editing tempo");redraw();}else view->tempoEdit(e.message.command);}break;
         case cAudioImport:if(!editing())view->importAudio();break;
         case cAudioSplit:if(wave)wave->split();break;case cAudioTrim:if(wave)wave->trim();break;case cAudioControls:if(wave)wave->controls();break;
         case cVstList:showVst3();break;

@@ -31,7 +31,12 @@ int main(int argc,char **argv){
         ArPart *part=s.parts;
         assert(part->track==0&&part->start==0&&part->notes.count==1);
         assert(part->notes.notes[0].key==83&&part->notes.notes[0].velocity==95);
+        assert(am_tempo_has(&s.timing,480)&&ar_song_tempo_at(&s,480)==60000000u/119u);
         puts("PASS: X11 palette pitch/velocity changes and undo/redo persisted");
+    }else if(argc==3&&!strcmp(argv[1],"--check-tempo")){
+        assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
+        assert(am_tempo_has(&s.timing,480)&&ar_song_tempo_at(&s,480)==60000000u/121u);
+        puts("PASS: terminal tempo map persisted");
     }else if(argc==3&&!strcmp(argv[1],"--check-tools")){
         assert(ar_session_load(&t,&s,argv[2]));verify(&t,&s);
         assert(s.parts[0].notes.notes[0].key==61);

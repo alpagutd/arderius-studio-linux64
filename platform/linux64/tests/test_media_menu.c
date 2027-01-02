@@ -67,6 +67,10 @@ int main(void){
     assert(ar_part(&song,mpart)->notes.notes[0].key==original_pitch+1);
     click_at(720,80+YOFF);assert(!midi_dock_width());
     click_at(720,80+YOFF);assert(midi_dock_width()>0);
+    mcursor=480;click_at(700,48+YOFF);assert(am_tempo_has(&song.timing,480)&&ar_song_tempo_at(&song,480)==60000000u/119u);
+    click_at(455,48+YOFF);assert(!am_tempo_has(&song.timing,480));
+    click_at(510,48+YOFF);assert(am_tempo_has(&song.timing,480));
+    click_at(455,48+YOFF);assert(!am_tempo_has(&song.timing,480));mcursor=0;
     command(2,MM_MIXER);assert(unified_mode==4&&!midi_mode);
     /* route one audio track and one MIDI channel from the common mixer */
     click_at(20,157+YOFF);assert(tl.mute&1);

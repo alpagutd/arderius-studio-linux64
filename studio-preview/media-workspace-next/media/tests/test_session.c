@@ -37,6 +37,31 @@ int main(void){
  assert(ar_add(&t,AR_VIDEO,2,0,4800,"missing-video.arv"));
  assert(ar_session_media_audio(&m,&synth,&t,&s)&&ar_mix(&m,1000,32,mix));ar_media_close(&m);
  puts("PASS: actual channel gain/pan, auxiliary return and insert, master/strip PCM peaks, mixed solo, v3 mixer roundtrip, missing video placeholder isolation");
+ /* Tempo map: sparse, sorted, exact sample conversion, legacy and new
+    project formats, MIDI meta-event roundtrip, source-independent undo. */
+ ar_timeline_free(&t);ar_song_free(&s);ar_song_free(&v);
+ id=ar_song_add(&s,0,0,1920);assert(id&&ar_song_note(&s,id,(AmNote){0,960,60,90,0}));
+ assert(ar_song_tempo_set(&s,960,250000)&&ar_song_tempo_set(&s,480,1000000));
+ assert(!ar_song_tempo_set(&s,240,0)&&!ar_song_tempo_set(&s,240,0x1000000));
+ assert(s.timing.count==2&&ar_song_tempo_at(&s,479)==500000&&ar_song_tempo_at(&s,480)==1000000);
+ assert(ar_session_sample(&s,480,&p)&&p==24000);
+ assert(ar_session_sample(&s,960,&p)&&p==72000&&ar_session_tick(&s,p)==960);
+ assert(ar_session_sample(&s,1440,&p)&&p==84000);
+ assert(ar_session_sample(&s,1920,&p)&&p==96000);
+ assert(ar_session_prepare_synth(&synth,&s)&&synth.frames==72000);
+ assert(ar_session_save(&t,&s,"tempo.arm",0)&&ar_session_load(&u,&v,"tempo.arm"));
+ assert(v.timing.count==2&&ar_session_sample(&v,1440,&p)&&p==84000);
+ assert(ar_song_save(&s,"tempo.ams",0)&&ar_song_load(&v,"tempo.ams")&&v.timing.count==2);
+ AmMidi midi;am_midi_init(&midi);assert(ar_song_flatten(&midi,&s)&&am_midi_save(&midi,"tempo.mid"));
+ assert(am_midi_render_wav(&midi,"tempo.wav",AR_RATE)&&ar_source_open(&src,AR_AUDIO,"tempo.wav")&&src.ticks==72000);ar_source_close(&src);
+ am_midi_free(&midi);assert(am_midi_load(&midi,"tempo.mid")&&midi.timing.count==2&&am_tick_sample(&midi,960,AR_RATE,&p)&&p==72000);
+ assert(am_midi_quantize(&midi,120)&&midi.timing.count==2);am_midi_free(&midi);
+ assert(ar_song_import_midi(&v,"tempo.mid")&&v.timing.count==2);
+ ArSong before;ar_song_init(&before);ArHistory h;ar_history_init(&h,1024*1024);
+ assert(ar_song_clone(&before,&s)&&ar_song_tempo_remove(&s,480)&&ar_song_record(&h,&s,&before));
+ assert(ar_session_sample(&s,960,&p)&&p==48000);assert(ar_history_undo(&h,&s)&&ar_session_sample(&s,960,&p)&&p==72000);
+ assert(ar_history_redo(&h,&s)&&!am_tempo_has(&s.timing,480));ar_history_clear(&h);ar_song_free(&before);
+ puts("PASS: tempo segments, exact sample conversion, ARM/AMS/SMF0 and WAV, atomic undo/redo");
  ar_timeline_free(&t);ar_timeline_free(&u);ar_song_free(&s);ar_song_free(&v);ar_synth_free(&synth);
  puts("PASS: single atomic session file, legacy format compatibility, corrupted-file isolation, sample/tick conversion, direct MIDI+PCM mix in WAV/AVI, no intermediate WAV and MIDI mute");
  return 0;

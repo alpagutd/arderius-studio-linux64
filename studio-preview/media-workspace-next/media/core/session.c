@@ -27,7 +27,7 @@ int ar_session_save(const ArTimeline *t,const ArSong *s,const char *path,int rep
  }
  return ar_stage_finish_checked(f,path,ok,replace,check,NULL);
 }
-int ar_session_sample(const ArSong *s,uint32_t tick,uint64_t *sample){AmMidi m={0};m.ppqn=s->ppqn;m.tempo=s->tempo;return am_tick_sample(&m,tick,AR_RATE,sample);}
+int ar_session_sample(const ArSong *s,uint32_t tick,uint64_t *sample){return s&&am_tempo_sample(&s->timing,s->tempo,s->ppqn,tick,AR_RATE,sample);}
 uint32_t ar_session_tick(const ArSong *s,uint64_t sample){
  uint32_t lo=0,hi=UINT32_MAX;while(lo<hi){uint32_t mid=lo+(uint32_t)(((uint64_t)hi-lo+1)/2);uint64_t x;if(ar_session_sample(s,mid,&x)&&x<=sample)lo=mid;else hi=mid-1;}return lo;
 }
@@ -69,7 +69,7 @@ static size_t charge(size_t n,size_t count,size_t unit){
  return count>(SIZE_MAX-n)/unit?SIZE_MAX:n+count*unit;
 }
 static size_t song_charge(const ArSong *s){
- size_t n=charge(sizeof *s,s->capacity,sizeof(ArPart));
+ size_t n=charge(sizeof *s,s->capacity,sizeof(ArPart));n=charge(n,s->timing.capacity,sizeof(AmTempoPoint));
  for(size_t i=0;i<s->count;i++)n=charge(n,s->parts[i].notes.capacity,sizeof(AmNote));
  return n;
 }

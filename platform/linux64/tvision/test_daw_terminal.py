@@ -77,6 +77,21 @@ with tempfile.TemporaryDirectory(prefix="ard-daw-tools-pty-") as tmp:
         t.exit()
 print("PASS: real terminal DAW tool palettes, atomic pitch edit, undo/redo and save")
 
+with tempfile.TemporaryDirectory(prefix="ard-tempo-pty-") as tmp:
+    doc=Path(tmp)/"session.arm"
+    subprocess.run([str(fixture),"--fixture",str(doc)],check=True)
+    original=doc.read_bytes()
+    with Terminal(binary,doc,tmp,rows=32,cols=110) as t:
+        t.wait_screen("PART TOOLS")
+        for _ in range(4):t.send(b"\x1b[C");t.pump(.12)
+        t.send(b"\x1br");t.pump(.3);t.send(b"p")
+        t.wait_screen("Tempo map updated")
+        t.send(b"\x1a");t.pump(.2);t.send(b"\x19");t.pump(.2)
+        t.send(b"\x1bOQ");t.wait_until(lambda:doc.read_bytes()!=original,"saved tempo map")
+        subprocess.run([str(fixture),"--check-tempo",str(doc)],check=True)
+        t.exit()
+print("PASS: terminal tempo control at cursor and Undo/Redo with project readback")
+
 with tempfile.TemporaryDirectory(prefix="ard-audio-pty-") as tmp:
     doc = Path(tmp)/"session.arm"
     source = Path(tmp)/"source.wav"

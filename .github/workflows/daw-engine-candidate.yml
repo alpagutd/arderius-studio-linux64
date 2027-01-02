@@ -1,7 +1,7 @@
 name: DAW engine candidate
 on:
   push:
-    branches: [daw-engine-d1]
+    branches: [daw-engine-d1, daw-engine-d2]
   workflow_dispatch:
 permissions:
   contents: read

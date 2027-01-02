@@ -23,6 +23,18 @@ The dedicated native X11 DAW test now exercises actual pointer actions,
 batch edits, Undo/Redo, dock visibility and independent .arm readback.
 The full Studio smoke is retained as a separate step.
 
+## D2.1: variable tempo map
+- Sparse, ordered tempo changes at project ticks; exact accumulated musical time
+  across segments drives the same sample conversion, MIDI synth, WAV export,
+  session playback worker and silent X11 preview. Existing 4/4 meter retained.
+- The X11 BPM buttons change the tempo at the playhead; the right dock and
+  Tvision transport menu expose tempo adjustment/removal (tick 0 sets initial BPM).
+  Changes are undoable; Tvision edits require stopping playback first.
+- Old ARDMID01 songs load unchanged. Songs with tempo points use ARDMID02 inside
+  the existing .arm wrapper, with strict point order/range/count validation.
+  Format 0 MIDI round-trips tempo meta-events; SMF1, CC, program, bend and meter
+  changes remain D2 follow-up, not claimed as implemented.
+
 ## Next implementation milestones
 - D1 continued: persistent per-view layout preferences; audio/arrangement multi-
   selection, consistent selection/edit commands and one history across X11 modes.

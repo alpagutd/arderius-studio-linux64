@@ -4,8 +4,44 @@
 #include <string.h>
 #include <limits.h>
 #include "../../core/fileio.h"
+static size_t tempo_lower(const AmTempoMap *m,uint32_t tick){
+ size_t lo=0,hi=m->count;while(lo<hi){size_t mid=lo+(hi-lo)/2;if(m->points[mid].tick<tick)lo=mid+1;else hi=mid;}return lo;
+}
+void am_tempo_free(AmTempoMap *m){if(m){free(m->points);memset(m,0,sizeof *m);}}
+int am_tempo_valid(const AmTempoMap *m){
+ if(!m||m->count>m->capacity||m->capacity>AM_TEMPO_LIMIT||(m->capacity&&!m->points))return 0;
+ for(size_t i=0;i<m->count;i++){AmTempoPoint p=m->points[i];if(!p.tick||!p.tempo||p.tempo>0xffffff||(i&&p.tick<=m->points[i-1].tick))return 0;}return 1;
+}
+int am_tempo_clone(AmTempoMap *out,const AmTempoMap *m){
+ if(!out||!am_tempo_valid(m))return 0;AmTempoMap n={0};
+ if(m->count){n.points=malloc(m->count*sizeof *n.points);if(!n.points)return 0;memcpy(n.points,m->points,m->count*sizeof *n.points);n.count=n.capacity=m->count;}
+ am_tempo_free(out);*out=n;return 1;
+}
+int am_tempo_set(AmTempoMap *m,uint32_t tick,uint32_t tempo){
+ if(!am_tempo_valid(m)||!tick||!tempo||tempo>0xffffff)return 0;
+ size_t i=tempo_lower(m,tick);if(i<m->count&&m->points[i].tick==tick){m->points[i].tempo=tempo;return 1;}
+ if(m->count>=AM_TEMPO_LIMIT)return 0;
+ if(m->count==m->capacity){size_t cap=m->capacity?m->capacity*2:8;if(cap>AM_TEMPO_LIMIT)cap=AM_TEMPO_LIMIT;AmTempoPoint *p=realloc(m->points,cap*sizeof *p);if(!p)return 0;m->points=p;m->capacity=cap;}
+ memmove(m->points+i+1,m->points+i,(m->count-i)*sizeof *m->points);m->points[i]=(AmTempoPoint){tick,tempo};m->count++;return 1;
+}
+int am_tempo_has(const AmTempoMap *m,uint32_t tick){if(!m||!tick)return 0;size_t i=tempo_lower(m,tick);return i<m->count&&m->points[i].tick==tick;}
+int am_tempo_remove(AmTempoMap *m,uint32_t tick){if(!am_tempo_valid(m)||!am_tempo_has(m,tick))return 0;size_t i=tempo_lower(m,tick);memmove(m->points+i,m->points+i+1,(m->count-i-1)*sizeof *m->points);m->count--;return 1;}
+uint32_t am_tempo_at(const AmTempoMap *m,uint32_t initial,uint32_t tick){
+ if(!m)return initial;size_t i=tempo_lower(m,tick);if(i<m->count&&m->points[i].tick==tick)return m->points[i].tempo;return i?m->points[i-1].tempo:initial;
+}
+int am_tempo_sample(const AmTempoMap *m,uint32_t initial,uint16_t ppqn,uint32_t tick,uint32_t rate,uint64_t *sample){
+ if(!am_tempo_valid(m)||!initial||initial>0xffffff||!ppqn||!rate||!sample)return 0;
+ /* Sum segment numerators before division. The total is bounded by
+  * UINT32_MAX * 0xffffff < 2^56: no cumulative rounding at tempo changes. */
+ uint64_t numerator=0;uint32_t last=0,tempo=initial;
+ for(size_t i=0;i<m->count&&m->points[i].tick<tick;i++){AmTempoPoint p=m->points[i];numerator+=(uint64_t)(p.tick-last)*tempo;last=p.tick;tempo=p.tempo;}
+ numerator+=(uint64_t)(tick-last)*tempo;
+ uint64_t den=(uint64_t)ppqn*1000000u,q=numerator/den,r=numerator%den;
+ if(r&&rate>UINT64_MAX/r)return 0;uint64_t frac=r*rate/den;
+ if(q>(UINT64_MAX-frac)/rate)return 0;*sample=q*rate+frac;return 1;
+}
 void am_midi_init(AmMidi *m){memset(m,0,sizeof *m);m->ppqn=480;m->tempo=500000;}
-void am_midi_free(AmMidi *m){if(m){free(m->notes);am_midi_init(m);}}
+void am_midi_free(AmMidi *m){if(m){free(m->notes);am_tempo_free(&m->timing);am_midi_init(m);}}
 static int valid(AmNote n){return n.length&&n.start<=UINT32_MAX-n.length&&n.key<128&&n.velocity>0&&n.velocity<128&&n.channel<16;}
 static int intersects(AmNote a,AmNote b){return a.channel==b.channel&&a.key==b.key&&a.start<b.start+b.length&&b.start<a.start+a.length;}
 int am_midi_add(AmMidi *m,AmNote n){
@@ -17,27 +53,20 @@ int am_midi_add(AmMidi *m,AmNote n){
 int am_midi_remove(AmMidi *m,size_t i){if(!m||i>=m->count)return 0;memmove(m->notes+i,m->notes+i+1,(m->count-i-1)*sizeof *m->notes);m->count--;return 1;}
 int am_midi_quantize(AmMidi *m,uint32_t grid){
     if(!m||!grid)return 0;
-    AmMidi tmp;am_midi_init(&tmp);tmp.ppqn=m->ppqn;tmp.tempo=m->tempo;
+    AmMidi tmp;am_midi_init(&tmp);tmp.ppqn=m->ppqn;tmp.tempo=m->tempo;if(!am_tempo_clone(&tmp.timing,&m->timing))return 0;
     for(size_t i=0;i<m->count;i++){AmNote n=m->notes[i];uint64_t start=((uint64_t)n.start+grid/2)/grid*grid;if(start>UINT32_MAX){am_midi_free(&tmp);return 0;}n.start=(uint32_t)start;if(!am_midi_add(&tmp,n)){am_midi_free(&tmp);return 0;}}
     am_midi_free(m);*m=tmp;return 1;
 }
 int am_tick_sample(const AmMidi *m,uint32_t tick,uint32_t rate,uint64_t *sample){
-    if(!m||!m->ppqn||!m->tempo||!rate||!sample)return 0;
-    /* Split at whole seconds while preserving the exact sub-second remainder. */
-    uint64_t numerator=(uint64_t)tick*m->tempo,den=(uint64_t)m->ppqn*1000000u;
-    uint64_t q=numerator/den,r=numerator%den;
-    /* r * rate may overflow; use rate quotient/remainder against den. Microsecond timebase supports typical rates. */
-    if(r&&rate>UINT64_MAX/r)return 0;
-    uint64_t frac=r*rate/den;if(q>(UINT64_MAX-frac)/rate)return 0;
-    *sample=q*rate+frac;return 1;
+ return m&&am_tempo_sample(&m->timing,m->tempo,m->ppqn,tick,rate,sample);
 }
 static void be32(unsigned char *p,uint32_t v){p[0]=(unsigned char)(v>>24);p[1]=(unsigned char)(v>>16);p[2]=(unsigned char)(v>>8);p[3]=(unsigned char)v;}
 static uint32_t getbe(const unsigned char *p){return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];}
-typedef struct {uint32_t tick;uint8_t status,key,vel;} Event;
+typedef struct {uint32_t tick;uint8_t status,key,vel;uint32_t tempo;} Event;
 static int cmp(const void *a,const void *b){
     const Event *x=a,*y=b;
     if(x->tick!=y->tick)return x->tick<y->tick?-1:1;
-    if(x->status!=y->status)return x->status<y->status?-1:1;
+    if(x->status!=y->status){if(x->status==0xff)return -1;if(y->status==0xff)return 1;return x->status<y->status?-1:1;}
     if(x->key!=y->key)return x->key<y->key?-1:1;
     return 0;
 }
@@ -48,30 +77,30 @@ static int writevar(ArFile *f,uint32_t n){
     return ar_fwrite(b+i,1,4-i,f)==4-i;
 }
 int am_midi_save(const AmMidi *m,const char *path){
-    if(!m||!path||!*path||strlen(path)>500||!m->ppqn||m->ppqn>32767||!m->tempo||m->tempo>0xffffff||m->count>SIZE_MAX/2/sizeof(Event))return 0;
-    Event *events=m->count?malloc(2*m->count*sizeof *events):NULL;if(m->count&&!events)return 0;
+    if(!m||!path||!*path||strlen(path)>500||!m->ppqn||m->ppqn>32767||!m->tempo||m->tempo>0xffffff||!am_tempo_valid(&m->timing)||m->count>(SIZE_MAX/sizeof(Event)-m->timing.count)/2)return 0;
+    size_t count=2*m->count+m->timing.count;
+    Event *events=count?malloc(count*sizeof *events):NULL;if(count&&!events)return 0;
     int ok=1;
     for(size_t i=0;i<m->count;i++){
         AmNote n=m->notes[i];if(!valid(n)){ok=0;break;}
-        events[2*i]=(Event){n.start,(uint8_t)(0x90|n.channel),n.key,n.velocity};
-        events[2*i+1]=(Event){n.start+n.length,(uint8_t)(0x80|n.channel),n.key,0};
+        events[2*i]=(Event){n.start,(uint8_t)(0x90|n.channel),n.key,n.velocity,0};
+        events[2*i+1]=(Event){n.start+n.length,(uint8_t)(0x80|n.channel),n.key,0,0};
     }
-    if(!ok){free(events);return 0;}if(m->count)qsort(events,m->count*2,sizeof *events,cmp);
+    if(!ok){free(events);return 0;}for(size_t i=0;i<m->timing.count;i++)events[2*m->count+i]=(Event){m->timing.points[i].tick,0xff,0,0,m->timing.points[i].tempo};if(count)qsort(events,count,sizeof *events,cmp);
     /* FileIO is intentionally sequential on writers. Precompute SMF chunk size. */
     uint64_t chunk=11;uint32_t last=0;
-    for(size_t i=0;i<2*m->count;i++){unsigned len=varsize(events[i].tick-last);if(!len||chunk>UINT32_MAX-len-3){free(events);return 0;}chunk+=len+3;last=events[i].tick;}
+    for(size_t i=0;i<count;i++){unsigned len=varsize(events[i].tick-last),bytes=events[i].status==0xff?6:3;if(!len||chunk>UINT32_MAX-len-bytes){free(events);return 0;}chunk+=len+bytes;last=events[i].tick;}
     ArFile *f=ar_stage_open(path,0);if(!f){free(events);return 0;}
     unsigned char hdr[22]={'M','T','h','d',0,0,0,6,0,0,0,1,0,0,'M','T','r','k',0,0,0,0};
     hdr[12]=(unsigned char)(m->ppqn>>8);hdr[13]=(unsigned char)m->ppqn;be32(hdr+18,(uint32_t)chunk);
     unsigned char tempo[]={0,0xff,0x51,3,(unsigned char)(m->tempo>>16),(unsigned char)(m->tempo>>8),(unsigned char)m->tempo};
     ok=ar_fwrite(hdr,1,sizeof hdr,f)==sizeof hdr&&ar_fwrite(tempo,1,sizeof tempo,f)==sizeof tempo;
     uint32_t prev=0;
-    for(size_t i=0;ok&&i<2*m->count;i++){Event e=events[i];unsigned char msg[]={e.status,e.key,e.vel};ok=writevar(f,e.tick-prev)&&ar_fwrite(msg,1,3,f)==3;prev=e.tick;}
+    for(size_t i=0;ok&&i<count;i++){Event e=events[i];ok=writevar(f,e.tick-prev);if(e.status==0xff){unsigned char msg[]={0xff,0x51,3,(unsigned char)(e.tempo>>16),(unsigned char)(e.tempo>>8),(unsigned char)e.tempo};ok=ok&&ar_fwrite(msg,1,6,f)==6;}else{unsigned char msg[]={e.status,e.key,e.vel};ok=ok&&ar_fwrite(msg,1,3,f)==3;}prev=e.tick;}
     unsigned char end[]={0,0xff,0x2f,0};if(ok)ok=ar_fwrite(end,1,4,f)==4;
     free(events);return ar_stage_finish(f,path,ok,0);
 }
-/* Preview imports only format 0 note tracks with a single initial tempo.
-   Reject unsupported channel/control and tempo changes instead of silently losing them. */
+/* Format 0 note and tempo events; other performance events still reject. */
 static int readbyte(ArFile *f,uint32_t *remaining){if(!*remaining)return -1;int c=ar_fgetc(f);if(c==EOF)return -1;--*remaining;return c;}
 static int readvar(ArFile *f,uint32_t *n,uint32_t *remain){
     *n=0;for(unsigned i=0;i<4;i++){int c=readbyte(f,remain);if(c<0)return 0;*n=(*n<<7)|(unsigned)(c&127);if(!(c&128))return 1;}return 0;
@@ -91,7 +120,7 @@ int am_midi_load(AmMidi *m,const char *path){
             running=0;int type=readbyte(f,&remain);uint32_t len;
             if(type<0||!readvar(f,&len,&remain)||len>remain){ok=0;break;}
             if(type==0x2f){ok=len==0&&remain==0;ended=1;break;}
-            if(type==0x51){if(len!=3||tick!=0){ok=0;break;}int x=readbyte(f,&remain),y=readbyte(f,&remain),z=readbyte(f,&remain);if(x<0||y<0||z<0){ok=0;break;}t.tempo=(uint32_t)x<<16|(uint32_t)y<<8|(unsigned)z;ok=t.tempo>0;}
+            if(type==0x51){if(len!=3){ok=0;break;}int x=readbyte(f,&remain),y=readbyte(f,&remain),z=readbyte(f,&remain);if(x<0||y<0||z<0){ok=0;break;}uint32_t tempo=(uint32_t)x<<16|(uint32_t)y<<8|(unsigned)z;if(!tempo){ok=0;break;}if(tick)ok=am_tempo_set(&t.timing,tick,tempo);else t.tempo=tempo;}
             else { /* Track name and nonmusical metadata only; reject other performance data. */
                 if(type!=0x03&&type!=0x01&&type!=0x02&&type!=0x58&&type!=0x59){ok=0;break;}
                 for(uint32_t i=0;i<len;i++)if(readbyte(f,&remain)<0){ok=0;break;}
