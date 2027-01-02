@@ -28,6 +28,11 @@ static void pro_arrange(void){
  if(!change_arrange_objects(&model,&history,current_page,tool_address)){pro_note("Invalid IDs, operation or geometry. No objects moved.");return;}
  dirty=1;tool_dialog=0;message("Objects arranged. Undo restores the whole operation.");
 }
+static void pro_layers(void){
+ if(!change_named_layers(&model,&history,tool_address)){pro_note("Invalid layer command, IDs, name or flags.");return;}
+ if(!page_frame_editable(&model,page_find(&model,selected)))selected=table_focus=inline_edit=link_from=0;
+ dirty=1;tool_address[0]=0;pro_note("Layer updated. Undo/Redo available.");
+}
 static ArRect pro_box(void){return (ArRect){(win_w-540)/2,(win_h-282)/2,540,282};}
 static void pro_draw(void){
  if(tool_dialog==5){paper_draw();return;}if(tool_dialog==6){zoom_draw();return;}
@@ -36,6 +41,16 @@ static void pro_draw(void){
  if(tool_dialog==3){font_draw();return;}if(tool_dialog==4){size_draw();return;}
 #endif
 ArRect r=pro_box();int x=r.x+15,y=r.y;
+ if(tool_dialog==8){
+ rect(r.x-2,y-2,r.w+4,r.h+4,INK);rect(r.x,y,r.w,r.h,PAPER);rect(r.x,y,r.w,32,HEADER);label(x,y+8,INK,"Named layers | back to front");
+ size_t n=page_layers_count(&model),first=(size_t)tool_field*3;if(first>=n){tool_field=(int)((n-1)/3);first=(size_t)tool_field*3;}
+ for(size_t i=0;i<3&&first+i<n;i++){const ArLayer *q=page_layer_at(&model,first+i);char b[128];snprintf(b,sizeof b,"#%u %.33s  %s %s %s",q->id,q->name,q->flags&1?"Show":"Hide",q->flags&2?"Lock":"Edit",q->flags&4?"Print":"NoPrint");cliptext(x,y+38+(int)i*19,INK,b,62);}
+ side_button(x,y+98,100,"Previous",0);side_button(x+110,y+98,100,"Next",0);
+ rect(x,y+125,506,26,SELECT);cliptext(x+7,y+130,INK,tool_address,61);
+ label(x,y+159,MUTED,"add Name | assign layerID objectIDs | rename ID Name");
+ label(x,y+180,MUTED,"flags ID visible lock print (0/1) | up ID | down ID");
+ side_button(x,y+208,120,"Apply",1);side_button(x+130,y+208,120,"Close",0);cliptext(x,y+253,WARN,tool_note,62);return;
+ }
  if(tool_dialog==7){rect(r.x-2,y-2,r.w+4,r.h+4,INK);rect(r.x,y,r.w,r.h,PAPER);rect(r.x,y,r.w,32,HEADER);label(x,y+8,INK,"Arrange objects on this page");
  label(x,y+45,MUTED,"Operation followed by object IDs (e.g. left 1 2 3)");
  rect(x,y+70,506,28,SELECT);cliptext(x+7,y+76,INK,tool_address,61);
@@ -56,7 +71,7 @@ static void pro_key(unsigned long k){
 #ifdef ARD_LINUX_TYPOGRAPHY
  if(tool_dialog==3){font_key(k);return;}if(tool_dialog==4){size_key(k);return;}
 #endif
-if(k&255)return;unsigned scan=(k>>16)&255,ch=(k>>8)&255;if(scan==1){tool_dialog=0;return;}if(scan==15&&tool_dialog==1){tool_field^=1;return;}if(scan==28||ch==13){if(tool_dialog==2)pro_go();else if(tool_dialog==7)pro_arrange();else pro_word_action(1);return;}char *s=(tool_dialog==2||tool_dialog==7)?tool_address:tool_field?tool_replace:tool_find;size_t n=strlen(s);if(scan==60){*s=0;}else if(scan==14||ch==8){if(n)s[n-1]=0;}else if(ch>=32&&ch<=126&&n+1<sizeof tool_find){s[n]=(char)ch;s[n+1]=0;}tool_note[0]=0;}
+if(k&255)return;unsigned scan=(k>>16)&255,ch=(k>>8)&255;if(scan==1){tool_dialog=0;return;}if(scan==15&&tool_dialog==1){tool_field^=1;return;}if(scan==28||ch==13){if(tool_dialog==2)pro_go();else if(tool_dialog==7)pro_arrange();else if(tool_dialog==8)pro_layers();else pro_word_action(1);return;}char *s=(tool_dialog==2||tool_dialog==7||tool_dialog==8)?tool_address:tool_field?tool_replace:tool_find;size_t n=strlen(s);if(scan==60){*s=0;}else if(scan==14||ch==8){if(n)s[n-1]=0;}else if(ch>=32&&ch<=126&&n+1<sizeof tool_find){s[n]=(char)ch;s[n+1]=0;}tool_note[0]=0;}
 static int pro_mouse(int x,int y,int press){
  if(tool_dialog==5)return paper_mouse(x,y,press);if(tool_dialog==6)return zoom_mouse(x,y,press);
 
@@ -64,6 +79,7 @@ static int pro_mouse(int x,int y,int press){
  if(tool_dialog==3)return font_mouse(x,y,press);if(tool_dialog==4)return size_mouse(x,y,press);
 #endif
 if(!press)return 0;ArRect r=pro_box();x-=r.x+15;y-=r.y;
+ if(tool_dialog==8){if(y>=98&&y<121){if(x>=0&&x<100&&tool_field>0)tool_field--;else if(x>=110&&x<210&&(size_t)(tool_field+1)*3<page_layers_count(&model))tool_field++;}else if(y>=208&&y<231){if(x>=0&&x<120)pro_layers();else if(x>=130&&x<250)tool_dialog=0;}return 1;}
  if(tool_dialog==7){if(y>=192&&y<215){if(x>=0&&x<120)pro_arrange();else if(x>=130&&x<250)tool_dialog=0;}return 1;}
  if(x>=108&&x<506&&y>=44&&y<71){tool_field=0;return 1;}
  if(tool_dialog==2){if(y>=112&&y<135){if(x>=0&&x<110)pro_go();else if(x>=120&&x<230)tool_dialog=0;}return 1;}

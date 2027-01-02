@@ -4,14 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-typedef struct {Sheet sheet;int has_sheet;uint32_t root;char *text;ArRich rich;} Change;
+typedef struct {Sheet sheet;int has_sheet;uint32_t root;char *text;ArPieceText *story;ArRich rich;} Change;
 typedef struct {PageDoc *doc;uint32_t selected;Change *edit;} Context;
-static void dispose(void *p){Change *c=p;sheet_free(&c->sheet);free(c->text);ar_rich_free(&c->rich);free(c);}
+static void dispose(void *p){Change *c=p;sheet_free(&c->sheet);free(c->text);ar_piece_free(c->story);ar_rich_free(&c->rich);free(c);}
 static int swap(void *ptr,void *payload,int forward){
  (void)forward;PageDoc *d=ptr;Change *c=payload;Frame *f=c->root?page_find(d,c->root):NULL;
  if(c->root&&(!f||f->kind!=F_TEXT))return 0;
  if(c->has_sheet){Sheet old=d->data.sheet;d->data.sheet=c->sheet;c->sheet=old;}
- if(f){char *s=f->text;f->text=c->text;c->text=s;ArRich r=f->rich;f->rich=c->rich;c->rich=r;}
+ if(f){ArPieceText *s=f->story;f->story=c->story;c->story=s;ArRich r=f->rich;f->rich=c->rich;c->rich=r;}
  return 1;
 }
 static Context *context(lua_State *L){return lua_touserdata(L,lua_upvalueindex(1));}
@@ -23,8 +23,8 @@ static int mode(lua_State *L){Context *c=context(L);lua_pushstring(L,c->doc->mod
 static int cell(lua_State *L){Context *c=context(L);uint32_t r=coordinate(L,1,SHEET_ROWS),col=coordinate(L,2,SHEET_COLS);Sheet *s=cells(c);Sv v=sheet_value(s,r,col);if(v.type==SV_NUMBER)lua_pushnumber(L,v.number);else if(v.type==SV_BOOL)lua_pushboolean(L,v.number!=0);else if(v.type==SV_TEXT)lua_pushstring(L,sheet_text_value(s,r,col));else if(v.type==SV_ERROR){lua_pushnil(L);lua_pushstring(L,sheet_error(v.error));return 2;}else lua_pushnil(L);return 1;}
 static int input(lua_State *L){Context *c=context(L);uint32_t r=coordinate(L,1,SHEET_ROWS),col=coordinate(L,2,SHEET_COLS);lua_pushstring(L,sheet_input(cells(c),r,col));return 1;}
 static int set_cell(lua_State *L){Context *c=context(L);if(c->doc->mode==AR_MODE_WORD)return luaL_error(L,"Worksheet not active");uint32_t r=coordinate(L,1,SHEET_ROWS),col=coordinate(L,2,SHEET_COLS);size_t n=0;const char *s=lua_isnil(L,3)?"":lua_isboolean(L,3)?(lua_toboolean(L,3)?"=TRUE()":"=FALSE()"):checked_text(L,3,&n);if(!strcmp(s,sheet_input(cells(c),r,col)))return 0;stage_sheet(L,c);if(!sheet_set(cells(c),r,col,s))return luaL_error(L,"Cannot set cell");return 0;}
-static Frame *story(lua_State *L,Context *c){Frame *f=c->doc->mode==AR_MODE_WORD?page_word(c->doc):page_find(c->doc,c->selected);if(!f||f->kind!=F_TEXT)luaL_error(L,"Select a text frame first");if(f->text_root&&f->text_root!=f->id)f=page_find(c->doc,f->text_root);if(!f||f->kind!=F_TEXT)luaL_error(L,"Text story not found");return f;}
-static const char *current_text(lua_State *L,Context *c){if(c->edit->root)return c->edit->text;Frame *f=story(L,c);return f->text?f->text:"";}
+static Frame *story(lua_State *L,Context *c){Frame *f=c->doc->mode==AR_MODE_WORD?page_word(c->doc):page_find(c->doc,c->selected);if(!page_frame_editable(c->doc,f)||f->kind!=F_TEXT)luaL_error(L,"Select an editable text frame first");if(f->text_root&&f->text_root!=f->id)f=page_find(c->doc,f->text_root);if(!page_frame_editable(c->doc,f)||f->kind!=F_TEXT)luaL_error(L,"Text story missing or protected");return f;}
+static const char *current_text(lua_State *L,Context *c){if(c->edit->root)return c->edit->text;Frame *f=story(L,c);return frame_text(f);}
 static int get_text(lua_State *L){lua_pushstring(L,current_text(L,context(L)));return 1;}
 static int utf8_boundary(const char *s,size_t n,size_t i){return i<=n&&(i==n||((unsigned char)s[i]&0xc0)!=0x80);}
 static int splice(lua_State *L,Context *c,size_t at,size_t del,const char *s,size_t n){
@@ -44,9 +44,9 @@ int ar_office_macro(PageDoc *doc,ArHistory *history,uint32_t selected,const char
  *changed=0;Change *edit=calloc(1,sizeof *edit);if(!edit){snprintf(out,cap,"Cannot allocate macro transaction");return 0;}Context c={doc,selected,edit};
  if(!ar_lua_run_file(path,setup,&c,5000,out,cap)){dispose(edit);return 0;}
  if(!edit->has_sheet&&!edit->root){dispose(edit);return 1;}
- size_t bytes=sizeof *edit+edit->sheet.capacity*sizeof(SheetCell)+doc->data.sheet.capacity*sizeof(SheetCell);
+ size_t bytes=sizeof *edit+edit->sheet.capacity*sizeof(SheetCell)+doc->data.sheet.capacity*sizeof(SheetCell)+sheet_dependency_bytes(&edit->sheet)+sheet_dependency_bytes(&doc->data.sheet);
  if(edit->has_sheet){for(size_t i=0;i<edit->sheet.count;i++)bytes+=strlen(edit->sheet.cells[i].input)+1+sheet_cell_aux_bytes(&edit->sheet.cells[i]);for(size_t i=0;i<doc->data.sheet.count;i++)bytes+=strlen(doc->data.sheet.cells[i].input)+1+sheet_cell_aux_bytes(&doc->data.sheet.cells[i]);}
- if(edit->root){Frame *f=page_find(doc,edit->root);bytes+=strlen(edit->text)+1+(f->text?strlen(f->text)+1:0)+ar_rich_bytes(&edit->rich)+ar_rich_bytes(&f->rich);}
+ if(edit->root){Frame *f=page_find(doc,edit->root);edit->story=ar_piece_create(edit->text);if(!edit->story){dispose(edit);snprintf(out,cap,"Cannot allocate story");return 0;}free(edit->text);edit->text=NULL;bytes+=ar_piece_bytes(edit->story)+ar_piece_bytes(f->story)+ar_rich_bytes(&edit->rich)+ar_rich_bytes(&f->rich);}
  ArChange change={edit,swap,dispose,bytes};if(!swap(doc,edit,1)){dispose(edit);snprintf(out,cap,"Macro target changed");return 0;}
  if(!ar_history_record(history,change)){swap(doc,edit,0);dispose(edit);snprintf(out,cap,"Cannot record macro undo");return 0;}*changed=1;return 1;
 }

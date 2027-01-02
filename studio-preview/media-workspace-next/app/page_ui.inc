@@ -76,19 +76,19 @@ static ArPainter native_painter={NULL,native_fill,native_text,native_image,nativ
 static void small_button(int x,int y,int w,const char *s,int on){rect(x,y,w,23,on?ACCENT:PAPER);rect(x,y+22,w,1,EDGE);cliptext(x+5,y+5,on?PAPER:INK,s,(size_t)(w-8)/8);}
 #include "table_ui.inc"
 static size_t layer_count(void){size_t n=0;for(size_t i=0;i<model.count;i++)if(model.frames[i].page==current_page)n++;return n;}
-static Frame *layer_at(size_t k){for(size_t i=model.count;i>0;i--)if(model.frames[i-1].page==current_page){if(!k)return model.frames+i-1;--k;}return NULL;}
+static Frame *layer_at(size_t k){for(size_t l=page_layers_count(&model);l;l--)for(size_t i=model.count;i>0;i--)if(model.frames[i-1].page==current_page&&model.frames[i-1].layer==page_layer_at(&model,l-1)->id){if(!k)return model.frames+i-1;--k;}return NULL;}
 static size_t layer_rows(void){size_t r=7;int extra=(win_h-560)/22;if(extra>0)r+=(size_t)extra;return r;}
 static int layer_end_y(void){return 181+(int)layer_rows()*22;}
 static void layer_list_draw(void){
  char b[52];size_t n=layer_count(),rows=layer_rows();if(layer_first>=n)layer_first=n>rows?n-rows:0;
- for(size_t i=0;i<rows;i++){Frame *f=layer_at(layer_first+i);if(!f)break;int y=181+(int)i*22;rect(IX+8,y,195,21,f->id==selected?SELECT:PAPER);rect(IX+12,y+6,9,9,f->kind==F_TEXT?0x285F99:f->kind==F_TABLE?0x267D61:f->kind==F_CHART?0xC18D4E:f->kind==F_IMAGE?0x809CB1:0x899497);snprintf(b,sizeof b,"%s #%u",kind_names[f->kind],f->id);cliptext(IX+28,y+3,INK,b,21);}
+ for(size_t i=0;i<rows;i++){Frame *f=layer_at(layer_first+i);if(!f)break;int y=181+(int)i*22;rect(IX+8,y,195,21,f->id==selected?SELECT:PAPER);rect(IX+12,y+6,9,9,f->kind==F_TEXT?0x285F99:f->kind==F_TABLE?0x267D61:f->kind==F_CHART?0xC18D4E:f->kind==F_IMAGE?0x809CB1:0x899497);snprintf(b,sizeof b,"#%u L%u %s%s",f->id,f->layer,kind_names[f->kind],page_frame_editable(&model,f)?"":" *");cliptext(IX+28,y+3,INK,b,21);}
  if(!n)label(IX+8,185,MUTED,"No objects on page.");
  int y=layer_end_y()+2;small_button(IX+8,y,95,"Scroll up",0);small_button(IX+108,y,95,"Scroll down",0);
  snprintf(b,sizeof b,"%lu objects | front first",(unsigned long)n);cliptext(IX+8,y+27,MUTED,b,24);
  if(selected){small_button(IX+8,y+48,95,"Raise",0);small_button(IX+108,y+48,95,"Lower",0);small_button(IX+8,y+76,95,"To front",0);small_button(IX+108,y+76,95,"To back",0);small_button(IX+8,y+104,195,"Delete selected",0);}
 }
 static int layer_list_click(int x,int y){int rx=x-IX;size_t n=layer_count(),rows=layer_rows();Frame *f=page_find(&model,selected);int end=layer_end_y()+2;
- if(y>=181&&y<end-2){Frame *item=layer_at(layer_first+(size_t)(y-181)/22);if(item){selected=item->id;table_focus=inline_edit=link_from=0;message("Object selected in layer stack. Object tab edits properties.");}return 1;}
+ if(y>=181&&y<end-2){Frame *item=layer_at(layer_first+(size_t)(y-181)/22);if(item&&!page_frame_editable(&model,item)){message("Layer hidden or locked; use Named Layers.");return 1;}if(item){selected=item->id;table_focus=inline_edit=link_from=0;message("Object selected in layer stack. Object tab edits properties.");}return 1;}
  if(y>=end&&y<end+23){if(rx<108){if(layer_first)layer_first--;}else if(layer_first+rows<n)layer_first++;return 1;}
  if(!f)return 1;
  if(y>=end+48&&y<end+71){if(page_layer_step(&model,selected,rx<108)){barrier();dirty=1;message("Object stacking order updated.");}}
@@ -160,7 +160,7 @@ static void draw_page(void){if(!start_draw())return;prepare_viewport();rect(8,28
  inspector();rect(8,STATUS_Y,win_w-20,1,EDGE);cliptext(12,STATUS_Y+9,pending?WARN:MUTED,status,(size_t)(win_w-40)/8);label(12,win_h-20,INK,focused_table()?"TABLE EDIT | Type or F2 | Enter | Tab | Esc":"PAGE DESIGN | Click cell to edit | Drag edges to move objects");if(dirty)label(win_w-96,win_h-20,WARN,"Modified");if(modal)modal_draw();ui_overlay();_ksys1(SF_REDRAW,SSF_END_DRAW);}
 static int modal_begin(int type,const char *s){size_t n=strlen(s);if(!reserve(n+1)){message("Not enough memory.");return 0;}memcpy(input,s,n+1);length=n;modal=type;return 1;}
 static void modal_apply(void){if(modal==1){uint32_t id;if(!page_import_image(&model,current_page,input,&id)){message(ar_io_error());modal=0;return;}barrier();selected=id;dirty=1;message("Image embedded. Drag, resize, rotate or flip using inspector.");}else if(modal==2){if(!change_text(&model,&history,selected,input)){message("Text edit failed.");return;}dirty=1;message("Story and linked frames updated.");}else if(modal==3){uint32_t first,count;if(!page_wizard(&model,input,col?col:doc.chart_col,&first,&count)){message(model.layout.paper||model.layout.dtp_portrait?"Report/Catalog template requires A4 landscape.":"Use report/rapor or catalog/katalog; document unchanged.");return;}barrier();current_page=first;selected=0;link_from=0;dirty=1;char b[100];snprintf(b,sizeof b,"Wizard appended %u data-driven page(s).",(unsigned)count);message(b);}modal=0;}
-static void edit_text(void){Frame *f=page_find(&model,selected);if(f&&f->kind==F_TEXT){
+static void edit_text(void){Frame *f=page_find(&model,selected);if(page_frame_editable(&model,f)&&f->kind==F_TEXT){if(!page_frame_editable(&model,page_find(&model,f->text_root))){message("Story root layer is hidden or locked.");return;}
 #ifdef ARD_LINUX_TYPOGRAPHY
  if(ar_type_available()){story_edit_begin(f->id);return;}
 #endif

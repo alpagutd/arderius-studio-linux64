@@ -2,6 +2,14 @@
 #define ARD_STORY_H
 #include <stddef.h>
 #include <stdint.h>
+typedef struct ArPieceText ArPieceText;
+ArPieceText *ar_piece_create(const char *);
+void ar_piece_free(ArPieceText *);
+const char *ar_piece_view(ArPieceText *);
+size_t ar_piece_length(const ArPieceText *);
+size_t ar_piece_count(const ArPieceText *);
+size_t ar_piece_bytes(const ArPieceText *);
+int ar_piece_splice(ArPieceText *,size_t at,size_t remove,const char *,size_t n);
 typedef struct {size_t start,end,next;} ArStoryLine;
 typedef struct {ArStoryLine *lines;size_t count,capacity;} ArStory;
 /* Wrap without dropping any content; newline is represented by next > end. */

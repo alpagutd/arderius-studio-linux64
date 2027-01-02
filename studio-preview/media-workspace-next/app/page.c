@@ -5,10 +5,34 @@
 #include <math.h>
 #include <ctype.h>
 #include <errno.h>
-static char *copy(const char *s){size_t n=strlen(s)+1;char *p=malloc(n);if(p)memcpy(p,s,n);return p;}
 void page_init(PageDoc *d){memset(d,0,sizeof *d);office_init(&d->data);d->page_count=1;d->next_id=DTP_FIRST_ID;d->mode=AR_MODE_DTP;d->layout=(ArOfficeLayout){.word_margin=35,.sheet_width=80,.sheet_height=28,.sheet_grid=1};}
-static void frame_free(Frame *f){free(f->text);ar_rich_free(&f->rich);ar_image_free(&f->image);}
-void page_free(PageDoc *d){for(size_t i=0;i<d->count;i++)frame_free(&d->frames[i]);free(d->frames);free(d->sheet_styles);office_free(&d->data);memset(d,0,sizeof *d);}
+static void frame_free(Frame *f){ar_piece_free(f->story);ar_rich_free(&f->rich);ar_image_free(&f->image);}
+void page_free(PageDoc *d){for(size_t i=0;i<d->count;i++)frame_free(&d->frames[i]);free(d->frames);free(d->sheet_styles);free(d->layers);office_free(&d->data);memset(d,0,sizeof *d);}
+static const ArLayer default_layer={0,AR_LAYER_VISIBLE|AR_LAYER_PRINT,"Default"};
+size_t page_layers_count(const PageDoc *d){return d->layer_count?d->layer_count:1;}
+const ArLayer *page_layer_at(const PageDoc *d,size_t i){return d->layer_count?(i<d->layer_count?d->layers+i:NULL):i?NULL:&default_layer;}
+const ArLayer *page_layer_info(const PageDoc *d,uint32_t id){
+ for(size_t i=0;i<page_layers_count(d);i++){const ArLayer *q=page_layer_at(d,i);if(q->id==id)return q;}return NULL;
+}
+int page_frame_editable(const PageDoc *d,const Frame *f){
+ if(!f)return 0;const ArLayer *q=page_layer_info(d,f->layer);return q&&(q->flags&AR_LAYER_VISIBLE)&&!(q->flags&AR_LAYER_LOCKED);
+}
+int page_frame_visible(const PageDoc *d,const Frame *f,int print){
+ const ArLayer *q=f?page_layer_info(d,f->layer):NULL;
+ return q&&(q->flags&AR_LAYER_VISIBLE)&&(!print||(q->flags&AR_LAYER_PRINT));
+}
+static int layers_valid(const PageDoc *d){
+ if(d->layer_count>AR_LAYER_LIMIT|| (d->layer_count&&(!d->layers||d->mode!=AR_MODE_DTP)))return 0;
+ int have_default=0;
+ for(size_t i=0;i<page_layers_count(d);i++){
+  const ArLayer *q=page_layer_at(d,i);if((q->flags&~7u)||!memchr(q->name,0,sizeof q->name)||!ar_font_name_valid(q->name))return 0;
+  if(!q->id){if(q->flags!=default_layer.flags||strcmp(q->name,default_layer.name))return 0;have_default=1;}
+  for(size_t j=0;j<i;j++)if(page_layer_at(d,j)->id==q->id||!strcmp(page_layer_at(d,j)->name,q->name))return 0;
+ }
+ if(!have_default)return 0;
+ for(size_t i=0;i<d->count;i++)if(!page_layer_info(d,d->frames[i].layer))return 0;return 1;
+}
+
 static int sheet_style_valid(ArSheetStyle q){return q.r0<=q.r1&&q.c0<=q.c1&&q.r1<SHEET_ROWS&&q.c1<SHEET_COLS&&memchr(q.font,0,sizeof q.font)&&(!q.font[0]||ar_font_name_valid(q.font))&&(!q.point||(q.point>=6&&q.point<=24))&&(q.point||q.font[0]);}
 int page_sheet_style_append(PageDoc *d,ArSheetStyle q){
  if(!d||d->mode!=AR_MODE_SHEET||!sheet_style_valid(q)||d->sheet_style_count>=AR_SHEET_STYLE_LIMIT)return 0;
@@ -22,11 +46,12 @@ void page_normalize(const PageDoc *d,Frame *f){int pw=page_canvas_width(d),ph=pa
 Frame *page_add(PageDoc *d,uint32_t page,FrameKind kind,ArRect r){
  if(page>=d->page_count||!d->next_id||d->next_id==UINT32_MAX||kind<F_TEXT||kind>F_ELLIPSE)return NULL;
  if(d->count==d->capacity){size_t cap=d->capacity?d->capacity*2:16;if(cap<d->capacity||cap>SIZE_MAX/sizeof *d->frames)return NULL;Frame *p=realloc(d->frames,cap*sizeof *p);if(!p)return NULL;d->frames=p;d->capacity=cap;}
- Frame f={0};f.id=d->next_id++;f.page=page;f.kind=kind;f.transform.rect=r;f.color=0x3E8480;f.style=(ArTextStyle){0x24343D,1,0,AR_TEXT_LEFT};f.row=kind==F_CHART?1:0;f.col=kind==F_CHART?3:0;if(kind==F_TEXT){f.text=copy("");if(!f.text)return NULL;f.text_root=f.id;}page_normalize(d,&f);d->frames[d->count++]=f;return d->frames+d->count-1;
+ Frame f={0};f.id=d->next_id++;f.page=page;f.kind=kind;f.transform.rect=r;f.color=0x3E8480;f.style=(ArTextStyle){0x24343D,1,0,AR_TEXT_LEFT};f.row=kind==F_CHART?1:0;f.col=kind==F_CHART?3:0;if(kind==F_TEXT){f.story=ar_piece_create("");if(!f.story)return NULL;f.text_root=f.id;}page_normalize(d,&f);d->frames[d->count++]=f;return d->frames+d->count-1;
 }
-const char *page_text(PageDoc *d,const Frame *f){Frame *root=f&&f->kind==F_TEXT?page_find(d,f->text_root):NULL;return root&&root->text?root->text:"";}
-int page_set_text(PageDoc *d,uint32_t id,const char *text){Frame *f=page_find(d,id);Frame *r=f&&f->kind==F_TEXT?page_find(d,f->text_root):NULL;if(!r||!text)return 0;char *p=copy(text);if(!p)return 0;free(r->text);ar_rich_free(&r->rich);r->text=p;return 1;}
-int page_link(PageDoc *d,uint32_t from,uint32_t to){Frame *a=page_find(d,from),*b=page_find(d,to);if(!a||!b||a==b||a->kind!=F_TEXT||b->kind!=F_TEXT||a->next||b->text_root!=b->id||b->next||!b->text||*b->text||a->text_root==b->id)return 0;a->next=b->id;b->text_root=a->text_root;free(b->text);ar_rich_free(&b->rich);b->text=NULL;return 1;}
+const char *frame_text(const Frame *f){return ar_piece_view(f?f->story:NULL);}
+const char *page_text(PageDoc *d,const Frame *f){Frame *root=f&&f->kind==F_TEXT?page_find(d,f->text_root):NULL;return frame_text(root);}
+int page_set_text(PageDoc *d,uint32_t id,const char *text){Frame *f=page_find(d,id);Frame *r=f&&f->kind==F_TEXT?page_find(d,f->text_root):NULL;if(!page_frame_editable(d,f)||!page_frame_editable(d,r)||!text)return 0;ArPieceText *p=ar_piece_create(text);if(!p)return 0;ar_piece_free(r->story);ar_rich_free(&r->rich);r->story=p;return 1;}
+int page_link(PageDoc *d,uint32_t from,uint32_t to){Frame *a=page_find(d,from),*b=page_find(d,to);if(!page_frame_editable(d,a)||!page_frame_editable(d,b)||a==b||a->kind!=F_TEXT||b->kind!=F_TEXT||a->next||b->text_root!=b->id||b->next||!b->story||ar_piece_length(b->story)||a->text_root==b->id)return 0;a->next=b->id;b->text_root=a->text_root;ar_piece_free(b->story);ar_rich_free(&b->rich);b->story=NULL;return 1;}
 static size_t flow_frame(const char *text,size_t off,const Frame *f,ArLine draw,void *ctx){ArRect r=f->transform.rect;unsigned scale=ar_style_valid(f->style)?f->style.scale:1;return ar_flow(text,off,(unsigned)(r.w-2*TEXT_PAD)/(TEXT_CHAR_W*scale),(unsigned)(r.h-2*TEXT_PAD)/(TEXT_LINE_H*scale),draw,ctx);}
 size_t page_flow_basic(PageDoc *d,const Frame *f,ArLine draw,void *ctx,int *overset){if(overset)*overset=0;if(!f||f->kind!=F_TEXT)return 0;const char *text=page_text(d,f);
  Frame *cur=page_find(d,f->text_root);size_t off=0;for(size_t i=0;cur&&i<d->count;i++){if(cur->id==f->id){off=flow_frame(text,off,cur,draw,ctx);if(overset)*overset=!cur->next&&off<strlen(text);return off;}off=flow_frame(text,off,cur,NULL,NULL);cur=page_find(d,cur->next);}return 0;}
@@ -58,10 +83,20 @@ int page_type_frame(PageDoc *d,const Frame *f,ArTypeLayout *out,size_t *start,si
  return 0;
 }
 #endif
-int page_delete(PageDoc *d,uint32_t id){Frame *f=page_find(d,id);if(!f)return 0;size_t i=(size_t)(f-d->frames);if(f->kind==F_TEXT){Frame *next=page_find(d,f->next);if(f->text_root==id&&next){next->text=f->text;f->text=NULL;next->rich=f->rich;f->rich=(ArRich){0};for(size_t k=0;k<d->count;k++)if(d->frames[k].text_root==id)d->frames[k].text_root=next->id;}else if(f->text_root!=id){for(size_t k=0;k<d->count;k++)if(d->frames[k].next==id)d->frames[k].next=f->next;}}
+int page_delete(PageDoc *d,uint32_t id){Frame *f=page_find(d,id);if(!page_frame_editable(d,f))return 0;size_t i=(size_t)(f-d->frames);if(f->kind==F_TEXT){Frame *next=page_find(d,f->next);if(f->text_root==id&&next){next->story=f->story;f->story=NULL;next->rich=f->rich;f->rich=(ArRich){0};for(size_t k=0;k<d->count;k++)if(d->frames[k].text_root==id)d->frames[k].text_root=next->id;}else if(f->text_root!=id){for(size_t k=0;k<d->count;k++)if(d->frames[k].next==id)d->frames[k].next=f->next;}}
  frame_free(f);memmove(d->frames+i,d->frames+i+1,(d->count-i-1)*sizeof *f);d->count--;return 1;}
-int page_layer(PageDoc *d,uint32_t id,int front){Frame *f=page_find(d,id);if(!f)return 0;size_t i=(size_t)(f-d->frames);Frame saved=*f;if(front){memmove(f,f+1,(d->count-i-1)*sizeof *f);d->frames[d->count-1]=saved;}else{memmove(d->frames+1,d->frames,i*sizeof *f);d->frames[0]=saved;}return 1;}
-uint32_t page_hit(PageDoc *d,uint32_t page,int x,int y){for(size_t i=d->count;i;i--){Frame *f=d->frames+i-1;if(f->page==page&&ar_shape_hit(f->transform,f->kind==F_ELLIPSE,x,y))return f->id;}return 0;}
+int page_layer(PageDoc *d,uint32_t id,int front){
+ Frame *f=page_find(d,id);if(!page_frame_editable(d,f))return 0;
+ size_t i=(size_t)(f-d->frames),j=i;
+ if(front){for(size_t k=i+1;k<d->count;k++)if(d->frames[k].layer==f->layer&&d->frames[k].page==f->page)j=k;}
+ else{for(size_t k=0;k<i;k++)if(d->frames[k].layer==f->layer&&d->frames[k].page==f->page){j=k;break;}}
+ Frame saved=*f;if(j>i)memmove(d->frames+i,d->frames+i+1,(j-i)*sizeof *f);else if(j<i)memmove(d->frames+j+1,d->frames+j,(i-j)*sizeof *f);
+ d->frames[j]=saved;return 1;
+}
+uint32_t page_hit(PageDoc *d,uint32_t page,int x,int y){
+ for(size_t l=page_layers_count(d);l;l--){uint32_t id=page_layer_at(d,l-1)->id;for(size_t i=d->count;i;i--){Frame *f=d->frames+i-1;if(f->layer==id&&f->page==page&&page_frame_visible(d,f,0)&&ar_shape_hit(f->transform,f->kind==F_ELLIPSE,x,y))return page_frame_editable(d,f)?f->id:0;}}
+ return 0;
+}
 int page_import_image(PageDoc *d,uint32_t page,const char *path,uint32_t *id){ArImage im={0};if(!ar_image_load(path,&im))return 0;double scale=fmin(220.0/im.w,170.0/im.h);if(scale>1)scale=1;int w=(int)(im.w*scale+.5),h=(int)(im.h*scale+.5);Frame *f=page_add(d,page,F_IMAGE,(ArRect){36,40,w,h});if(!f){ar_image_free(&im);return 0;}f->image=im;if(id)*id=f->id;return 1;}
 int page_demo(PageDoc *d){PageDoc t;page_init(&t);if(!office_demo(&t.data))goto fail;Frame *f=page_add(&t,0,F_RECT,(ArRect){12,12,536,38});if(!f)goto fail;f->color=0xD4E9E7;f=page_add(&t,0,F_TEXT,(ArRect){20,18,316,26});if(!f||!page_set_text(&t,f->id,"ARDERIUS  |  SALES REPORT"))goto fail;
  f=page_add(&t,0,F_TEXT,(ArRect){14,58,532,55});if(!f||!page_set_text(&t,f->id,"A combined report. Change the worksheet numbers to see live revenue and profit here. This layout contains independent, movable text, table and chart objects."))goto fail;uint32_t head=f->id;
@@ -106,12 +141,12 @@ int page_layout_fits(const PageDoc *d,ArOfficeLayout l){
  return 1;
 }
 int page_mode_valid(const PageDoc *d){
- if(!page_layout_fits(d,d->layout)||d->sheet_style_count>AR_SHEET_STYLE_LIMIT||(d->sheet_style_count&&(!d->sheet_styles||d->mode!=AR_MODE_SHEET)))return 0;
+ if(!layers_valid(d)||!page_layout_fits(d,d->layout)||d->sheet_style_count>AR_SHEET_STYLE_LIMIT||(d->sheet_style_count&&(!d->sheet_styles||d->mode!=AR_MODE_SHEET)))return 0;
  for(size_t i=0;i<d->sheet_style_count;i++)if(!sheet_style_valid(d->sheet_styles[i]))return 0;
  if(d->mode==AR_MODE_DTP)return 1;
  if(d->page_count!=1)return 0;
  if(d->mode==AR_MODE_SHEET)return d->count==0;
- if(d->mode==AR_MODE_WORD)return d->count==1&&!d->data.sheet.count&&d->frames[0].kind==F_TEXT&&d->frames[0].page==0&&d->frames[0].text_root==d->frames[0].id&&!d->frames[0].next&&d->frames[0].text;
+ if(d->mode==AR_MODE_WORD)return d->count==1&&!d->data.sheet.count&&d->frames[0].kind==F_TEXT&&d->frames[0].page==0&&d->frames[0].text_root==d->frames[0].id&&!d->frames[0].next&&d->frames[0].story;
  return 0;
 }
 int page_new(PageDoc *d,ArOfficeMode mode){
@@ -122,15 +157,13 @@ int page_new(PageDoc *d,ArOfficeMode mode){
 }
 int page_splice_text(PageDoc *d,uint32_t id,size_t at,size_t remove,const char *insert,size_t n){
  Frame *f=page_find(d,id);Frame *root=f&&f->kind==F_TEXT?page_find(d,f->text_root):NULL;
- if(!root||!root->text||(!insert&&n))return 0;
- size_t len=strlen(root->text);if(at>len||remove>len-at||n>SIZE_MAX-(len-remove)-1)return 0;
- size_t total=len-remove+n;char *p=root->text;ArRich rich={0};
+ if(!page_frame_editable(d,f)||!page_frame_editable(d,root)||!root->story||(!insert&&n))return 0;
+ size_t len=ar_piece_length(root->story);if(at>len||remove>len-at||n>SIZE_MAX-(len-remove)-1)return 0;
+ size_t total=len-remove+n;ArRich rich={0};
  if(root->rich.count){
-  if(total>UINT32_MAX||((unsigned char)p[at]&0xc0)==0x80||((unsigned char)p[at+remove]&0xc0)==0x80||(n&&((unsigned char)insert[0]&0xc0)==0x80)||!ar_rich_clone(&rich,&root->rich)||!ar_rich_splice(&rich,at,remove,n)){ar_rich_free(&rich);return 0;}
+  const char *p=frame_text(root);if(total>UINT32_MAX||((unsigned char)p[at]&0xc0)==0x80||((unsigned char)p[at+remove]&0xc0)==0x80||(n&&((unsigned char)insert[0]&0xc0)==0x80)||!ar_rich_clone(&rich,&root->rich)||!ar_rich_splice(&rich,at,remove,n)){ar_rich_free(&rich);return 0;}
  }
- if(total>len){p=realloc(p,total+1);if(!p){ar_rich_free(&rich);return 0;}root->text=p;}
- memmove(p+at+n,p+at+remove,len-at-remove+1);
- if(n)memcpy(p+at,insert,n);
+ if(!ar_piece_splice(root->story,at,remove,insert,n)){ar_rich_free(&rich);return 0;}
  ar_rich_free(&root->rich);root->rich=rich;return 1;
 }
 
@@ -151,4 +184,9 @@ int page_table_hit(const Frame *f,int x,int y,uint32_t *row,uint32_t *col){
  uint32_t rr=f->row+(uint32_t)((y-r.y)/g.rh),cc=f->col+(uint32_t)((x-r.x)/g.cw);if(rr>=SHEET_ROWS||cc>=SHEET_COLS)return 0;*row=rr;*col=cc;return 1;
 }
 
-int page_layer_step(PageDoc *d,uint32_t id,int forward){Frame *f=page_find(d,id);if(!f)return 0;size_t i=(size_t)(f-d->frames),j=i;if(forward){while(++j<d->count)if(d->frames[j].page==f->page)break;if(j==d->count)return 0;}else{while(j>0){--j;if(d->frames[j].page==f->page)break;}if(d->frames[j].page!=f->page||j==i)return 0;}Frame v=*f;*f=d->frames[j];d->frames[j]=v;return 1;}
+int page_layer_step(PageDoc *d,uint32_t id,int forward){
+ Frame *f=page_find(d,id);if(!page_frame_editable(d,f))return 0;size_t i=(size_t)(f-d->frames),j=i;
+ if(forward){while(++j<d->count)if(d->frames[j].page==f->page&&d->frames[j].layer==f->layer)break;if(j==d->count)return 0;}
+ else{while(j>0){--j;if(d->frames[j].page==f->page&&d->frames[j].layer==f->layer)break;}if(d->frames[j].page!=f->page||d->frames[j].layer!=f->layer||j==i)return 0;}
+ Frame v=*f;*f=d->frames[j];d->frames[j]=v;return 1;
+}

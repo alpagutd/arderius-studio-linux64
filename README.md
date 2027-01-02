@@ -85,7 +85,7 @@ from the current default branch. ARM64 remains a portability target, not a
 supported release platform. See the [roadmap](docs/ROADMAP.md) and
 [technical overview](docs/TECHNICAL-OVERVIEW.md) for limitations.
 
-**Integrated Office engine R3 / W1 / D1 (candidate):** parsed formula trees and logical values, shared Word/DTP paragraph presets, shape-aware selection and atomic object arrangement. Retains R1/R2 reliable CSV/SQL identifiers and text formulas. [Engine development roadmap](docs/OFFICE-ENGINE-ROADMAP.md).
+**Integrated Office engine R4 / W2 / D2a (candidate):** selective formula dependency invalidation and atomic sparse-cell edits; a shared Word/DTP piece table; persistent named DTP layers (visibility, lock, print and order), undo/redo and PDF filtering. Retains parsed formulas, rich-text presets, arrangement and reliable CSV/SQL identifiers. [Engine roadmap](docs/OFFICE-ENGINE-ROADMAP.md) · [Scribus and Xara LX layer study](docs/DTP-LAYER-STUDY.md).
 
 ## Quick start
 

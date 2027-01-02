@@ -8,6 +8,7 @@ int change_font(PageDoc *,ArHistory *,uint32_t,size_t,size_t,const char *);
 int change_format(PageDoc *,ArHistory *,uint32_t,size_t,size_t,ArFormat,unsigned);
 int change_paragraph_preset(PageDoc *,ArHistory *,uint32_t,size_t,size_t,ArParagraphPreset);
 /* Explicit object IDs on one page. See change_arrange_objects for syntax. */
+int change_named_layers(PageDoc *,ArHistory *,const char *);
 int change_arrange_objects(PageDoc *,ArHistory *,uint32_t,const char *);
 int change_text_with_rich(PageDoc *,ArHistory *,uint32_t,size_t,size_t,const char *,size_t,const ArRich *);
 int change_text_range(PageDoc *,ArHistory *,uint32_t,size_t,size_t,const char *,size_t);

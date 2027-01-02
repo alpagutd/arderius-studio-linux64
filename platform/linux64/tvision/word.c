@@ -11,7 +11,7 @@
 Frame *ar_word_frame(ArWordSession *s){
     if(s->doc.mode!=AR_MODE_DTP)return page_word(&s->doc);
     Frame *f=page_find(&s->doc,s->dtp_selected);
-    return f&&f->kind==F_TEXT&&f->page==s->dtp_page?page_find(&s->doc,f->text_root):NULL;
+    Frame *root=f&&f->kind==F_TEXT&&f->page==s->dtp_page?page_find(&s->doc,f->text_root):NULL;return page_frame_editable(&s->doc,f)&&page_frame_editable(&s->doc,root)?root:NULL;
 }
 static Frame *current(ArWordSession *s){return ar_word_frame(s);}
 const char *ar_word_text(ArWordSession *s){Frame *f=current(s);return f?page_text(&s->doc,f):"";}
@@ -68,7 +68,7 @@ int ar_word_erase(ArWordSession *s,int backward){
 }
 int ar_word_format(ArWordSession *s,ArFormat patch,unsigned clear,int paragraph){
     Frame *f=current(s);size_t a=ar_word_start(s),b=ar_word_end(s);if(!f)return 0;
-    if(paragraph)ar_paragraph_range(f->text,&a,&b);
+    if(paragraph)ar_paragraph_range(frame_text(f),&a,&b);
     if(a==b)return 0;
     if(!change_format(&s->doc,&s->history,f->id,a,b,patch,clear))return 0;
     s->dirty=1;return 1;
@@ -92,7 +92,7 @@ int ar_word_size(ArWordSession *s,unsigned point){
 }
 static ArFormat current_format(ArWordSession *s){
     Frame *f=current(s);if(!f)return (ArFormat){0};
-    size_t n=strlen(f->text),at=ar_word_start(s);if(at>=n&&n)at=n-1;
+    size_t n=strlen(frame_text(f)),at=ar_word_start(s);if(at>=n&&n)at=n-1;
     return ar_rich_at(&f->rich,at);
 }
 const char *ar_word_current_font(ArWordSession *s){

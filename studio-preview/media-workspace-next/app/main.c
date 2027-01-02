@@ -271,7 +271,7 @@ static void action(int a){
  if(dirty){pending=a;menu.open=menu.hover=-1;message("Unsaved changes. Save, discard or cancel.");return;}
  execute_action(a);
 }
-static int history_action(int redo){int ok=redo?ar_history_redo(&history,&model):ar_history_undo(&history,&model);if(ok){dirty=1;message(redo?"Redo complete.":"Undo complete.");}else message(redo?"Nothing to redo.":"Nothing to undo (structural changes reset history).");return ok;}
+static int history_action(int redo){int ok=redo?ar_history_redo(&history,&model):ar_history_undo(&history,&model);if(ok){if(model.mode==AR_MODE_DTP&&!page_frame_editable(&model,page_find(&model,selected)))selected=table_focus=inline_edit=link_from=0;dirty=1;message(redo?"Redo complete.":"Undo complete.");}else message(redo?"Nothing to redo.":"Nothing to undo (structural changes reset history).");return ok;}
 static void key(unsigned long k){if(k&255)return;unsigned ch=(k>>8)&255,scan=(k>>16)&255,mods=(unsigned)_ksys1(66,3);int ctrl=!!(mods&12),shift=!!(mods&3);
  if(scan==1){editing=sheet_multi=0;pending=0;message("Cancelled.");return;}if(pending)pending=0;
  if(editing){if(scan==28||ch==13||scan==15){if(commit()){sheet_multi=0;move(scan==15?(shift?-1:1):0,scan==15?0:1);}}else if(scan==14||ch==8){if(length)input[--length]=0;}else if(ch>=32&&ch<=126&&!ctrl){if(reserve(length+2)){input[length++]=(char)ch;input[length]=0;}else message("Not enough memory.");}return;}

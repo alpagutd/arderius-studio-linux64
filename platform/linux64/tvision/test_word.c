@@ -24,7 +24,7 @@ int main(int argc,char **argv){
         assert(page_set_text(&d,f->id,"Word document\n"));assert(page_save(&d,argv[2]));page_free(&d);return 0;
     }
     if(argc==3&&!strcmp(argv[1],"--check")){
-        PageDoc d;page_init(&d);assert(page_load(&d,argv[2]));Frame *f=page_word(&d);assert(f&&strstr(f->text,"Hello"));
+        PageDoc d;page_init(&d);assert(page_load(&d,argv[2]));Frame *f=page_word(&d);assert(f&&strstr(frame_text(f),"Hello"));
         ArFormat p=ar_rich_at(&f->rich,0);assert((p.mask&AR_R_BOLD)&&p.bold);page_free(&d);return 0;
     }
     char tmp[]="/tmp/ard-word-test.XXXXXX";assert(mkdtemp(tmp));assert(!chdir(tmp));

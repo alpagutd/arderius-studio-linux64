@@ -1,4 +1,5 @@
 #include "../app/office_tools.h"
+#include "../app/export.h"
 #include "../core/dropmenu.h"
 #include <assert.h>
 #include <stdio.h>
@@ -10,6 +11,81 @@ static double value(Sheet *s,unsigned r,unsigned c){Sv v=sheet_value(s,r,c);asse
 static int logical(Sheet *s,unsigned r,unsigned c){Sv v=sheet_value(s,r,c);assert(v.type==SV_BOOL);return v.number!=0;}
 static void text_is(Sheet *s,unsigned r,unsigned c,const char *expected){Sv v=sheet_value(s,r,c);assert(v.type==SV_TEXT&&v.text&&!strcmp(v.text,expected)&&!strcmp(sheet_text_value(s,r,c),expected));}
 static int enabled(int c){return c!=2;}
+
+static SheetCell *find_cell(Sheet *s,unsigned r,unsigned c){for(size_t i=0;i<s->count;i++)if(s->cells[i].row==r&&s->cells[i].col==c)return s->cells+i;return NULL;}
+static void dependencies(void){
+ PageDoc d;page_init(&d);assert(page_new(&d,AR_MODE_SHEET));Sheet *s=&d.data.sheet;ArHistory h;ar_history_init(&h,1048576);
+ assert(sheet_set(s,0,0,"1")&&sheet_set(s,0,1,"=A1*2")&&sheet_set(s,0,2,"=B1+3"));
+ assert(sheet_set(s,0,3,"=SUM(A1:A1048576)")&&sheet_set(s,0,4,"=IF(A1>0,B1,F2)")&&sheet_set(s,0,6,"=\"unrelated\""));
+ assert(value(s,0,2)==5&&value(s,0,3)==1&&value(s,0,4)==2);text_is(s,0,6,"unrelated");
+ SheetCell *unrelated=find_cell(s,0,6);const char *str=unrelated->text_cache;struct SheetFormula *ast=unrelated->formula;
+ assert(sheet_dependency_bytes(s)>0&&sheet_dependency_bytes(s)<8192);
+ assert(sheet_set(s,0,0,"4"));assert(find_cell(s,0,1)->state==0&&find_cell(s,0,2)->state==0&&find_cell(s,0,3)->state==0);
+ assert(find_cell(s,0,6)->state==2&&find_cell(s,0,6)->text_cache==str&&find_cell(s,0,6)->formula==ast);
+ assert(value(s,0,2)==11&&value(s,0,3)==4&&value(s,0,4)==8);
+ assert(sheet_set(s,99999,0,"5")&&find_cell(s,0,3)->state==0&&find_cell(s,0,1)->state==2&&value(s,0,3)==9);
+ assert(sheet_set(s,1,5,"7")&&find_cell(s,0,4)->state==0&&value(s,0,4)==8); /* conservative inactive branch */
+ assert(change_cells(&d,&h,(ArCellEdit[]){{0,0,"-1"},{1,5,"20"}},2)&&value(s,0,4)==20&&value(s,0,3)==4);
+ assert(ar_history_undo(&h,&d)&&value(s,0,4)==8&&value(s,0,3)==9);
+ assert(ar_history_redo(&h,&d)&&value(s,0,4)==20&&find_cell(s,0,6)->text_cache==str);
+ assert(!sheet_batch_prepare(s,(SheetEdit[]){{0,0,"3"},{0,0,"4"}},2)&&value(s,0,0)==-1);
+ assert(sheet_set(s,0,1,"=C1")&&sheet_value(s,0,2).error==SE_CYCLE);
+ assert(sheet_set(s,0,1,"=F2")&&value(s,0,2)==23);
+ assert(sheet_set(s,0,0,"9")&&find_cell(s,0,1)->state==2&&value(s,0,2)==23);
+ assert(sheet_set(s,1,5,"")&&value(s,0,2)==3); /* deleted reference */
+ s->dep_failed=1;assert(sheet_set(s,0,0,"10")&&find_cell(s,0,6)->state==0);text_is(s,0,6,"unrelated");
+ assert(page_save(&d,"dependencies.arp"));PageDoc loaded;page_init(&loaded);assert(page_load(&loaded,"dependencies.arp"));assert(value(&loaded.data.sheet,0,3)==15);
+ assert(sheet_set(&loaded.data.sheet,0,0,"20")&&value(&loaded.data.sheet,0,3)==25);
+ page_free(&loaded);ar_history_clear(&h);page_free(&d);
+ puts("PASS: selective reverse dependencies, sparse full-column ranges, lazy IF, cycles, deleted references and atomic batch undo/redo");
+}
+static void pieces(void){
+ ArPieceText *t=ar_piece_create("abcdef");assert(t);char expected[2048]="abcdef";size_t n=6;unsigned seed=23;
+ for(unsigned i=0;i<600;i++){
+  seed=seed*1664525u+1013904223u;size_t at=seed%(n+1);
+  seed=seed*1664525u+1013904223u;size_t del=(n-at<3?n-at:3);del=seed%(del+1);
+  char ins[3]={'X','y','z'};size_t add=(seed>>8)%4;
+  assert(ar_piece_splice(t,at,del,ins,add));memmove(expected+at+add,expected+at+del,n-at-del+1);memcpy(expected+at,ins,add);n=n-del+add;
+  assert(ar_piece_length(t)==n);if(i%9==0)assert(!strcmp(ar_piece_view(t),expected));
+ }
+ assert(!strcmp(ar_piece_view(t),expected));assert(!ar_piece_splice(t,n+1,0,"x",1));ar_piece_free(t);
+ t=ar_piece_create("");assert(t);for(unsigned i=0;i<500;i++)assert(ar_piece_splice(t,i,0,"a",1));
+ assert(ar_piece_count(t)==1&&ar_piece_length(t)==500);
+ const char *view=ar_piece_view(t);assert(ar_piece_splice(t,1,0,view,500));assert(ar_piece_length(t)==1000&&strlen(ar_piece_view(t))==1000);
+ ar_piece_free(t);
+ puts("PASS: piece-table random edits, lazy views, aliased paste, adjacent-piece coalescing");
+}
+typedef struct {unsigned colors[8];size_t n;} DrawColors;
+static void color_fill(void *ctx,ArRect r,unsigned c){(void)ctx;(void)r;(void)c;}
+static void color_text(void *ctx,int x,int y,const char *t,size_t n,ArTextStyle s){(void)ctx;(void)x;(void)y;(void)t;(void)n;(void)s;}
+static void color_img(void *ctx,const ArImage *i,ArTransform t){(void)ctx;(void)i;(void)t;}
+static void color_shape(void *ctx,int e,ArTransform t,unsigned c){(void)e;(void)t;DrawColors *a=ctx;assert(a->n<8);a->colors[a->n++]=c;}
+static void layers(void){
+ PageDoc d;page_init(&d);ArHistory h;ar_history_init(&h,1048576);
+ Frame *f=page_add(&d,0,F_RECT,(ArRect){10,10,60,60});assert(f);f->color=0x123456;
+ f=page_add(&d,0,F_RECT,(ArRect){10,10,60,60});assert(f);f->color=0x987654;
+ assert(page_hit(&d,0,30,30)==2);
+ assert(change_named_layers(&d,&h,"add Artwork")&&change_named_layers(&d,&h,"assign 1 1"));
+ assert(page_hit(&d,0,30,30)==1&&page_layer_info(&d,1)->id==1);
+ assert(change_named_layers(&d,&h,"add Guides")&&change_named_layers(&d,&h,"assign 2 2"));
+ assert(change_named_layers(&d,&h,"flags 2 1 0 0"));
+ DrawColors colors={0};ArPainter painter={.ctx=&colors,.fill=color_fill,.text=color_text,.image=color_img,.shape=color_shape};
+ assert(page_render(&d,0,&painter,1)&&colors.n==2&&colors.colors[0]==0x123456&&colors.colors[1]==0x987654);
+ colors.n=0;assert(page_render(&d,0,&painter,0)&&colors.n==1&&colors.colors[0]==0x123456);
+ assert(change_named_layers(&d,&h,"flags 2 1 1 0")&&page_hit(&d,0,30,30)==0);
+ assert(!page_delete(&d,2)&&!change_arrange_objects(&d,&h,0,"left 2")&&!change_named_layers(&d,&h,"assign 1 2"));
+ assert(change_named_layers(&d,&h,"flags 2 0 0 0")&&page_hit(&d,0,30,30)==1);
+ assert(ar_history_undo(&h,&d)&&page_hit(&d,0,30,30)==0);
+ assert(ar_history_redo(&h,&d)&&page_hit(&d,0,30,30)==1);
+ assert(change_named_layers(&d,&h,"rename 1 Cover")&&!change_named_layers(&d,&h,"add Cover"));
+ assert(change_named_layers(&d,&h,"flags 2 1 0 1")&&change_named_layers(&d,&h,"down 2")&&page_hit(&d,0,30,30)==1);
+ assert(page_save(&d,"layers.arp"));PageDoc loaded;page_init(&loaded);assert(page_load(&loaded,"layers.arp"));
+ assert(page_layers_count(&loaded)==3&&page_hit(&loaded,0,30,30)==1&&!strcmp(page_layer_info(&loaded,1)->name,"Cover")&&page_find(&loaded,2)->layer==2);
+ assert(page_pdf(&loaded,"layers.pdf"));
+ FILE *fp=fopen("layers.arp","rb");assert(fp);char magic[8];assert(fread(magic,1,8,fp)==8&&!memcmp(magic,"ARDPG10\n",8));fclose(fp);
+ page_find(&loaded,1)->layer=999;assert(!page_mode_valid(&loaded));page_free(&loaded);
+ ar_history_clear(&h);page_free(&d);puts("PASS: named layer order, assignment, visibility, lock, print filter, ARP10 and undo/redo");
+}
 
 static void integrated_dtp(void){
  PageDoc d;page_init(&d);ArHistory h;ar_history_init(&h,1024*1024);
@@ -46,7 +122,7 @@ static void integrated_dtp(void){
 }
 
 int main(void){
- integrated_dtp();
+ dependencies();pieces();layers();integrated_dtp();
  const ArMenuItem a[]={{"Open",1},{"Save",2},{"Exit",3}},b[]={{"Find",4}};const ArMenuGroup groups[]={{"File",a,3},{"Edit",b,1}};ArMenu menu;ar_menu_init(&menu,groups,2);int cmd;assert(ar_menu_key(&menu,68,0,enabled,&cmd)&&menu.hover==0);assert(ar_menu_key(&menu,80,0,enabled,&cmd)&&menu.hover==2);assert(ar_menu_key(&menu,77,0,enabled,&cmd)&&menu.open==1&&menu.hover==0);assert(ar_menu_key(&menu,28,13,enabled,&cmd)&&cmd==4&&menu.open<0);
  size_t at,n;ArWordStats st=ar_word_stats("Stock stock\n\nStockroom, ten.\n");assert(st.words==4&&st.paragraphs==2&&st.lines==4);
  assert(ar_word_find("Stock stock STOCKROOM","stock",1,0,1,&at)&&at==6);assert(!ar_word_find("Stockroom","stock",0,0,1,&at));assert(!ar_word_find("Stock","stock",0,1,0,&at));

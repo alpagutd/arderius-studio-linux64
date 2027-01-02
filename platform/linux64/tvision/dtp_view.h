@@ -27,13 +27,13 @@ class DtpView : public TView {
         if(y<0||y>=size.y||size.x<=0)return;
         TDrawBuffer b;b.moveChar(0,' ',a,size.x);b.moveStr(0,tv(s),a,size.x);writeLine(0,y,size.x,1,b);
     }
-    std::string label(const Frame &f) const {return "#"+std::to_string(f.id)+" "+ar_dtp_kind(f.kind);}
+    std::string label(const Frame &f) const {return "#"+std::to_string(f.id)+" L"+std::to_string(f.layer)+" "+ar_dtp_kind(f.kind)+(page_frame_editable(&doc.doc,&f)?"":" *");}
     std::string addr(uint32_t r,uint32_t c) const {char b[16];sheet_column(c,b,sizeof b);return std::string(b)+std::to_string(r+1);}
     struct Item {Frame *f;Box box;std::vector<std::string> rows;};
     std::vector<Item> items(){
         std::vector<Item> out;
-        for(size_t i=0;i<doc.doc.count;i++){
-            Frame *f=&doc.doc.frames[i];if(f->page!=doc.dtp_page)continue;
+        for(size_t l=0;l<page_layers_count(&doc.doc);l++)for(size_t i=0;i<doc.doc.count;i++){
+            Frame *f=&doc.doc.frames[i];if(f->page!=doc.dtp_page||f->layer!=page_layer_at(&doc.doc,l)->id||!page_frame_visible(&doc.doc,f,0))continue;
             Item item{f,projection(f->transform),{}};
             if(f->kind==F_TEXT){
                 int over=0;page_flow(&doc.doc,f,flow,&item.rows,&over);
@@ -88,7 +88,7 @@ public:
                 for(auto &item:all){
                     const Box r=item.box;Frame &f=*item.f;
                     if(!r.w||!r.h||y<r.y||y>=r.y+r.h)continue;
-                    bool selected=f.id==doc.dtp_selected;
+                    bool selected=f.id==doc.dtp_selected&&page_frame_editable(&doc.doc,&f);
                     TColorAttr a=selected?selection:paper;const int n=y-r.y;
                     b.moveChar(r.x,(n==0||n==r.h-1)?'-':' ',a,r.w);
                     b.moveChar(r.x,(n==0||n==r.h-1)?'+':'|',a,1);

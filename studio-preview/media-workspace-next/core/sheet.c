@@ -19,26 +19,106 @@ static Sv boolean(int b){return val(SV_BOOL,b!=0,SE_NONE);}
 static Sv blank(void){return val(SV_BLANK,0,SE_NONE);}
 static Sv numeric(Sv v){return v.type==SV_BLANK?num(0):v.type==SV_TEXT?err(SE_VALUE):v.type==SV_BOOL?num(v.number):v;}
 static void formula_free(struct SheetFormula *);
+static void dep_free(struct SheetDeps *);
 void sheet_init(Sheet *s){memset(s,0,sizeof *s);}
-void sheet_free(Sheet *s){for(size_t i=0;i<s->count;i++){free(s->cells[i].input);free(s->cells[i].text_cache);formula_free(s->cells[i].formula);}free(s->cells);sheet_init(s);}
+void sheet_free(Sheet *s){for(size_t i=0;i<s->count;i++){free(s->cells[i].input);free(s->cells[i].text_cache);formula_free(s->cells[i].formula);}free(s->cells);dep_free(s->deps);sheet_init(s);}
 static size_t locate(const Sheet *s,uint32_t r,uint32_t c,int *found){size_t lo=0,hi=s->count;while(lo<hi){size_t m=lo+(hi-lo)/2;const SheetCell *p=&s->cells[m];
  if(p->row<r||(p->row==r&&p->col<c))lo=m+1;else hi=m;}*found=lo<s->count&&s->cells[lo].row==r&&s->cells[lo].col==c;return lo;}
-int sheet_set(Sheet *s,uint32_t r,uint32_t c,const char *input){
- if(!s||!input||r>=SHEET_ROWS||c>=SHEET_COLS)return 0;
+/* Reverse index: exact references sorted by source coordinate, ranges stored
+   as rectangles, never expanded into their (possibly billions of) cells. */
+typedef struct {uint32_t r0,c0,r1,c1,row,col;} Dep;
+struct SheetDeps {Dep *exact,*ranges;size_t nex,cex,nrg,crg;int sorted;};
+typedef struct {uint32_t row,col;} Coord;
+typedef struct {uint32_t row,col;char *input;int changed;} Prepared;
+struct SheetBatch {size_t count;Prepared items[];};
+static void dep_free(struct SheetDeps *d){if(d){free(d->exact);free(d->ranges);free(d);}}
+size_t sheet_dependency_bytes(const Sheet *s){return s->deps?sizeof *s->deps+(s->deps->cex+s->deps->crg)*sizeof(Dep):0;}
+static void clear_cache(SheetCell *c){free(c->text_cache);c->text_cache=NULL;c->cache=blank();c->state=0;}
+static void invalidate_all(Sheet *s){
+ for(size_t i=0;i<s->count;i++){clear_cache(s->cells+i);s->cells[i].deps_registered=0;}
+ dep_free(s->deps);s->deps=NULL;s->dep_failed=0;s->cached=0;
+}
+static int dep_cmp(const void *a,const void *b){
+ const Dep *x=a,*y=b;if(x->r0!=y->r0)return x->r0<y->r0?-1:1;
+ if(x->c0!=y->c0)return x->c0<y->c0?-1:1;return 0;
+}
+static int dep_append(Dep **a,size_t *n,size_t *cap,Dep v){
+ if(*n==*cap){size_t c=*cap?*cap*2:32;if(c<*cap||c>SIZE_MAX/sizeof(Dep))return 0;Dep *p=realloc(*a,c*sizeof *p);if(!p)return 0;*a=p;*cap=c;}
+ (*a)[(*n)++]=v;return 1;
+}
+static size_t dep_remove(Dep *a,size_t n,uint32_t r,uint32_t c){
+ size_t w=0;for(size_t i=0;i<n;i++)if(a[i].row!=r||a[i].col!=c)a[w++]=a[i];return w;
+}
+static void dep_forget(Sheet *s,const SheetCell *cell){
+ if(!s->deps||!cell->deps_registered)return;struct SheetDeps *d=s->deps;
+ d->nex=dep_remove(d->exact,d->nex,cell->row,cell->col);d->nrg=dep_remove(d->ranges,d->nrg,cell->row,cell->col);
+}
+static size_t dep_lower(const struct SheetDeps *d,uint32_t r,uint32_t c){
+ size_t lo=0,hi=d->nex;while(lo<hi){size_t m=lo+(hi-lo)/2;const Dep *v=d->exact+m;
+  if(v->r0<r||(v->r0==r&&v->c0<c))lo=m+1;else hi=m;}return lo;
+}
+typedef struct {Coord *items;size_t n,cap;} DirtyQueue;
+static int dirty_enqueue(Sheet *s,DirtyQueue *q,uint32_t r,uint32_t c,int root){
  int found;size_t i=locate(s,r,c,&found);
- if(found&&!strcmp(input,s->cells[i].input))return 1;
- if(!found&&!*input)return 1;
- if(!*input){free(s->cells[i].input);free(s->cells[i].text_cache);formula_free(s->cells[i].formula);memmove(s->cells+i,s->cells+i+1,(s->count-i-1)*sizeof *s->cells);s->count--;}
- else{size_t n=strlen(input)+1;char *copy=malloc(n);
- if(!copy)return 0;memcpy(copy,input,n);
- if(found){free(s->cells[i].input);formula_free(s->cells[i].formula);s->cells[i].formula=NULL;s->cells[i].input=copy;}
- else{if(s->count==s->capacity){size_t cap=s->capacity?s->capacity*2:32;
- if(cap<s->capacity||cap>SIZE_MAX/sizeof *s->cells){free(copy);return 0;}SheetCell *p=realloc(s->cells,cap*sizeof *p);
- if(!p){free(copy);return 0;}s->cells=p;s->capacity=cap;}
- memmove(s->cells+i+1,s->cells+i,(s->count-i)*sizeof *s->cells);s->cells[i]=(SheetCell){.row=r,.col=c,.input=copy};s->count++;}}
- /* First version: invalidate caches globally, evaluate only requested cells. */
- if(s->cached){for(size_t j=0;j<s->count;j++){SheetCell *cell=&s->cells[j];free(cell->text_cache);cell->text_cache=NULL;cell->cache=blank();cell->state=0;}s->cached=0;}
- return 1;
+ if(found&&s->cells[i].state==3)return 1;
+ if(!root&&!found)return 1;
+ if(q->n==q->cap){size_t cap=q->cap?q->cap*2:32;if(cap<q->cap||cap>SIZE_MAX/sizeof(Coord))return 0;
+  Coord *p=realloc(q->items,cap*sizeof *p);if(!p)return 0;q->items=p;q->cap=cap;}
+ if(found){clear_cache(s->cells+i);s->cells[i].state=3;}q->items[q->n++]=(Coord){r,c};return 1;
+}
+static void invalidate_changes(Sheet *s,const Prepared *edits,size_t n){
+ if(!s->cached)return;
+ if(s->dep_failed){invalidate_all(s);return;}
+ struct SheetDeps *d=s->deps;if(!d||(!d->nex&&!d->nrg))return; /* Edited cells were cleared already. */
+ if(!d->sorted){if(d->nex>1)qsort(d->exact,d->nex,sizeof(Dep),dep_cmp);d->sorted=1;}
+ DirtyQueue q={0};
+ for(size_t i=0;i<n;i++)if(edits[i].changed&&!dirty_enqueue(s,&q,edits[i].row,edits[i].col,1))goto fallback;
+ for(size_t j=0;j<q.n;j++){
+  Coord v=q.items[j];
+  for(size_t k=dep_lower(d,v.row,v.col);k<d->nex;k++){const Dep *a=d->exact+k;if(a->r0!=v.row||a->c0!=v.col)break;
+   if(!dirty_enqueue(s,&q,a->row,a->col,0))goto fallback;}
+  for(size_t k=0;k<d->nrg;k++){const Dep *a=d->ranges+k;if(v.row>=a->r0&&v.row<=a->r1&&v.col>=a->c0&&v.col<=a->c1)
+   if(!dirty_enqueue(s,&q,a->row,a->col,0))goto fallback;}
+ }
+ for(size_t j=0;j<q.n;j++){int found;size_t i=locate(s,q.items[j].row,q.items[j].col,&found);if(found)s->cells[i].state=0;}
+ free(q.items);return;
+fallback:free(q.items);invalidate_all(s);
+}
+static int reserve_cells(Sheet *s,size_t n){
+ if(n<=s->capacity)return 1;size_t cap=s->capacity?s->capacity:32;
+ while(cap<n){if(cap>SIZE_MAX/2){cap=n;break;}cap*=2;}
+ if(cap>SIZE_MAX/sizeof *s->cells)return 0;SheetCell *p=realloc(s->cells,cap*sizeof *p);if(!p)return 0;s->cells=p;s->capacity=cap;return 1;
+}
+static int prepared_cmp(const void *a,const void *b){const Prepared *x=a,*y=b;if(x->row!=y->row)return x->row<y->row?-1:1;return (x->col>y->col)-(x->col<y->col);}
+void sheet_batch_discard(struct SheetBatch *batch){if(batch){for(size_t i=0;i<batch->count;i++)free(batch->items[i].input);free(batch);}}
+struct SheetBatch *sheet_batch_prepare(Sheet *s,const SheetEdit *edits,size_t n){
+ if(!s||(!edits&&n)||n>(SIZE_MAX-sizeof(struct SheetBatch))/sizeof(Prepared))return NULL;
+ struct SheetBatch *b=calloc(1,sizeof *b+n*sizeof(Prepared));if(!b)return NULL;b->count=n;size_t extra=0;
+ for(size_t i=0;i<n;i++){
+  const SheetEdit *e=edits+i;Prepared *p=b->items+i;
+  if(!e->input||e->row>=SHEET_ROWS||e->col>=SHEET_COLS)goto bad;
+  p->row=e->row;p->col=e->col;int found;size_t pos=locate(s,e->row,e->col,&found);
+  if(!strcmp(found?s->cells[pos].input:"",e->input))continue;
+  p->changed=1;if(*e->input){size_t bytes=strlen(e->input)+1;p->input=malloc(bytes);if(!p->input)goto bad;memcpy(p->input,e->input,bytes);if(!found)extra++;}
+ }
+ if(n>1){qsort(b->items,n,sizeof(Prepared),prepared_cmp);for(size_t i=1;i<n;i++)if(!prepared_cmp(b->items+i-1,b->items+i))goto bad;}
+ if(extra>SIZE_MAX-s->count||!reserve_cells(s,s->count+extra))goto bad;return b;
+bad:sheet_batch_discard(b);return NULL;
+}
+void sheet_batch_commit(Sheet *s,struct SheetBatch *b){
+ /* All storage required by the edit was reserved; only the optional reverse
+    index/dirty queue may allocate, and failure falls back to safe invalidation. */
+ for(size_t j=0;j<b->count;j++){Prepared *p=b->items+j;if(!p->changed)continue;int found;size_t i=locate(s,p->row,p->col,&found);
+  if(found){SheetCell *c=s->cells+i;dep_forget(s,c);clear_cache(c);free(c->input);formula_free(c->formula);c->formula=NULL;c->deps_registered=0;
+   if(p->input){c->input=p->input;p->input=NULL;}
+   else{memmove(s->cells+i,s->cells+i+1,(s->count-i-1)*sizeof *s->cells);s->count--;}
+  }else if(p->input){memmove(s->cells+i+1,s->cells+i,(s->count-i)*sizeof *s->cells);
+   s->cells[i]=(SheetCell){.row=p->row,.col=p->col,.input=p->input};p->input=NULL;s->count++;}
+ }
+ invalidate_changes(s,b->items,b->count);sheet_batch_discard(b);
+}
+int sheet_set(Sheet *s,uint32_t r,uint32_t c,const char *input){
+ SheetEdit e={r,c,input};struct SheetBatch *b=sheet_batch_prepare(s,&e,1);if(!b)return 0;sheet_batch_commit(s,b);return 1;
 }
 const char *sheet_input(const Sheet *s,uint32_t r,uint32_t c){int f;size_t i=locate(s,r,c,&f);return f?s->cells[i].input:"";}
 const char *sheet_text_value(Sheet *s,uint32_t r,uint32_t c){
@@ -67,6 +147,22 @@ typedef struct {
 struct SheetFormula { Node *nodes; uint32_t count,capacity,root; SvError error; };
 static void formula_free(struct SheetFormula *f){if(f){free(f->nodes);free(f);}}
 size_t sheet_cell_aux_bytes(const SheetCell *c){return (c->text_cache?strlen(c->text_cache)+1:0)+(c->formula?sizeof *c->formula+(size_t)c->formula->capacity*sizeof(Node):0);}
+/* Dependencies are conservative: register both branches of IF without
+   evaluating either. A cached result is never left with a partial index. */
+static void dep_register(Sheet *s,SheetCell *cell){
+ if(cell->deps_registered||s->dep_failed||!cell->formula)return;
+ struct SheetFormula *f=cell->formula;
+ if(f->error){cell->deps_registered=1;return;}
+ for(uint32_t i=0;i<f->count;i++){
+  Node *n=f->nodes+i;if(n->kind!=N_REF&&n->kind!=N_RANGE)continue;
+  if(!s->deps){s->deps=calloc(1,sizeof *s->deps);if(!s->deps){s->dep_failed=1;return;}}
+  struct SheetDeps *d=s->deps;Dep e={n->r0,n->c0,n->r1,n->c1,cell->row,cell->col};
+  int good;if(n->kind==N_REF||(e.r0==e.r1&&e.c0==e.c1)){good=dep_append(&d->exact,&d->nex,&d->cex,e);d->sorted=0;}
+  else good=dep_append(&d->ranges,&d->nrg,&d->crg,e);
+  if(!good){s->dep_failed=1;return;}
+ }
+ cell->deps_registered=1;
+}
 typedef struct {struct SheetFormula *f;const char *source,*p;unsigned depth;} Syntax;
 static void sws(Syntax *p){while(isspace((unsigned char)*p->p))p->p++;}
 static int stake(Syntax *p,char ch){sws(p);if(*p->p!=ch)return 0;p->p++;return 1;}
@@ -479,6 +575,8 @@ static Sv evaluate(Sheet *s,uint32_t r,uint32_t c,unsigned depth){
  Sv v;const char *t=p->input;
  if(*t=='='){
   if(!p->formula)p->formula=formula_parse(t);
+  if(!p->formula)s->dep_failed=1;
+  dep_register(s,p);
   Eval q={.s=s,.source=t,.f=p->formula,.depth=depth};
   v=!p->formula?err(SE_NUM):p->formula->error?err(p->formula->error):eval_node(&q,p->formula->root);
   if(v.type==SV_BLANK)v=num(0);

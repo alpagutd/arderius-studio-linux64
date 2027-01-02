@@ -7,12 +7,12 @@ static void barrier(ArOfficeSession *s){ar_history_clear(&s->history);s->dirty=1
 Frame *ar_dtp_selected(ArOfficeSession *s){
     if(!mode(s))return NULL;
     Frame *f=page_find(&s->doc,s->dtp_selected);
-    return f&&f->page==s->dtp_page?f:NULL;
+    return page_frame_editable(&s->doc,f)&&f->page==s->dtp_page?f:NULL;
 }
 int ar_dtp_select(ArOfficeSession *s,uint32_t id){
     if(!mode(s))return 0;
     Frame *f=page_find(&s->doc,id);
-    if(id&&(!f||f->page!=s->dtp_page))return 0;
+    if(id&&(!page_frame_editable(&s->doc,f)||f->page!=s->dtp_page))return 0;
     s->dtp_selected=id;s->cursor=s->anchor=0;s->selecting=0;return 1;
 }
 int ar_dtp_page(ArOfficeSession *s,uint32_t page){
@@ -32,7 +32,7 @@ int ar_dtp_cycle(ArOfficeSession *s,int forward){
 found:
     for(size_t i=0;i<n;i++){
         Frame *f=&s->doc.frames[forward?(start+i)%n:(start+n-i)%n];
-        if(f->page==s->dtp_page)return ar_dtp_select(s,f->id);
+        if(f->page==s->dtp_page&&page_frame_editable(&s->doc,f))return ar_dtp_select(s,f->id);
     }
     return 0;
 }

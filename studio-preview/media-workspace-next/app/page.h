@@ -14,8 +14,8 @@
 #define DTP_FIRST_ID 1u
 typedef enum { F_TEXT=1,F_TABLE,F_CHART,F_IMAGE,F_RECT,F_ELLIPSE } FrameKind;
 typedef struct {
- uint32_t id,page,next,text_root; FrameKind kind; ArTransform transform;
- unsigned color; ArTextStyle style; uint32_t row,col; char *text; ArImage image; ArRich rich;
+ uint32_t id,page,next,text_root,layer; FrameKind kind; ArTransform transform;
+ unsigned color; ArTextStyle style; uint32_t row,col; ArPieceText *story; ArImage image; ArRich rich;
 } Frame;
 typedef enum { AR_MODE_DTP=1, AR_MODE_WORD=2, AR_MODE_SHEET=3 } ArOfficeMode;
 typedef enum { AR_PAPER_A4=0,AR_PAPER_A3,AR_PAPER_A5,AR_PAPER_A6,AR_PAPER_LETTER,AR_PAPER_LEGAL,AR_PAPER_CUSTOM,AR_PAPER_COUNT } ArPaper;
@@ -30,7 +30,10 @@ int page_paper_custom(ArOfficeLayout *,const char *width_height);
 #define AR_SHEET_STYLE_LIMIT 16384u
 typedef struct {uint32_t r0,c0,r1,c1,point;char font[256];} ArSheetStyle;
 typedef struct {const char *font;unsigned point;} ArSheetFont;
-typedef struct {OfficeDoc data; ArOfficeLayout layout; ArOfficeMode mode; Frame *frames; size_t count,capacity;uint32_t page_count,next_id;ArSheetStyle *sheet_styles;size_t sheet_style_count,sheet_style_cap;} PageDoc;
+#define AR_LAYER_LIMIT 64u
+enum { AR_LAYER_VISIBLE=1,AR_LAYER_LOCKED=2,AR_LAYER_PRINT=4 };
+typedef struct {uint32_t id,flags;char name[64];} ArLayer;
+typedef struct {OfficeDoc data; ArOfficeLayout layout; ArOfficeMode mode; Frame *frames; size_t count,capacity;uint32_t page_count,next_id;ArSheetStyle *sheet_styles;size_t sheet_style_count,sheet_style_cap;ArLayer *layers;size_t layer_count;} PageDoc;
 int page_sheet_style_append(PageDoc *,ArSheetStyle);
 ArSheetFont page_sheet_font(const PageDoc *,uint32_t,uint32_t);
 void page_init(PageDoc *d);
@@ -47,6 +50,7 @@ Frame *page_find(PageDoc *d,uint32_t id);
 Frame *page_add(PageDoc *d,uint32_t page,FrameKind kind,ArRect rect);
 void page_normalize(const PageDoc *,Frame *f);
 int page_set_text(PageDoc *d,uint32_t id,const char *text);
+const char *frame_text(const Frame *f);
 const char *page_text(PageDoc *d,const Frame *f);
 int page_link(PageDoc *d,uint32_t from,uint32_t to);
 size_t page_flow_basic(PageDoc *d,const Frame *f,ArLine draw,void *ctx,int *overset);
@@ -58,6 +62,11 @@ size_t page_flow(PageDoc *d,const Frame *f,ArLine draw,void *ctx,int *overset);
 int page_type_frame(PageDoc *,const Frame *,ArTypeLayout *,size_t *start,size_t *rows,int *overset);
 #endif
 int page_delete(PageDoc *d,uint32_t id);
+size_t page_layers_count(const PageDoc *);
+const ArLayer *page_layer_at(const PageDoc *,size_t);
+const ArLayer *page_layer_info(const PageDoc *,uint32_t);
+int page_frame_editable(const PageDoc *,const Frame *);
+int page_frame_visible(const PageDoc *,const Frame *,int print);
 int page_layer_step(PageDoc *d,uint32_t id,int forward);
 int page_layer(PageDoc *d,uint32_t id,int front);
 uint32_t page_hit(PageDoc *d,uint32_t page,int x,int y);

@@ -15,7 +15,7 @@ int main(int argc,char **argv){
     if(argc==3&&!strcmp(argv[1],"--check")){
         PageDoc d;page_init(&d);assert(page_load(&d,argv[2]));assert(d.mode==AR_MODE_DTP&&d.page_count==2&&d.count==1);
         Frame *f=&d.frames[0];assert(f->kind==F_TEXT&&f->page==0&&f->transform.rect.x==18&&f->transform.rect.y==10);
-        assert(!strcmp(f->text,"Hello DTP"));assert(ar_rich_at(&f->rich,0).bold);
+        assert(!strcmp(frame_text(f),"Hello DTP"));assert(ar_rich_at(&f->rich,0).bold);
         page_free(&d);return 0;
     }
     char tmp[]="/tmp/ard-dtp-test.XXXXXX";assert(mkdtemp(tmp));assert(!chdir(tmp));

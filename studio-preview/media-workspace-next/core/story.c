@@ -2,6 +2,64 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
+/* Original and append-only buffers are referenced by byte ranges. The flat
+ * view is a compatibility cache for layout/export, not the editable store. */
+typedef struct {size_t offset,len;unsigned source;} Piece;
+struct ArPieceText {
+ char *original,*added,*flat;
+ size_t used,add_cap,flat_cap,length,count,piece_cap,original_len;
+ Piece *pieces;
+ int dirty;
+};
+static int piece_reserve(char **p,size_t *cap,size_t need){
+ if(need<=*cap)return 1;size_t n=*cap?*cap:64;
+ while(n<need){if(n>SIZE_MAX/2){n=need;break;}n*=2;}
+ char *q=realloc(*p,n);if(!q)return 0;*p=q;*cap=n;return 1;
+}
+void ar_piece_free(ArPieceText *t){if(t){free(t->original);free(t->added);free(t->flat);free(t->pieces);free(t);}}
+ArPieceText *ar_piece_create(const char *s){
+ if(!s)return NULL;size_t n=strlen(s);ArPieceText *t=calloc(1,sizeof *t);if(!t)return NULL;
+ t->original=malloc(n+1);t->pieces=malloc(sizeof *t->pieces);
+ if(!t->original||!t->pieces){ar_piece_free(t);return NULL;}
+ memcpy(t->original,s,n+1);t->length=n;t->original_len=n;t->piece_cap=1;
+ if(n){t->pieces[0]=(Piece){0,n,0};t->count=1;}t->dirty=1;return t;
+}
+const char *ar_piece_view(ArPieceText *t){
+ if(!t)return "";if(!t->flat)return t->original;if(t->dirty){size_t pos=0;for(size_t i=0;i<t->count;i++){Piece q=t->pieces[i];memcpy(t->flat+pos,(q.source?t->added:t->original)+q.offset,q.len);pos+=q.len;}t->flat[pos]=0;t->dirty=0;}return t->flat;
+}
+size_t ar_piece_length(const ArPieceText *t){return t?t->length:0;}
+size_t ar_piece_count(const ArPieceText *t){return t?t->count:0;}
+size_t ar_piece_bytes(const ArPieceText *t){return t?sizeof *t+t->original_len+1+t->add_cap+t->flat_cap+t->piece_cap*sizeof(Piece):0;}
+static void piece_push(Piece *v,size_t *n,Piece p){
+ if(!p.len)return;
+ if(*n&&v[*n-1].source==p.source&&v[*n-1].offset+v[*n-1].len==p.offset)v[*n-1].len+=p.len;
+ else v[(*n)++]=p;
+}
+static void piece_slice(ArPieceText *t,Piece *v,size_t *n,size_t a,size_t b){
+ size_t pos=0;for(size_t i=0;i<t->count&&pos<b;i++){Piece q=t->pieces[i];size_t end=pos+q.len;
+  if(end>a){size_t lo=a>pos?a-pos:0,hi=b<end?b-pos:q.len;piece_push(v,n,(Piece){q.offset+lo,hi-lo,q.source});}pos=end;}
+}
+int ar_piece_splice(ArPieceText *t,size_t at,size_t del,const char *s,size_t n){
+ if(!t||at>t->length||del>t->length-at||(!s&&n)||n>SIZE_MAX-(t->length-del)-1||n>SIZE_MAX-t->used||(n&&memchr(s,0,n)))return 0;
+ if(!del&&!n)return 1;
+ if(t->count>SIZE_MAX/sizeof(Piece)-3)return 0;
+ size_t total=t->length-del+n,cap=t->count+3,count=0;
+ Piece *v=malloc(cap*sizeof *v);if(!v)return 0;
+ /* The caller may insert a substring of the flat view. Copy it before
+    reserving the cache (which may move), without changing logical state. */
+ char *ins=NULL;if(n){ins=malloc(n);if(!ins){free(v);return 0;}memcpy(ins,s,n);}
+ if(!piece_reserve(&t->added,&t->add_cap,t->used+n)||!piece_reserve(&t->flat,&t->flat_cap,total+1)){free(ins);free(v);return 0;}
+ piece_slice(t,v,&count,0,at);if(n){memcpy(t->added+t->used,ins,n);piece_push(v,&count,(Piece){t->used,n,1});}
+ piece_slice(t,v,&count,at+del,t->length);
+ free(ins);free(t->pieces);t->pieces=v;t->count=count;t->piece_cap=cap;t->used+=n;t->length=total;t->dirty=1;
+ /* Bound dead append storage after extensive editing; failure is harmless.
+    Original buffers remain immutable between these optional checkpoints. */
+ if(t->used>1048576&&t->used/2>t->length){
+  char *original=malloc(total+1);if(original){memcpy(original,ar_piece_view(t),total+1);free(t->original);t->original=original;t->original_len=total;free(t->added);t->added=NULL;t->used=t->add_cap=0;t->count=total?1:0;if(total)t->pieces[0]=(Piece){0,total,0};}
+ }
+ return 1;
+}
+
 void ar_story_free(ArStory *s){free(s->lines);memset(s,0,sizeof *s);}
 int ar_story_build(ArStory *s,const char *text,unsigned columns){
  if(!columns||!text)return 0;size_t at=0,len=strlen(text);s->count=0;

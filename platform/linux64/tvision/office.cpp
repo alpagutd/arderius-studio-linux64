@@ -44,7 +44,7 @@ namespace {
 using namespace ard_tv;
 enum : ushort { cNew=150,cOpen,cSave,cSaveAs,cUndo,cRedo,cAll,cBold,cItalic,cUnder,cFont,cSize,
     cLeft,cCenter,cRight,cJustify,cStyleBody,cStyleTitle,cStyleH1,cStyleH2,cStyleQuote,cStyleCaption,cClear,cPortrait,cLandscape,cMargins,cPDF,cHelp,cNewWord,cNewSheet,cEditCell,cGoto,cCopy,cCut,cPaste,cCellClear,
-    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cArrange,cGuides,cPaper,cQuit };
+    cFillDown,cFillRight,cCSVOpen,cCSVSave,cDbOpen,cDbCreate,cDbClose,cDbQuery,cDbImport,cPivot,cPivotImport,cMath,cPreview,cNewDtp,cStory,cAddText,cAddTable,cAddChart,cAddRect,cAddEllipse,cAddImage,cPageAdd,cPageGoto,cSelectObject,cGeometry,cDeleteObject,cLayerUp,cLayerDown,cLink,cBind,cEditData,cColor,cArrange,cNamedLayers,cGuides,cPaper,cQuit };
 const TColorAttr paper=0x70,bar=0x1F,selection=0x3F,toolColor=0x17;
 class NamedFontList : public TListViewer {
     const ArFontList &fonts;
@@ -241,7 +241,7 @@ public:
             }
             writeLine(0,textTop+y,size.x,1,b);
         }
-        ArFormat r=ar_rich_at(&f->rich,std::min(doc.cursor,std::strlen(f->text)));
+        ArFormat r=ar_rich_at(&f->rich,std::min(doc.cursor,std::strlen(frame_text(f))));
         std::string fmt="Font: "+safe(ar_word_current_font(&doc))+"  "+std::to_string(ar_word_current_size(&doc))+" pt";
         if(r.mask&AR_R_BOLD?r.bold:f->style.bold)fmt+=" Bold";
         if(r.mask&AR_R_ITALIC&&r.italic)fmt+=" Italic";
@@ -447,7 +447,7 @@ class OfficeApp : public TApplication {
         }break;
         case cSave:save(false);break;case cSaveAs:save(true);break;
         case cUndo:case cRedo:if(commit()){
-            bool ok=view?ar_word_undo(&doc,c==cRedo):ar_office_undo(&doc,c==cRedo);note(ok?(c==cRedo?"Redo":"Undo"):"Nothing to undo/redo");
+            bool ok=view?ar_word_undo(&doc,c==cRedo):ar_office_undo(&doc,c==cRedo);if(view&&doc.doc.mode==AR_MODE_DTP&&!ar_word_frame(&doc))rebuild();note(ok?(c==cRedo?"Redo":"Undo"):"Nothing to undo/redo");
         }break;
         case cAll:if(grid){if(commit()){
             ar_cells_select(&doc,0,0,0);ar_cells_select(&doc,SHEET_ROWS-1,SHEET_COLS-1,1);
@@ -485,7 +485,7 @@ class OfficeApp : public TApplication {
         if(c==cStory){
             if(view){rebuild();note("Layout");return true;}
             Frame *f=ar_dtp_selected(&doc);
-            if(f&&f->kind==F_TEXT){ar_word_select(&doc,0,0);rebuild(true);note("Editing linked story");}
+            if(f&&f->kind==F_TEXT&&ar_word_frame(&doc)){ar_word_select(&doc,0,0);rebuild(true);note("Editing linked story");}
             else note("Select a text frame first");
             return true;
         }
@@ -549,6 +549,25 @@ class OfficeApp : public TApplication {
             if(f)std::snprintf(path,sizeof path,"left %u",f->id);
             if(!ask("Arrange objects","left/hcenter/right/top/vcenter/bottom; distribute-x/y; snap; then IDs",path,sizeof path))return true;
             ok=ar_dtp_arrange(&doc,path);break;
+        case cNamedLayers:{
+            size_t first=0;
+            auto showLayers=[&](){
+                std::string info="Layers (back to front)\n";
+                for(size_t i=first;i<first+5&&i<page_layers_count(&doc.doc);i++){
+                    const ArLayer *q=page_layer_at(&doc.doc,i);
+                    info+="#"+std::to_string(q->id)+" "+std::string(q->name).substr(0,32)+(q->flags&AR_LAYER_VISIBLE?" Show":" Hide")+(q->flags&AR_LAYER_LOCKED?" Lock":" Edit")+(q->flags&AR_LAYER_PRINT?" Print\n":" NoPrint\n");
+                }
+                info+="Commands: add Name; assign layerID objectIDs;\nflags ID show lock print (0/1); rename ID Name;\nup ID; down ID; next; prev.";
+                messageBox(info.c_str(),mfInformation|mfOKButton);
+            };
+            for(;;){showLayers();path[0]=0;
+                if(!ask("Named layers","Enter command (see layer list)",path,sizeof path))return true;
+                if(!std::strcmp(path,"next")){if(first+5<page_layers_count(&doc.doc))first+=5;continue;}
+                if(!std::strcmp(path,"prev")){if(first>=5)first-=5;continue;}
+                ok=change_named_layers(&doc.doc,&doc.history,path)!=0;
+                if(ok){doc.dirty=1;if(!ar_dtp_selected(&doc))ar_dtp_select(&doc,0);}break;
+            }break;
+        }
         case cGuides:layoutView->toggleGuides();return true;
         default:return false;
         }
@@ -597,7 +616,7 @@ public:
             *new TSubMenu("~D~ata",kbAltD)+*new TMenuItem("~O~pen SQLite...",cDbOpen,kbF5)+*new TMenuItem("Create SQLite...",cDbCreate,kbNoKey)+*new TMenuItem("Close Database",cDbClose,kbNoKey)+newLine()+
             *new TMenuItem("~E~xecute SQL...",cDbQuery,kbF6)+*new TMenuItem("~I~mport Result",cDbImport,kbF7)+*new TMenuItem("Build ~P~ivot...",cPivot,kbF8)+*new TMenuItem("Import Pi~v~ot",cPivotImport,kbNoKey)+
             *new TSubMenu("~L~ayout",kbAltL)+*new TMenuItem("Edit Story / Layout",cStory,kbNoKey)+*new TMenuItem("Add Text Frame",cAddText,kbNoKey)+*new TMenuItem("Add Table",cAddTable,kbNoKey)+*new TMenuItem("Add Chart",cAddChart,kbNoKey)+*new TMenuItem("Add Rectangle",cAddRect,kbNoKey)+*new TMenuItem("Add Ellipse",cAddEllipse,kbNoKey)+*new TMenuItem("Import Image...",cAddImage,kbNoKey)+newLine()+
-            *new TMenuItem("Add Page",cPageAdd,kbNoKey)+*new TMenuItem("Go to Page...",cPageGoto,kbNoKey)+*new TMenuItem("Select Object...",cSelectObject,kbNoKey)+*new TMenuItem("Geometry...",cGeometry,kbNoKey)+*new TMenuItem("Arrange Objects...",cArrange,kbNoKey)+*new TMenuItem("Move Forward",cLayerUp,kbNoKey)+*new TMenuItem("Move Backward",cLayerDown,kbNoKey)+*new TMenuItem("Delete Object...",cDeleteObject,kbNoKey)+
+            *new TMenuItem("Add Page",cPageAdd,kbNoKey)+*new TMenuItem("Go to Page...",cPageGoto,kbNoKey)+*new TMenuItem("Select Object...",cSelectObject,kbNoKey)+*new TMenuItem("Geometry...",cGeometry,kbNoKey)+*new TMenuItem("Arrange Objects...",cArrange,kbNoKey)+*new TMenuItem("Named Layers...",cNamedLayers,kbNoKey)+*new TMenuItem("Move Forward",cLayerUp,kbNoKey)+*new TMenuItem("Move Backward",cLayerDown,kbNoKey)+*new TMenuItem("Delete Object...",cDeleteObject,kbNoKey)+
             *new TMenuItem("Link Text Frames...",cLink,kbNoKey)+*new TMenuItem("Bind Data...",cBind,kbNoKey)+*new TMenuItem("Edit Data Cell...",cEditData,kbNoKey)+*new TMenuItem("Shape Color...",cColor,kbNoKey)+*new TMenuItem("Toggle Guides",cGuides,kbNoKey)+
             *new TSubMenu("~H~elp",kbAltH)+*new TMenuItem("Keys...",cHelp,kbF1));
     }

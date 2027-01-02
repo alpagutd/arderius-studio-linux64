@@ -9,8 +9,17 @@ typedef enum { SV_BLANK, SV_NUMBER, SV_TEXT, SV_ERROR, SV_BOOL } SvType;
 typedef enum { SE_NONE, SE_PARSE, SE_REF, SE_DIV0, SE_VALUE, SE_NUM, SE_CYCLE, SE_DEPTH, SE_NAME, SE_NA } SvError;
 typedef struct { SvType type; SvError error; double number; const char *text; } Sv;
 struct SheetFormula;
-typedef struct { uint32_t row, col; char *input; Sv cache; char *text_cache; struct SheetFormula *formula; unsigned char state; } SheetCell;
-typedef struct { SheetCell *cells; size_t count, capacity; int cached; } Sheet;
+typedef struct { uint32_t row, col; char *input; Sv cache; char *text_cache; struct SheetFormula *formula; unsigned char state,deps_registered; } SheetCell;
+struct SheetDeps;
+typedef struct { SheetCell *cells; size_t count, capacity; int cached,dep_failed; struct SheetDeps *deps; } Sheet;
+typedef struct {uint32_t row,col;const char *input;} SheetEdit;
+struct SheetBatch;
+/* Prepare allocations for distinct coordinates; commit is infallible and
+   consumes the batch. No logical changes occur during prepare. */
+struct SheetBatch *sheet_batch_prepare(Sheet *,const SheetEdit *,size_t);
+void sheet_batch_commit(Sheet *,struct SheetBatch *);
+void sheet_batch_discard(struct SheetBatch *);
+size_t sheet_dependency_bytes(const Sheet *);
 /* Bytes owned by cached formula syntax and computed strings. */
 size_t sheet_cell_aux_bytes(const SheetCell *);
 void sheet_init(Sheet *s);

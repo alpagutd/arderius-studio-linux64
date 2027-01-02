@@ -27,9 +27,9 @@ int main(void){
   assert(!ar_rich_at(&f->rich,3).mask);assert(word_layout());
   run_menu(M_STYLE_TITLE);assert(ar_rich_at(&f->rich,0).size==28&&ar_rich_at(&f->rich,3).align==1);
   run_menu(M_UNDO);assert(!ar_rich_at(&f->rich,3).mask&&ar_rich_at(&f->rich,0).font==1);word_anchor=0;word_cursor=3;word_selecting=1;
-  word_clip_action(2);word_move(strlen(f->text),0);word_clip_action(3);assert(ar_rich_at(&f->rich,strlen(f->text)-1).italic);
-  word_undo(0);assert(!strcmp(f->text,"WWW iii Caf\xc3\xa9"));
-  strcpy(tool_find,"WWW");strcpy(tool_replace,"Heading");word_cursor=0;word_selecting=0;pro_word_action(3);assert(!strncmp(f->text,"Heading",7)&&ar_rich_at(&f->rich,6).italic);word_undo(0);
+  word_clip_action(2);word_move(strlen(frame_text(f)),0);word_clip_action(3);assert(ar_rich_at(&f->rich,strlen(frame_text(f))-1).italic);
+  word_undo(0);assert(!strcmp(frame_text(f),"WWW iii Caf\xc3\xa9"));
+  strcpy(tool_find,"WWW");strcpy(tool_replace,"Heading");word_cursor=0;word_selecting=0;pro_word_action(3);assert(!strncmp(frame_text(f),"Heading",7)&&ar_rich_at(&f->rich,6).italic);word_undo(0);
   word_anchor=0;word_cursor=3;word_selecting=1;toolbar_click(400,64);assert(tool_dialog==3&&font_count);
   font_key((unsigned long)'s'<<8);for(size_t i=0;i<font_count;i++)assert(ar_font_match(font_catalog.names[font_hits[i]],"s"));
   font_key(60UL<<16);assert(font_count==font_catalog.count);font_scroll(1,font_count);assert(font_selected==font_count-1);
@@ -37,7 +37,7 @@ int main(void){
   toolbar_click(536,64);assert(tool_dialog==4);ArRect sizes=size_box();assert(size_mouse(sizes.x+12+2*89+20,sizes.y+74+3*30+10,1));assert(!tool_dialog&&ar_rich_at(&f->rich,0).size==48);word_undo(0);
   word_anchor=0;word_cursor=3;word_selecting=1;
   toolbar_click(660,64);assert(ar_rich_at(&f->rich,0).under);word_undo(0);word_anchor=0;word_cursor=3;word_selecting=1;
-  word_clip_action(2);word_move(strlen(f->text),0);word_clip_action(3);assert(!strcmp(ar_rich_font_name(&f->rich,ar_rich_at(&f->rich,0).font),ar_rich_font_name(&f->rich,ar_rich_at(&f->rich,strlen(f->text)-1).font)));
+  word_clip_action(2);word_move(strlen(frame_text(f)),0);word_clip_action(3);assert(!strcmp(ar_rich_font_name(&f->rich,ar_rich_at(&f->rich,0).font),ar_rich_font_name(&f->rich,ar_rich_at(&f->rich,strlen(frame_text(f))-1).font)));
   word_reset();barrier();assert(page_new(&model,AR_MODE_WORD));f=page_word(&model);word_apply_font("Arbitrary Empty Font");word_apply_size(22);assert(word_replace(0,0,"abc",3));assert(ar_rich_at(&f->rich,0).size==22);assert(!strcmp(ar_rich_font_name(&f->rich,ar_rich_at(&f->rich,0).font),"Arbitrary Empty Font"));
   word_reset();barrier();assert(page_new(&model,AR_MODE_SHEET));model.mode=AR_MODE_SHEET;page_mode=0;win_w=800;dirty=0;mode_refresh();sheet_select(0,0,0);sheet_select(2,1,1);assert(sheet_set(&model.data.sheet,0,0,"=2+3"));
   ui_pos=((unsigned long)(CHART_X-130)<<16)|89;ui_event=257;assert(mouse()&&tool_dialog==3&&font_count);font_key(28UL<<16);assert(!tool_dialog&&page_sheet_font(&model,0,0).font&&page_sheet_font(&model,2,1).font&&!page_sheet_font(&model,3,1).font);

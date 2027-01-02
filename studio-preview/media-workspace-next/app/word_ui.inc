@@ -22,7 +22,7 @@ static char *word_clip;
 static ArRich word_clip_rich;
 static void word_clip_free(void){free(word_clip);word_clip=NULL;ar_rich_free(&word_clip_rich);}
 static unsigned word_rows;
-static Frame *word_target(void){if(story_edit_id){Frame *f=page_find(&model,story_edit_id);return f&&f->kind==F_TEXT?page_find(&model,f->text_root):NULL;}return page_word(&model);}
+static Frame *word_target(void){if(story_edit_id){Frame *f=page_find(&model,story_edit_id);Frame *root=f&&f->kind==F_TEXT?page_find(&model,f->text_root):NULL;return page_frame_editable(&model,f)&&page_frame_editable(&model,root)?root:NULL;}return page_word(&model);}
 static void word_reset(void){word_cursor=word_anchor=word_top=0;word_selecting=word_drag=0;ar_story_free(&word_legacy_lines);
 #ifdef ARD_LINUX_TYPOGRAPHY
  ar_type_free(&word_type);word_shaped=0;word_font_clear();word_pending_size=0;
@@ -88,12 +88,12 @@ static void word_undo(int redo){
 #ifdef ARD_LINUX_TYPOGRAPHY
  word_font_clear();word_pending_size=0;
 #endif
- history_action(redo);word_selecting=0;}
+ history_action(redo);word_selecting=0;if(story_edit_id&&!word_target())story_edit_end();}
 static void word_legacy_style(int op){Frame *f=word_target();if(!f)return;ArTextStyle before=f->style;if(op==1)f->style.bold^=1;else if(op==2&&f->style.scale>1)f->style.scale--;else if(op==3&&f->style.scale<AR_STYLE_MAX_SCALE)f->style.scale++;else if(op==4)f->style.align=(f->style.align+1)%3;else if(op>=10&&op<=12)f->style.align=(unsigned)(op-10);else if(op==5){unsigned colors[]={INK,0x285F99,0x267D61,WARN};unsigned i=0;while(i<4&&colors[i]!=f->style.color)i++;f->style.color=colors[(i+1)%4];}record_style(&history,f,before);if(memcmp(&before,&f->style,sizeof before))dirty=1;}
 
 #ifdef ARD_LINUX_TYPOGRAPHY
 static ArFormat word_effective(Frame *f,size_t pos){
- size_t n=strlen(f->text);if(pos==n&&pos)pos--;ArFormat q=ar_rich_at(&f->rich,pos);
+ size_t n=strlen(frame_text(f));if(pos==n&&pos)pos--;ArFormat q=ar_rich_at(&f->rich,pos);
  if(!(q.mask&AR_R_BOLD))q.bold=f->style.bold;if(!(q.mask&AR_R_SIZE)){ArPaperGeometry g;page_paper_geometry(model.mode,model.layout,&g);q.size=(unsigned)lround(13.*f->style.scale/g.point_scale);}
  if(!(q.mask&AR_R_COLOR))q.color=f->style.color;if(!(q.mask&AR_R_ALIGN))q.align=f->style.align;
  return q;
@@ -103,7 +103,7 @@ static ArFormat word_effective(Frame *f,size_t pos){
 static const char *word_current_font(void){if(model.mode==AR_MODE_SHEET&&!story_edit_id){ArSheetFont sf=page_sheet_font(&model,row,col);return sf.font?sf.font:"Sans";}Frame *f=word_target();if(word_pending_font)return word_pending_font;if(f){ArFormat q=word_effective(f,word_lo());if(q.mask&AR_R_FONT){const char *name=ar_rich_font_name(&f->rich,q.font);if(name)return name;}}const char *name=getenv("ARDERIUS_TEXT_FONT");return name&&*name?name:"Sans";}
 static void word_apply_font(const char *name){
  if(model.mode==AR_MODE_SHEET&&!story_edit_id){ArCellRange a=sheet_range();ArSheetStyle q={.r0=a.r0,.r1=a.r1,.c0=a.c0,.c1=a.c1};if(!name||strlen(name)>=sizeof q.font||!ar_font_name_valid(name))return;strcpy(q.font,name);if(change_sheet_style(&model,&history,q)){dirty=1;message("Font applied to selected cells. Undo available.");}else message("Cell font update failed.");return;}
- Frame *f=word_target();if(!f||!ar_font_name_valid(name))return;size_t a=word_lo(),b=word_hi(),len=strlen(f->text);if(a>len)a=len;if(b>len)b=len;if(a==b)ar_paragraph_range(f->text,&a,&b);
+ Frame *f=word_target();if(!f||!ar_font_name_valid(name))return;size_t a=word_lo(),b=word_hi(),len=strlen(frame_text(f));if(a>len)a=len;if(b>len)b=len;if(a==b)ar_paragraph_range(frame_text(f),&a,&b);
  if(a==b){char *copy=malloc(strlen(name)+1);if(!copy){message("Not enough memory.");return;}strcpy(copy,name);word_font_clear();word_pending_font=copy;message("Font selected for next text.");return;}
  if(change_font(&model,&history,f->id,a,b,name)){word_font_clear();dirty=1;message("Font applied. Undo available.");}else message("Font update failed; document unchanged.");
 }
@@ -112,8 +112,8 @@ static void word_apply_font(const char *name){
 static unsigned word_current_size(void){if(model.mode==AR_MODE_SHEET&&!story_edit_id){ArSheetFont sf=page_sheet_font(&model,row,col);return sf.point?sf.point:13;}Frame *f=word_target();return word_pending_size?word_pending_size:f?word_effective(f,word_lo()).size:14;}
 static void word_apply_size(unsigned size){
  if(model.mode==AR_MODE_SHEET&&!story_edit_id){if(size>=6&&size<=24){ArCellRange a=sheet_range();ArSheetStyle q={.r0=a.r0,.r1=a.r1,.c0=a.c0,.c1=a.c1,.point=size};if(change_sheet_style(&model,&history,q)){dirty=1;message("Point size applied to selected cells. Undo available.");}else message("Cell point size update failed.");}else message("Spreadsheet supports 6 to 24 pt.");return;}
- Frame *f=word_target();if(!f||size<4||size>144)return;size_t a=word_lo(),b=word_hi(),len=strlen(f->text);if(a>len)a=len;if(b>len)b=len;
- if(a==b)ar_paragraph_range(f->text,&a,&b);
+ Frame *f=word_target();if(!f||size<4||size>144)return;size_t a=word_lo(),b=word_hi(),len=strlen(frame_text(f));if(a>len)a=len;if(b>len)b=len;
+ if(a==b)ar_paragraph_range(frame_text(f),&a,&b);
  if(a==b){word_pending_size=size;message("Point size selected for next text.");return;}
  if(change_format(&model,&history,f->id,a,b,(ArFormat){.mask=AR_R_SIZE,.size=size},0)){word_pending_size=0;dirty=1;message("Point size applied. Undo available.");}else message("Point size update failed.");
 }
@@ -135,9 +135,9 @@ static void word_style(int op){
  if(ar_type_available()){
   if(op>=20&&op<=25){word_apply_font(ar_rich_font_name(&f->rich,(unsigned)(op-20)));return;}
   if(op==26){word_font_clear();word_pending_size=0;}
-  size_t a=word_lo(),b=word_hi(),len=strlen(f->text);if(a>len)a=len;if(b>len)b=len;
+  size_t a=word_lo(),b=word_hi(),len=strlen(frame_text(f));if(a>len)a=len;if(b>len)b=len;
   int para=op==4||(op>=10&&op<=13)||(op>=30&&op<=35);
-  if(para||a==b)ar_paragraph_range(f->text,&a,&b);
+  if(para||a==b)ar_paragraph_range(frame_text(f),&a,&b);
   if(a==b){if(op==1||op==2||op==3||op==4||op==5||(op>=10&&op<=12)){word_legacy_style(op);return;}message("Type text first, then apply formatting.");return;}
   ArFormat q=word_effective(f,a),patch={0};unsigned clear=0;
   if(op==1){patch.mask=AR_R_BOLD;patch.bold=!q.bold;}
@@ -151,7 +151,7 @@ static void word_style(int op){
   else if(op==30||op==31){patch.mask=AR_R_INDENT;int n=(int)q.indent+(op==30?-6:6);patch.indent=n<0?0:n>120?120:(unsigned)n;}
   else if(op==32||op==33){patch.mask=AR_R_SPACE;int n=(int)q.space+(op==32?-3:3);patch.space=n<0?0:n>48?48:(unsigned)n;}
   else if(op==34||op==35){patch.mask=AR_R_AFTER;int n=(int)q.after+(op==34?-6:6);patch.after=n<0?0:n>72?72:(unsigned)n;}
-  else if(op==38){ar_paragraph_range(f->text,&a,&b);clear=AR_R_PARA;}
+  else if(op==38){ar_paragraph_range(frame_text(f),&a,&b);clear=AR_R_PARA;}
   else return;
   if(change_format(&model,&history,f->id,a,b,patch,clear)){dirty=1;message(para||word_lo()==word_hi()?"Paragraph formatting applied. Undo available.":"Selection formatted. Undo available.");}
   else message("Formatting failed; document unchanged.");return;
@@ -163,7 +163,7 @@ static void word_style(int op){
 }
 static void word_all(void){Frame *f=word_target();if(f){word_anchor=0;word_cursor=strlen(page_text(&model,f));word_selecting=1;}}
 static void word_clip_action(int op){
- Frame *f=word_target();if(!f)return;size_t a=word_lo(),b=word_hi(),len=strlen(f->text);if(a>len)a=len;if(b>len)b=len;if(op==3){
+ Frame *f=word_target();if(!f)return;size_t a=word_lo(),b=word_hi(),len=strlen(frame_text(f));if(a>len)a=len;if(b>len)b=len;if(op==3){
   if(!word_clip){message("Clipboard is empty.");return;}size_t n=strlen(word_clip);
   if(!word_clip_rich.count){word_replace(a,b,word_clip,n);return;}
   ArRich rich={0};int ok=ar_rich_clone(&rich,&f->rich)&&ar_rich_splice(&rich,a,b-a,n)&&ar_rich_apply(&rich,a,a+n,(ArFormat){0},AR_R_CHAR);

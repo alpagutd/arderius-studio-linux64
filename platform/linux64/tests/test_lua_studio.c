@@ -18,7 +18,7 @@ int main(void){
  script("office.set_cell(1,1,99); error('rollback')");assert(!ar_office_macro(&d,&h,0,file,out,sizeof out,&changed));assert(sheet_value(&d.data.sheet,0,0).number==5);
  ar_history_clear(&h);assert(page_new(&d,AR_MODE_WORD));Frame *f=page_word(&d);assert(f);assert(page_set_text(&d,f->id,"Original"));
  assert(ar_rich_apply(&f->rich,0,8,(ArFormat){.mask=AR_R_BOLD,.bold=1},0));
- script("assert(office.text()=='Original'); office.append(' report'); office.replace(0,1,'o')");assert(ar_office_macro(&d,&h,0,file,out,sizeof out,&changed)&&changed);assert(!strcmp(f->text,"original report"));assert(ar_rich_at(&f->rich,2).bold);assert(ar_history_undo(&h,&d));assert(!strcmp(f->text,"Original"));assert(ar_history_redo(&h,&d));assert(!strcmp(f->text,"original report"));
+ script("assert(office.text()=='Original'); office.append(' report'); office.replace(0,1,'o')");assert(ar_office_macro(&d,&h,0,file,out,sizeof out,&changed)&&changed);assert(!strcmp(frame_text(f),"original report"));assert(ar_rich_at(&f->rich,2).bold);assert(ar_history_undo(&h,&d));assert(!strcmp(frame_text(f),"Original"));assert(ar_history_redo(&h,&d));assert(!strcmp(frame_text(f),"original report"));
  ar_history_clear(&h);page_free(&d);puts("PASS: worksheet formula macros, rich text, transaction rollback and undo/redo");
  ArTimeline t;ar_timeline_init(&t);uint32_t id=ar_add(&t,AR_AUDIO,0,0,48000,"asset.wav");assert(id);
  script("local id=media.selected(); assert(media.rate==48000); media.gain(id,125); media.pan(id,-30); local second=media.split(id,24000); media.move(second,2,26000); media.mute(2,true); assert(#media.clips()==2)");

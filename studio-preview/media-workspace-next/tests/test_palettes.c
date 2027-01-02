@@ -26,6 +26,11 @@ static Ev events[]={
  /* Page design: create two objects, reorder layer stack, save. */
  CLICK(320,35),CLICK(320,106),CLICK(290,60),KEY(0,'T'),KEY(1,0),
  CLICK(560,60),CLICK(620,110),CLICK(630,184),CLICK(700,391),
+ /* Object menu > Named Layers; enter real commands in the dialog. */
+ CLICK(265,35),CLICK(270,126),
+ KEY(0,'a'),KEY(0,'d'),KEY(0,'d'),KEY(0,' '),KEY(0,'A'),KEY(0,'r'),KEY(0,'t'),KEY(28,13),
+ KEY(0,'a'),KEY(0,'s'),KEY(0,'s'),KEY(0,'i'),KEY(0,'g'),KEY(0,'n'),KEY(0,' '),KEY(0,'1'),KEY(0,' '),KEY(0,'2'),KEY(28,13),
+ KEY(0,'f'),KEY(0,'l'),KEY(0,'a'),KEY(0,'g'),KEY(0,'s'),KEY(0,' '),KEY(0,'1'),KEY(0,' '),KEY(0,'1'),KEY(0,' '),KEY(0,'0'),KEY(0,' '),KEY(0,'0'),KEY(28,13),KEY(1,0),
  CLICK(232,60),SAVE,
  {3,0,0,0}
 };
@@ -49,5 +54,6 @@ int main(void){
  assert(d.layout.sheet_width==88&&d.layout.sheet_height==32&&d.layout.sheet_grid==0);
  assert(page_load(&d,"studio.arp"));assert(d.mode==AR_MODE_DTP&&d.count==2);
  assert(d.frames[0].kind==F_RECT&&d.frames[1].kind==F_TEXT);
+ assert(page_layers_count(&d)==2&&!strcmp(page_layer_info(&d,1)->name,"Art")&&page_find(&d,2)->layer==1);assert(page_frame_visible(&d,page_find(&d,2),0)&&!page_frame_visible(&d,page_find(&d,2),1));
  page_free(&d);puts("PASS: distinct Word/Sheet/DTP palettes, clipboard, page layout/PDF, live Sum formula, table layout undo/redo, persistent layer order");return 0;
 }

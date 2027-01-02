@@ -18,7 +18,7 @@ void record_transform(ArHistory *h,const Frame *f,ArTransform before){if(!memcmp
 void record_style(ArHistory *h,const Frame *f,ArTextStyle before){if(!memcmp(&before,&f->style,sizeof before))return;Delta *c=calloc(1,sizeof *c);if(!c){ar_history_clear(h);return;}c->kind=4;c->id=f->id;c->before_s=before;c->after_s=f->style;record(h,c);}
 
 int change_text_with_rich(PageDoc *d,ArHistory *h,uint32_t id,size_t at,size_t remove,const char *new_text,size_t n,const ArRich *result){
- Frame *f=page_find(d,id);if(!f||f->kind!=F_TEXT||(!new_text&&n))return 0;
+ Frame *f=page_find(d,id);if(!page_frame_editable(d,f)||f->kind!=F_TEXT||(!new_text&&n))return 0;
  const char *s=page_text(d,f);size_t len=strlen(s);if(at>len||remove>len-at||n==SIZE_MAX||remove==SIZE_MAX)return 0;if(!remove&&!n)return 1;
  Delta *c=calloc(1,sizeof *c);if(!c)return 0;c->kind=5;c->id=f->text_root;c->at=at;c->before_n=remove;c->after_n=n;
  c->before=malloc(remove+1);c->after=malloc(n+1);if(!c->before||!c->after){release(c);return 0;}
@@ -29,9 +29,9 @@ int change_text_with_rich(PageDoc *d,ArHistory *h,uint32_t id,size_t at,size_t r
 }
 int change_text_range(PageDoc *d,ArHistory *h,uint32_t id,size_t at,size_t remove,const char *text,size_t n){return change_text_with_rich(d,h,id,at,remove,text,n,NULL);}
 static int change_format_name(PageDoc *d,ArHistory *h,uint32_t id,size_t a,size_t b,ArFormat patch,unsigned clear,const char *name){
- Frame *f=page_find(d,id);if(!f||f->kind!=F_TEXT)return 0;f=page_find(d,f->text_root);if(!f||!f->text||a>b||b>strlen(f->text))return 0;
+ Frame *f=page_find(d,id);if(!page_frame_editable(d,f)||f->kind!=F_TEXT)return 0;f=page_find(d,f->text_root);if(!page_frame_editable(d,f)||!f->story||a>b||b>ar_piece_length(f->story))return 0;
  Delta *c=calloc(1,sizeof *c);if(!c)return 0;c->kind=7;c->id=f->id;
- if(!ar_rich_clone(&c->before_r,&f->rich)||!ar_rich_clone(&c->after_r,&f->rich)||(name&&!ar_rich_font_intern(&c->after_r,name,&patch.font))||!ar_rich_apply(&c->after_r,a,b,patch,clear)||!ar_rich_valid(&c->after_r,f->text)||!apply(d,c,1)){release(c);return 0;}
+ if(!ar_rich_clone(&c->before_r,&f->rich)||!ar_rich_clone(&c->after_r,&f->rich)||(name&&!ar_rich_font_intern(&c->after_r,name,&patch.font))||!ar_rich_apply(&c->after_r,a,b,patch,clear)||!ar_rich_valid(&c->after_r,frame_text(f))||!apply(d,c,1)){release(c);return 0;}
  if(ar_rich_equal(&c->before_r,&c->after_r)){release(c);return 1;}record(h,c);return 1;
 }
 
@@ -45,12 +45,13 @@ int change_layout(PageDoc *d,ArHistory *h,ArOfficeLayout layout){if(!page_layout
 typedef struct {uint32_t row,col;char *before,*after;} CellDelta;
 typedef struct {size_t count;CellDelta *items;} CellBatch;
 static void batch_free(void *v){CellBatch *b=v;if(!b)return;for(size_t i=0;i<b->count;i++){free(b->items[i].before);free(b->items[i].after);}free(b->items);free(b);}
-static int batch_make(const Sheet *current,const CellBatch *b,int forward,Sheet *next){
- sheet_init(next);for(size_t i=0;i<current->count;i++){const SheetCell *c=current->cells+i;if(!sheet_set(next,c->row,c->col,c->input))goto bad;}
- for(size_t i=0;i<b->count;i++){const CellDelta *c=b->items+i;if(!sheet_set(next,c->row,c->col,forward?c->after:c->before))goto bad;}return 1;
- bad:sheet_free(next);return 0;
+static struct SheetBatch *batch_prepare(Sheet *current,const CellBatch *b,int forward){
+ if(b->count>SIZE_MAX/sizeof(SheetEdit))return NULL;
+ SheetEdit *edits=malloc(b->count*sizeof *edits);if(b->count&&!edits)return NULL;
+ for(size_t i=0;i<b->count;i++){const CellDelta *c=b->items+i;edits[i]=(SheetEdit){c->row,c->col,forward?c->after:c->before};}
+ struct SheetBatch *next=sheet_batch_prepare(current,edits,b->count);free(edits);return next;
 }
-static int batch_apply(void *ctx,void *v,int forward){PageDoc *d=ctx;Sheet next;if(!batch_make(&d->data.sheet,v,forward,&next))return 0;sheet_free(&d->data.sheet);d->data.sheet=next;return 1;}
+static int batch_apply(void *ctx,void *v,int forward){PageDoc *d=ctx;struct SheetBatch *next=batch_prepare(&d->data.sheet,v,forward);if(!next)return 0;sheet_batch_commit(&d->data.sheet,next);return 1;}
 int change_cells(PageDoc *d,ArHistory *h,const ArCellEdit *edits,size_t n){
  if(!d||!h||(!edits&&n)||n>SIZE_MAX/sizeof(CellDelta))return 0;
  if(!n)return 1;
@@ -62,9 +63,9 @@ int change_cells(PageDoc *d,ArHistory *h,const ArCellEdit *edits,size_t n){
   size_t a=strlen(c->before)+1,z=strlen(c->after)+1;if(a>SIZE_MAX-bytes||z>SIZE_MAX-bytes-a)goto bad;bytes+=a+z;
  }
  if(!b->count){batch_free(b);return 1;}
- Sheet next;if(!batch_make(&d->data.sheet,b,1,&next))goto bad;
- if(!ar_history_record(h,(ArChange){b,batch_apply,batch_free,bytes})){sheet_free(&next);goto bad;}
- sheet_free(&d->data.sheet);d->data.sheet=next;return 1;
+ struct SheetBatch *next=batch_prepare(&d->data.sheet,b,1);if(!next)goto bad;
+ if(!ar_history_record(h,(ArChange){b,batch_apply,batch_free,bytes})){sheet_batch_discard(next);goto bad;}
+ sheet_batch_commit(&d->data.sheet,next);return 1;
  bad:batch_free(b);return 0;
 }
 
@@ -115,7 +116,7 @@ int change_arrange_objects(PageDoc *d,ArHistory *h,uint32_t page,const char *spe
  batch->page=page;batch->count=n;int pw=page_canvas_width(d),ph=page_canvas_height(d);
  int left=INT_MAX,top=INT_MAX,right=INT_MIN,bottom=INT_MIN;
  for(size_t i=0;i<n;i++){
-  Frame *f=page_find(d,ids[i]);if(!f||f->page!=page)goto bad;
+  Frame *f=page_find(d,ids[i]);if(!page_frame_editable(d,f)||f->page!=page)goto bad;
   ArRect b=ar_bounds(f->transform);batch->items[i]=(ArrangeItem){f->id,f->transform,f->transform,b};
   if(b.x<left)left=b.x;if(b.y<top)top=b.y;if(b.x+b.w>right)right=b.x+b.w;if(b.y+b.h>bottom)bottom=b.y+b.h;
  }
@@ -149,4 +150,59 @@ int change_arrange_objects(PageDoc *d,ArHistory *h,uint32_t page,const char *spe
  if(!ar_history_record(h,(ArChange){batch,arrange_apply,free,bytes}))goto bad;
  return arrange_apply(d,batch,1);
  bad:free(batch);return 0;
+}
+
+/* Layer metadata and assignments are a single reversible operation. The
+ * snapshot contains no images, story buffers or worksheet data. */
+typedef struct {uint32_t id,layer;} LayerAssignment;
+typedef struct {ArLayer *layers;size_t count,n;LayerAssignment items[];} LayerDelta;
+static void layer_free(void *v){LayerDelta *a=v;free(a->layers);free(a);}
+static int layer_swap(void *ctx,void *payload,int forward){
+ (void)forward;PageDoc *d=ctx;LayerDelta *a=payload;
+ if(d->mode!=AR_MODE_DTP||d->count!=a->n)return 0;
+ for(size_t i=0;i<a->n;i++)if(!page_find(d,a->items[i].id))return 0;
+ ArLayer *layers=d->layers;size_t n=d->layer_count;d->layers=a->layers;d->layer_count=a->count;a->layers=layers;a->count=n;
+ for(size_t i=0;i<a->n;i++){Frame *f=page_find(d,a->items[i].id);uint32_t id=f->layer;f->layer=a->items[i].layer;a->items[i].layer=id;}
+ return 1;
+}
+static int layer_number(const char **p,uint32_t *out){
+ while(isspace((unsigned char)**p))(*p)++;if(!isdigit((unsigned char)**p))return 0;
+ char *end;errno=0;unsigned long v=strtoul(*p,&end,10);if(errno||v>UINT32_MAX||(*end&&!isspace((unsigned char)*end)))return 0;*p=end;*out=(uint32_t)v;return 1;
+}
+static int layer_end(const char *p){while(isspace((unsigned char)*p))p++;return !*p;}
+int change_named_layers(PageDoc *d,ArHistory *h,const char *spec){
+ if(!d||!h||!spec||d->mode!=AR_MODE_DTP||d->count>(SIZE_MAX-sizeof(LayerDelta))/sizeof(LayerAssignment))return 0;
+ while(isspace((unsigned char)*spec))spec++;const char *end=spec;while(*end&&!isspace((unsigned char)*end))end++;
+ size_t len=(size_t)(end-spec);int op=-1;static const char *const cmds[]={"add","assign","flags","up","down","rename"};
+ for(int i=0;i<6;i++)if(strlen(cmds[i])==len&&!strncmp(spec,cmds[i],len)){op=i;break;}
+ if(op<0)return 0;spec=end;
+ size_t n=page_layers_count(d),bytes=sizeof(LayerDelta)+d->count*sizeof(LayerAssignment);
+ LayerDelta *a=calloc(1,bytes);if(!a)return 0;a->n=d->count;a->count=n;
+ a->layers=calloc(AR_LAYER_LIMIT,sizeof *a->layers);if(!a->layers){free(a);return 0;}
+ for(size_t i=0;i<n;i++)a->layers[i]=*page_layer_at(d,i);
+ for(size_t i=0;i<d->count;i++)a->items[i]=(LayerAssignment){d->frames[i].id,d->frames[i].layer};
+ uint32_t id=0;size_t idx=0;
+ if(op){if(!layer_number(&spec,&id))goto bad;while(idx<n&&a->layers[idx].id!=id)idx++;if(idx==n)goto bad;}
+ if(op==0||op==5){
+  if(op==0){if(n==AR_LAYER_LIMIT)goto bad;for(size_t i=0;i<n;i++)if(a->layers[i].id>=id){if(a->layers[i].id==UINT32_MAX)goto bad;id=a->layers[i].id+1;}idx=n;a->count++;}
+  else if(!id)goto bad;
+  while(isspace((unsigned char)*spec))spec++;size_t z=strlen(spec);while(z&&isspace((unsigned char)spec[z-1]))z--;
+  if(!z||z>=sizeof a->layers[idx].name)goto bad;
+  char name[64]={0};memcpy(name,spec,z);if(!ar_font_name_valid(name))goto bad;
+  for(size_t i=0;i<n;i++)if(i!=idx&&!strcmp(a->layers[i].name,name))goto bad;
+  if(op==0)a->layers[idx]=(ArLayer){id,AR_LAYER_VISIBLE|AR_LAYER_PRINT,{0}};memcpy(a->layers[idx].name,name,sizeof name);
+ }else if(op==1){
+  /* Moving into or out of a protected layer requires unlocking first. */
+  if(!(a->layers[idx].flags&AR_LAYER_VISIBLE)||(a->layers[idx].flags&AR_LAYER_LOCKED))goto bad;
+  size_t edits=0;while(!layer_end(spec)){uint32_t object;if(!layer_number(&spec,&object))goto bad;Frame *f=page_find(d,object);if(!page_frame_editable(d,f))goto bad;a->items[f-d->frames].layer=id;edits++;}
+  if(!edits)goto bad;
+ }else if(op==2){
+  uint32_t v,l,p;if(!id||!layer_number(&spec,&v)||!layer_number(&spec,&l)||!layer_number(&spec,&p)||v>1||l>1||p>1||!layer_end(spec))goto bad;
+  a->layers[idx].flags=v*AR_LAYER_VISIBLE+l*AR_LAYER_LOCKED+p*AR_LAYER_PRINT;
+ }else{
+  if(!layer_end(spec)||(op==3?idx+1==n:!idx))goto bad;size_t j=op==3?idx+1:idx-1;ArLayer q=a->layers[idx];a->layers[idx]=a->layers[j];a->layers[j]=q;
+ }
+ if(!ar_history_record(h,(ArChange){a,layer_swap,layer_free,bytes+2*AR_LAYER_LIMIT*sizeof(ArLayer)}))goto bad;
+ return layer_swap(d,a,1);
+bad:layer_free(a);return 0;
 }
