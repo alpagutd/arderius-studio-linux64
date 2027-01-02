@@ -6,6 +6,7 @@
 #include <math.h>
 #include <limits.h>
 
+static int valid_node_links(const ArPath *p);
 unsigned ar_path_width(const ArPath *p){return p&&p->style==AR_PATH_STROKE?(p->width?p->width:2):0;}
 void ar_path_free(ArPath *p){if(p){free(p->items);memset(p,0,sizeof *p);}}
 int ar_path_valid(const ArPath *p){
@@ -14,13 +15,14 @@ int ar_path_valid(const ArPath *p){
  for(size_t i=0;i<p->count;i++){
   const ArPathSegment *s=p->items+i;
   if(s->x>AR_PATH_SCALE||s->y>AR_PATH_SCALE||s->x1>AR_PATH_SCALE||s->y1>AR_PATH_SCALE||s->x2>AR_PATH_SCALE||s->y2>AR_PATH_SCALE)return 0;
+  if(s->node>AR_NODE_SYMMETRIC||(s->op==AR_PATH_CLOSE&&s->node))return 0;
   if(s->op!=AR_PATH_CUBIC&&(s->x1||s->y1||s->x2||s->y2))return 0;
   if(s->op==AR_PATH_MOVE){if(open&&(!drawn||p->style==AR_PATH_FILL))return 0;open=1;drawn=0;}
   else if(s->op==AR_PATH_LINE||s->op==AR_PATH_CUBIC){if(!open)return 0;drawn=any=1;}
   else if(s->op==AR_PATH_CLOSE){if(!open||!drawn||s->x||s->y)return 0;open=0;}
   else return 0;
  }
- return any&&(!open||(drawn&&p->style==AR_PATH_STROKE));
+ return any&&(!open||(drawn&&p->style==AR_PATH_STROKE))&&valid_node_links(p);
 }
 int ar_path_clone(ArPath *out,const ArPath *src){
  if(!out||!ar_path_valid(src))return 0;
@@ -45,6 +47,7 @@ int ar_path_parse(ArPath *out,const char *text){
   if(op=='M'||op=='L'){s.op=op=='M'?AR_PATH_MOVE:AR_PATH_LINE;if(!number(&text,&s.x)||!number(&text,&s.y))return 0;}
   else if(op=='C'){s.op=AR_PATH_CUBIC;if(!number(&text,&s.x1)||!number(&text,&s.y1)||!number(&text,&s.x2)||!number(&text,&s.y2)||!number(&text,&s.x)||!number(&text,&s.y))return 0;}
   else if(op=='Z')s.op=AR_PATH_CLOSE;else return 0;
+  trim(&text);if((*text=='S'||*text=='Y')&&(!text[1]||isspace((unsigned char)text[1]))){s.node=*text++=='S'?AR_NODE_SMOOTH:AR_NODE_SYMMETRIC;}
   items[n++]=s;
  }
  ArPath p={items,n,style,width};return ar_path_clone(out,&p);
@@ -58,6 +61,7 @@ int ar_path_format(const ArPath *p,char *out,size_t cap){
   else if(s->op==AR_PATH_CUBIC)n=snprintf(out+used,cap-used," C %u %u %u %u %u %u",s->x1,s->y1,s->x2,s->y2,s->x,s->y);
   else n=snprintf(out+used,cap-used," %c %u %u",s->op==AR_PATH_MOVE?'M':'L',s->x,s->y);
   if(n<0||(size_t)n>=cap-used)return 0;used+=(size_t)n;
+  if(s->node){if(cap-used<3)return 0;out[used++]=' ';out[used++]=s->node==AR_NODE_SMOOTH?'S':'Y';out[used]=0;}
  }return 1;
 }
 ArPathPoint ar_path_point(ArTransform t,unsigned x,unsigned y){
@@ -71,11 +75,140 @@ int ar_path_handle(const ArPath *p,ArPathHandle h,uint16_t *x,uint16_t *y){
  if(s->op==AR_PATH_CLOSE||(h.role&&s->op!=AR_PATH_CUBIC))return 0;
  *x=h.role==1?s->x1:h.role==2?s->x2:s->x;*y=h.role==1?s->y1:h.role==2?s->y2:s->y;return 1;
 }
-int ar_path_move_handle(ArPath *p,ArPathHandle h,unsigned x,unsigned y){
- uint16_t a,b;if(x>AR_PATH_SCALE||y>AR_PATH_SCALE||!ar_path_valid(p)||!ar_path_handle(p,h,&a,&b))return 0;
- ArPathSegment *s=p->items+h.segment;
- if(h.role==1){s->x1=x;s->y1=y;}else if(h.role==2){s->x2=x;s->y2=y;}else{s->x=x;s->y=y;}
+/* The explicit end at the start of a closed contour is one topological
+ * node, even though the native M/L/C/Z encoding contains both coordinates. */
+static size_t contour_start(const ArPath *p,size_t i){while(i&&p->items[i].op!=AR_PATH_MOVE)i--;return i;}
+static size_t contour_end(const ArPath *p,size_t i){while(i+1<p->count&&p->items[i+1].op!=AR_PATH_MOVE&&p->items[i+1].op!=AR_PATH_CLOSE)i++;return i;}
+static int seam(const ArPath *p,size_t i){
+ if(i==0||i+1>=p->count||p->items[i].op==AR_PATH_MOVE||p->items[i+1].op!=AR_PATH_CLOSE)return 0;
+ const ArPathSegment *a=p->items+contour_start(p,i),*b=p->items+i;return a->x==b->x&&a->y==b->y;
+}
+size_t ar_path_anchor(const ArPath *p,size_t i){
+ if(!p||!p->items||i>=p->count||p->items[i].op==AR_PATH_CLOSE)return SIZE_MAX;
+ return seam(p,i)?contour_start(p,i):i;
+}
+static size_t incoming(const ArPath *p,size_t i){
+ if(p->items[i].op!=AR_PATH_MOVE)return i;
+ size_t end=contour_end(p,i);return seam(p,end)?end:SIZE_MAX;
+}
+static size_t outgoing(const ArPath *p,size_t i){
+ return i+1<p->count&&p->items[i+1].op!=AR_PATH_MOVE?i+1:SIZE_MAX;
+}
+static int node_range(int64_t x,int64_t y){return x>=0&&x<=AR_PATH_SCALE&&y>=0&&y<=AR_PATH_SCALE;}
+static int shift_xy(uint16_t *x,uint16_t *y,int dx,int dy){
+ int64_t a=(int64_t)*x+dx,b=(int64_t)*y+dy;if(!node_range(a,b))return 0;*x=(uint16_t)a;*y=(uint16_t)b;return 1;
+}
+int ar_path_node_toggle(const ArPath *p,ArNodeSelection *s,size_t i){
+ i=ar_path_anchor(p,i);if(!s||i==SIZE_MAX)return 0;s->chosen[i]^=1;return 1;
+}
+size_t ar_path_node_count(const ArNodeSelection *s){size_t n=0;if(s)for(size_t i=0;i<AR_PATH_MAX;i++)n+=!!s->chosen[i];return n;}
+static int shift_anchor(ArPath *p,size_t i,int dx,int dy){
+ size_t a=incoming(p,i),b=outgoing(p,i);ArPathSegment *n=p->items+i;
+ if(!shift_xy(&n->x,&n->y,dx,dy))return 0;
+ if(a!=SIZE_MAX){ArPathSegment *z=p->items+a;if(a!=i){z->x=n->x;z->y=n->y;}if(z->op==AR_PATH_CUBIC&&!shift_xy(&z->x2,&z->y2,dx,dy))return 0;}
+ if(b!=SIZE_MAX&&p->items[b].op==AR_PATH_CUBIC&&!shift_xy(&p->items[b].x1,&p->items[b].y1,dx,dy))return 0;
  return 1;
+}
+int ar_path_move_nodes(ArPath *p,const ArNodeSelection *s,int dx,int dy){
+ if(!ar_path_valid(p)||!s||!ar_path_node_count(s))return 0;
+ ArPathSegment copy[AR_PATH_MAX];memcpy(copy,p->items,p->count*sizeof *copy);ArPath q=*p;q.items=copy;
+ for(size_t i=0;i<AR_PATH_MAX;i++)if(s->chosen[i]&&(ar_path_anchor(p,i)!=i||!shift_anchor(&q,i,dx,dy)))return 0;
+ for(size_t i=0;i<p->count;i++)if(ar_path_anchor(p,i)!=ar_path_anchor(&q,i))return 0;
+ if(!ar_path_valid(&q))return 0;memcpy(p->items,copy,p->count*sizeof *copy);return 1;
+}
+static int set_xy(uint16_t *x,uint16_t *y,double a,double b){
+ if(!isfinite(a)||!isfinite(b)||a<-.000001||b<-.000001||a>AR_PATH_SCALE+.000001||b>AR_PATH_SCALE+.000001)return 0;
+ *x=(uint16_t)lround(fmax(0,fmin(AR_PATH_SCALE,a)));*y=(uint16_t)lround(fmax(0,fmin(AR_PATH_SCALE,b)));return 1;
+}
+/* Geometry-preserving line -> cubic conversion (up to normalized rounding). */
+static void cubicize(ArPath *p,size_t i){
+ ArPathSegment *s=p->items+i,*a=p->items+i-1;if(s->op!=AR_PATH_LINE)return;
+ s->op=AR_PATH_CUBIC;s->x1=(2*a->x+s->x+1)/3;s->y1=(2*a->y+s->y+1)/3;
+ s->x2=(a->x+2*s->x+1)/3;s->y2=(a->y+2*s->y+1)/3;
+}
+static int node_pair(const ArPath *p,size_t i,size_t *a,size_t *b){
+ *a=incoming(p,i);*b=outgoing(p,i);
+ return *a!=SIZE_MAX&&*b!=SIZE_MAX&&p->items[*a].op!=AR_PATH_CLOSE&&p->items[*b].op!=AR_PATH_CLOSE;
+}
+static int valid_node_links(const ArPath *p){
+ for(size_t i=0;i<p->count;i++)if(p->items[i].node){
+  size_t a,b;if(ar_path_anchor(p,i)!=i||!node_pair(p,i,&a,&b)||p->items[a].op!=AR_PATH_CUBIC||p->items[b].op!=AR_PATH_CUBIC)return 0;
+  const ArPathSegment *n=p->items+i,*in=p->items+a,*out=p->items+b;
+  double ax=(double)in->x2-n->x,ay=(double)in->y2-n->y,bx=(double)out->x1-n->x,by=(double)out->y1-n->y;
+  double al=hypot(ax,ay),bl=hypot(bx,by);
+  /* One normalized unit of rounding per coordinate is permitted. */
+  if(ax*bx+ay*by>2.||fabs(ax*by-ay*bx)>2*(al+bl)+2.)return 0;
+  if(n->node==AR_NODE_SYMMETRIC&&(fabs(ax+bx)>1.||fabs(ay+by)>1.))return 0;
+ }return 1;
+}
+int ar_path_set_node_kind(ArPath *p,size_t i,ArNodeKind kind){
+ if(!ar_path_valid(p)||(unsigned)kind>AR_NODE_SYMMETRIC||(i=ar_path_anchor(p,i))==SIZE_MAX)return 0;
+ if(kind==AR_NODE_CORNER){p->items[i].node=0;return 1;}
+ size_t a,b;if(!node_pair(p,i,&a,&b))return 0;
+ ArPathSegment copy[AR_PATH_MAX];memcpy(copy,p->items,p->count*sizeof *copy);ArPath q=*p;q.items=copy;
+ cubicize(&q,a);cubicize(&q,b);ArPathSegment *n=copy+i,*in=copy+a,*out=copy+b;
+ double vx=out->x1-(double)n->x,vy=out->y1-(double)n->y,lout=hypot(vx,vy);
+ double ix=n->x-(double)in->x2,iy=n->y-(double)in->y2,lin=hypot(ix,iy);
+ if(lout>0){vx/=lout;vy/=lout;}else if(lin>0){vx=ix/lin;vy=iy/lin;}else return 0;
+ if(kind==AR_NODE_SYMMETRIC)lin=lout=fmax(lin,lout);else{if(!lin)lin=lout;if(!lout)lout=lin;}
+ if(!set_xy(&in->x2,&in->y2,n->x-vx*lin,n->y-vy*lin)||!set_xy(&out->x1,&out->y1,n->x+vx*lout,n->y+vy*lout))return 0;
+ n->node=kind;if(!ar_path_valid(&q))return 0;memcpy(p->items,copy,p->count*sizeof *copy);return 1;
+}
+int ar_path_move_handle(ArPath *p,ArPathHandle h,unsigned x,unsigned y){
+ uint16_t oldx,oldy;if(x>AR_PATH_SCALE||y>AR_PATH_SCALE||!ar_path_valid(p)||!ar_path_handle(p,h,&oldx,&oldy))return 0;
+ if(!h.role){ArNodeSelection s={{0}};ar_path_node_toggle(p,&s,h.segment);return ar_path_move_nodes(p,&s,(int)x-oldx,(int)y-oldy);}
+ size_t i=ar_path_anchor(p,h.role==1?h.segment-1:h.segment);if(i==SIZE_MAX)return 0;
+ ArPathSegment copy[AR_PATH_MAX];memcpy(copy,p->items,p->count*sizeof *copy);ArPath q=*p;q.items=copy;ArPathSegment *n=copy+i,*s=copy+h.segment;
+ if(n->node){
+  size_t a,b;if(!node_pair(&q,i,&a,&b)||copy[a].op!=AR_PATH_CUBIC||copy[b].op!=AR_PATH_CUBIC)return 0;
+  uint16_t *ox=h.role==1?&copy[a].x2:&copy[b].x1,*oy=h.role==1?&copy[a].y2:&copy[b].y1;
+  double vx=(double)x-n->x,vy=(double)y-n->y,len=hypot(vx,vy);
+  double other=hypot((double)*ox-n->x,(double)*oy-n->y);
+  double scale=n->node==AR_NODE_SYMMETRIC?1.:len>0?other/len:0.;
+  if(len==0&&n->node==AR_NODE_SMOOTH&&other>0)return 0;
+  if(!set_xy(ox,oy,n->x-vx*scale,n->y-vy*scale))return 0;
+ }
+ if(h.role==1){s->x1=x;s->y1=y;}else{s->x2=x;s->y2=y;}
+ if(!ar_path_valid(&q))return 0;memcpy(p->items,copy,p->count*sizeof *copy);return 1;
+}
+static uint16_t half(unsigned a,unsigned b){return (uint16_t)((a+b+1)/2);}
+static uint16_t quarter(unsigned a,unsigned b,unsigned c){return (uint16_t)((a+2*b+c+2)/4);}
+static uint16_t eighth(unsigned a,unsigned b,unsigned c,unsigned d){return (uint16_t)((a+3*b+3*c+d+4)/8);}
+static ArPathSegment line_node(unsigned x,unsigned y){return (ArPathSegment){AR_PATH_LINE,0,0,0,0,x,y,0};}
+int ar_path_split_after(const ArPath *p,size_t i,ArPath *out,size_t *new_anchor){
+ if(!out||!new_anchor||!ar_path_valid(p)||p->count==AR_PATH_MAX||(i=ar_path_anchor(p,i))==SIZE_MAX)return 0;
+ size_t k=outgoing(p,i);if(k==SIZE_MAX)return 0;
+ ArPathSegment seg[AR_PATH_MAX];memcpy(seg,p->items,k*sizeof *seg);memcpy(seg+k+1,p->items+k,(p->count-k)*sizeof *seg);
+ ArPathSegment a=p->items[i],b=p->items[k];if(b.op==AR_PATH_CLOSE)b=p->items[contour_start(p,i)];
+ if(p->items[k].op==AR_PATH_CUBIC){
+  seg[k]=(ArPathSegment){AR_PATH_CUBIC,half(a.x,b.x1),half(a.y,b.y1),quarter(a.x,b.x1,b.x2),quarter(a.y,b.y1,b.y2),eighth(a.x,b.x1,b.x2,b.x),eighth(a.y,b.y1,b.y2,b.y),AR_NODE_SMOOTH};
+  seg[k+1].x1=quarter(b.x1,b.x2,b.x);seg[k+1].y1=quarter(b.y1,b.y2,b.y);seg[k+1].x2=half(b.x2,b.x);seg[k+1].y2=half(b.y2,b.y);
+  /* A half segment shortens the handles at its ends; symmetry becomes
+   * smoothness. A repeated seam endpoint stores its mode on MOVE. */
+  size_t end=ar_path_anchor(p,k);if(seg[i].node==AR_NODE_SYMMETRIC)seg[i].node=AR_NODE_SMOOTH;
+  if(end!=SIZE_MAX){size_t dest=end>=k?end+1:end;if(seg[dest].node==AR_NODE_SYMMETRIC)seg[dest].node=AR_NODE_SMOOTH;}
+ }else seg[k]=line_node(half(a.x,b.x),half(a.y,b.y));
+ if((seg[k].x==a.x&&seg[k].y==a.y)||(seg[k].x==b.x&&seg[k].y==b.y))return 0;
+ ArPath q={seg,p->count+1,p->style,p->width};if(!ar_path_clone(out,&q))return 0;*new_anchor=k;return 1;
+}
+int ar_path_delete_node(const ArPath *p,size_t i,ArPath *out){
+ if(!out||!ar_path_valid(p)||(i=ar_path_anchor(p,i))==SIZE_MAX)return 0;
+ size_t start=contour_start(p,i),end=contour_end(p,i);
+ int closed=end+1<p->count&&p->items[end+1].op==AR_PATH_CLOSE,repeat=seam(p,end);
+ size_t nodes=end-start+1-repeat;
+ if(nodes<=(closed?3u:2u)||(closed&&i==start))return 0;
+ ArPathSegment seg[AR_PATH_MAX];memcpy(seg,p->items,p->count*sizeof *seg);
+ if(i==start){ArPathSegment *n=seg+i+1;*n=(ArPathSegment){AR_PATH_MOVE,0,0,0,0,n->x,n->y,0};}
+ else if(i<end){
+  ArPathSegment *a=seg+i-1,*b=seg+i,*c=seg+i+1;
+  if(b->op==AR_PATH_CUBIC||c->op==AR_PATH_CUBIC){
+   if(b->op!=AR_PATH_CUBIC){b->x1=(2*a->x+c->x+1)/3;b->y1=(2*a->y+c->y+1)/3;}
+   if(c->op!=AR_PATH_CUBIC){c->x2=(a->x+2*c->x+1)/3;c->y2=(a->y+2*c->y+1)/3;}
+   c->op=AR_PATH_CUBIC;c->x1=b->x1;c->y1=b->y1;
+  }
+ }else seg[i-1].node=AR_NODE_CORNER;
+ memmove(seg+i,seg+i+1,(p->count-i-1)*sizeof *seg);
+ ArPath q={seg,p->count-1,p->style,p->width};return ar_path_clone(out,&q);
 }
 static int cap_coord(int v,int max){return v<0?0:v>max?max:v;}
 int ar_path_unpoint(ArTransform t,double x,double y,uint16_t *a,uint16_t *b){
@@ -95,7 +228,7 @@ int ar_pen_push(ArPen *p,ArPenNode a,int w,int h){
 }
 static ArPathSegment pen_segment(ArPenNode a,ArPenNode b,int w,int h){
  int curve=a.x!=a.hx||a.y!=a.hy||b.x!=b.hx||b.y!=b.hy;
- return (ArPathSegment){curve?AR_PATH_CUBIC:AR_PATH_LINE,curve?a.hx:0,curve?a.hy:0,curve?cap_coord(2*b.x-b.hx,w):0,curve?cap_coord(2*b.y-b.hy,h):0,b.x,b.y};
+ return (ArPathSegment){curve?AR_PATH_CUBIC:AR_PATH_LINE,curve?a.hx:0,curve?a.hy:0,curve?cap_coord(2*b.x-b.hx,w):0,curve?cap_coord(2*b.y-b.hy,h):0,b.x,b.y,0};
 }
 static void pen_include(int x,int y,int *l,int *t,int *r,int *b){if(x<*l)*l=x;if(y<*t)*t=y;if(x>*r)*r=x;if(y>*b)*b=y;}
 static unsigned norm(int x,int start,int extent){return (unsigned)(((int64_t)(x-start)*AR_PATH_SCALE+extent/2)/extent);}
@@ -103,9 +236,9 @@ int ar_pen_build(const ArPen *p,int w,int h,int minbox,int close,unsigned style,
  if(!p||!out||!box||p->count<2||p->count>AR_PEN_MAX||minbox<1||minbox>w||minbox>h||(style!=AR_PATH_STROKE&&style!=AR_PATH_FILL)||(style==AR_PATH_FILL&&(!close||p->count<3)))return 0;
  for(size_t i=0;i<p->count;i++)if(!pen_node_valid(p->nodes[i],w,h))return 0;
  ArPathSegment seg[AR_PATH_MAX];size_t n=0;ArPenNode first=p->nodes[0];
- seg[n++]=(ArPathSegment){AR_PATH_MOVE,0,0,0,0,first.x,first.y};
+ seg[n++]=(ArPathSegment){AR_PATH_MOVE,0,0,0,0,first.x,first.y,0};
  for(size_t i=1;i<p->count;i++)seg[n++]=pen_segment(p->nodes[i-1],p->nodes[i],w,h);
- if(close){ArPenNode last=p->nodes[p->count-1];if(last.x!=last.hx||last.y!=last.hy||first.x!=first.hx||first.y!=first.hy)seg[n++]=pen_segment(last,first,w,h);seg[n++]=(ArPathSegment){AR_PATH_CLOSE,0,0,0,0,0,0};}
+ if(close){ArPenNode last=p->nodes[p->count-1];if(last.x!=last.hx||last.y!=last.hy||first.x!=first.hx||first.y!=first.hy)seg[n++]=pen_segment(last,first,w,h);seg[n++]=(ArPathSegment){AR_PATH_CLOSE,0,0,0,0,0,0,0};}
  int l=w,t=h,r=0,b=0;
  for(size_t i=0;i<n;i++){ArPathSegment a=seg[i];if(a.op==AR_PATH_CLOSE)continue;pen_include(a.x,a.y,&l,&t,&r,&b);if(a.op==AR_PATH_CUBIC){pen_include(a.x1,a.y1,&l,&t,&r,&b);pen_include(a.x2,a.y2,&l,&t,&r,&b);}}
  int bw=r-l,bh=b-t;if(bw<minbox){l=cap_coord(l-(minbox-bw)/2,w-minbox);bw=minbox;}if(bh<minbox){t=cap_coord(t-(minbox-bh)/2,h-minbox);bh=minbox;}
@@ -305,13 +438,13 @@ int ar_path_boolean(const ArPath *a,ArTransform ta,const ArPath *b,ArTransform t
   if(nr+1>AR_PATH_MAX-count)goto done;
   int64_t area=0;size_t start=count;
   for(size_t k=0;k<nr;k++){
-   ArPathSegment seg={k?AR_PATH_LINE:AR_PATH_MOVE,0,0,0,0,0,0};if(!quantpoint(ring[k],bounds,&seg.x,&seg.y))goto done;
+   ArPathSegment seg={k?AR_PATH_LINE:AR_PATH_MOVE,0,0,0,0,0,0,0};if(!quantpoint(ring[k],bounds,&seg.x,&seg.y))goto done;
    if(k&&seg.x==items[count-1].x&&seg.y==items[count-1].y)goto done;
    items[count++]=seg;
   }
   if(items[start].x==items[count-1].x&&items[start].y==items[count-1].y)goto done;
   for(size_t k=start;k<count;k++){ArPathSegment p=items[k],q=items[k+1==count?start:k+1];area+=(int64_t)p.x*q.y-(int64_t)p.y*q.x;}
-  if(!area)goto done;items[count++]=(ArPathSegment){AR_PATH_CLOSE,0,0,0,0,0,0};
+  if(!area)goto done;items[count++]=(ArPathSegment){AR_PATH_CLOSE,0,0,0,0,0,0,0};
  }
  {ArPath p={items,count,AR_PATH_FILL,0};if(!ar_path_clone(out,&p))goto done;}
  *box=bounds;ok=1;

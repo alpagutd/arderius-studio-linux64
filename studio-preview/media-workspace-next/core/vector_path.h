@@ -8,7 +8,8 @@
 enum { AR_PATH_SCALE=10000, AR_PATH_MAX=128, AR_PATH_EDGE_MAX=8192, AR_PATH_WIDTH_MAX=40, AR_PEN_MAX=AR_PATH_MAX-2 };
 typedef enum { AR_PATH_MOVE=1,AR_PATH_LINE,AR_PATH_CUBIC,AR_PATH_CLOSE } ArPathOp;
 typedef enum { AR_PATH_STROKE=1,AR_PATH_FILL=2 } ArPathStyle;
-typedef struct {uint16_t op,x1,y1,x2,y2,x,y;} ArPathSegment;
+typedef enum { AR_NODE_CORNER=0,AR_NODE_SMOOTH,AR_NODE_SYMMETRIC } ArNodeKind;
+typedef struct {uint16_t op,x1,y1,x2,y2,x,y,node;} ArPathSegment;
 typedef struct {ArPathSegment *items;size_t count;unsigned style,width;} ArPath;
 typedef struct {double x,y;} ArPathPoint;
 typedef struct {ArPathPoint a,b;} ArPathEdge;
@@ -29,6 +30,16 @@ ArPathPoint ar_path_point(ArTransform,unsigned x,unsigned y);
 typedef struct {size_t segment;unsigned role;} ArPathHandle;
 int ar_path_handle(const ArPath *,ArPathHandle,uint16_t *,uint16_t *);
 int ar_path_move_handle(ArPath *,ArPathHandle,unsigned,unsigned);
+/* Canonical anchor indices: the repeated end of an explicit closed cubic
+ * shares the MOVE anchor. SIZE_MAX denotes a non-anchor. */
+size_t ar_path_anchor(const ArPath *,size_t);
+typedef struct {unsigned char chosen[AR_PATH_MAX];} ArNodeSelection;
+int ar_path_node_toggle(const ArPath *,ArNodeSelection *,size_t);
+size_t ar_path_node_count(const ArNodeSelection *);
+int ar_path_move_nodes(ArPath *,const ArNodeSelection *,int dx,int dy);
+int ar_path_set_node_kind(ArPath *,size_t,ArNodeKind);
+int ar_path_split_after(const ArPath *,size_t,ArPath *,size_t *);
+int ar_path_delete_node(const ArPath *,size_t,ArPath *);
 int ar_path_unpoint(ArTransform,double,double,uint16_t *,uint16_t *);
 /* A pen is transient; the page receives only a successfully built path.
  * hx/hy are the outgoing tangent handle in page units, equal to x/y for a corner. */

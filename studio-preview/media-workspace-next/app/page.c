@@ -68,7 +68,7 @@ Frame *page_add_path_gesture(PageDoc *d,uint32_t pg,int x0,int y0,int x1,int y1,
  unsigned ax=(x0-r.x)*AR_PATH_SCALE/r.w,ay=(y0-r.y)*AR_PATH_SCALE/r.h,bx=(x1-r.x)*AR_PATH_SCALE/r.w,by=(y1-r.y)*AR_PATH_SCALE/r.h;
  unsigned cy1=ay,cy2=by,cx1=(2*ax+bx)/3,cx2=(ax+2*bx)/3;
  if(curve&&ay==by){cy1=0;cy2=AR_PATH_SCALE;}else if(curve&&ax==bx){cx1=0;cx2=AR_PATH_SCALE;}
- ArPathSegment segs[2]={{AR_PATH_MOVE,0,0,0,0,ax,ay},{curve?AR_PATH_CUBIC:AR_PATH_LINE,curve?cx1:0,curve?cy1:0,curve?cx2:0,curve?cy2:0,bx,by}};
+ ArPathSegment segs[2]={{AR_PATH_MOVE,0,0,0,0,ax,ay,0},{curve?AR_PATH_CUBIC:AR_PATH_LINE,curve?cx1:0,curve?cy1:0,curve?cx2:0,curve?cy2:0,bx,by,0}};
  ArPath path={segs,2,AR_PATH_STROKE,0};return page_add_path(d,pg,r,&path);
 }
 const char *frame_text(const Frame *f){return ar_piece_view(f?f->story:NULL);}

@@ -127,3 +127,23 @@ with tempfile.TemporaryDirectory(prefix="ard-precision-pty-") as tmp:
         subprocess.run([str(fixture),"--check-precision",str(doc)],check=True)
         t.exit()
 print("PASS: Tvision Precision menu, Smart Snapping, Union, Undo/Redo and persistent ARP")
+
+with tempfile.TemporaryDirectory(prefix="ard-nodes-pty-") as tmp:
+    doc=Path(tmp)/"nodes.arp"
+    subprocess.run([str(fixture),"--nodes-fixture",str(doc)],check=True)
+    with Terminal(binary,doc,tmp) as t:
+        t.wait_screen("Vector Drawing")
+        # Tab initially selects the only path; use Path menu to enter nodes.
+        t.send(b"\t");t.pump(.2)
+        t.send(b"\x1bt");t.pump(.3)
+        t.send(b"n");t.wait_screen("Node Tool | Tab cycles")
+        t.send(b"i");t.wait_screen("Segment split")
+        t.send(b"\x1bt");t.pump(.3)
+        t.send(b"y");t.wait_screen("Symmetric nodes")
+        t.send(b"\x1b[3~");t.wait_screen("Node deleted")
+        t.send(b"\x1a");t.pump(.3)
+        original=doc.read_bytes();t.send(b"\x1bOQ")
+        t.wait_until(lambda:doc.read_bytes()!=original,"saved node ARP")
+        subprocess.run([str(fixture),"--check-nodes",str(doc)],check=True)
+        t.exit()
+print("PASS: Tvision Path menu, split, constrained node, Delete-node routing, undo and ARDPG14")

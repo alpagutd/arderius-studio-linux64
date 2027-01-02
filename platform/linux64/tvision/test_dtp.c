@@ -24,6 +24,15 @@ int main(int argc,char **argv){
         assert(d.frames[0].transform.rect.x==18&&d.frames[1].transform.rect.x==30);
         page_free(&d);return 0;
     }
+    if(argc==3&&!strcmp(argv[1],"--nodes-fixture")){
+        ArOfficeSession v;assert(ar_office_init(&v,AR_MODE_VECTOR));
+        assert(ar_dtp_path(&v,"stroke M 1000 1000 C 2000 4000 3500 3000 4500 4500 C 5500 6000 7000 8000 9000 9000"));
+        assert(page_save(&v.doc,argv[2]));ar_office_free(&v);return 0;
+    }
+    if(argc==3&&!strcmp(argv[1],"--check-nodes")){
+        PageDoc d;page_init(&d);assert(page_load(&d,argv[2])&&d.count==1&&d.frames[0].kind==F_PATH&&d.frames[0].path.count==4&&d.frames[0].path.items[1].node==AR_NODE_SYMMETRIC);
+        page_free(&d);return 0;
+    }
     if(argc==3&&!strcmp(argv[1],"--check-precision")){
         PageDoc d;page_init(&d);assert(page_load(&d,argv[2])&&d.mode==AR_MODE_VECTOR&&d.count==1);
         assert(d.frames[0].kind==F_PATH&&d.frames[0].path.style==AR_PATH_FILL&&d.frames[0].path.count>=4);

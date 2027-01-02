@@ -139,13 +139,13 @@ Current controls (shared by DTP and Vector Drawing):
   marks nodes on the terminal canvas, and Esc returns to object selection.
   Exact path editing and stroke width are available in the same menu.
 * Pen insertion uses one structural Undo record with stable object ID.
-  A single-node edit stores only its index and before/after coordinate pair;
+  Node editing initially stored an index and before/after coordinate pair; the constrained-node stage below uses bounded atomic path snapshots;
   width stores the prior and next scalar; bulk replacement swaps a bounded
   path snapshot. Locked/hidden paths reject changes.
   Ordinary shape creation/conversion and deletion retain the previous
   structural history contract.
 
-Without groups, ARDPG12 is written only for documents that use non-default stroke widths. Documents containing groups use ARDPG13.
+Without groups, ARDPG12 is written only for documents that use non-default stroke widths. Documents containing groups use ARDPG13 unless they need persistent node constraints (ARDPG14).
 Older ARDPG11 paths load at width 2; files with default widths retain the
 previous format. Real vector PDF/SVG output and clipped X11/TUI raster output
 all consume the same width. The existing 128-segment limit remains; at most
@@ -204,3 +204,50 @@ undo/redo, persistence and snapping scope. `tests/test_precision_ui.c`
 drives real palette events through the mock X11/Kolibri syscall adapter.
 The Tvision PTY suite exercises the Precision menu and save/reopen where
 the optional SDK is available.
+
+
+## Node topology and constraints (shared C engine)
+
+- **X11:** select a path and choose the existing Node toolbox icon. The right
+  Node Tool inspector now replaces object geometry controls while editing:
+  All/Clear, Corner, Smooth, Symmetric, Split Next, Delete Node. Shift-click
+  toggles anchors, Tab selects the next handle, Shift-Tab cycles without
+  clearing the selection, Space toggles the current anchor, A/N select/clear.
+  Drag selected anchors together, or use arrows. C/S/Y set node kind; I or
+  Insert splits the next segment; Delete removes the selected node. The
+  original width and Edit Path controls remain available.
+- **TUI:** Path > Node Tool; the same commands are also exposed through
+  the Path menu and real sidebar buttons. Tab/Shift-Tab/Space select; arrows
+  nudge, A/N, C/S/Y, I and Delete are connected to the shared transactions.
+  The terminal cells identify smooth (s), symmetric (Y), selected (*) and
+  active (@) nodes. Delete in Node mode is distinct from deleting the object.
+- **Corner** leaves incoming and outgoing controls independent. Smooth
+  keeps opposite collinear directions and preserves the other handle length
+  during control edits. Symmetric mirrors the control with equal length.
+  Straight adjacent segments are promoted to cubic when needed. Constraints
+  require two explicit adjacent spans; an open endpoint or implicit closing
+  edge is rejected. Explicit closing endpoints share their MOVE anchor.
+  Coordinate bounds remain the normalized frame; invalid movement is rejected
+  atomically rather than independently clipping tangent handles.
+- Midpoint splitting uses De Casteljau for cubics (normalized integer rounding
+  only), and a midpoint for lines/implicit closing edges. Adjacent symmetric
+  endpoint modes become smooth if splitting shortens one handle. The newly
+  split cubic anchor is smooth. Deleting a node joins remaining endpoints
+  with outer control handles or a line; deletion is intentionally shape-changing,
+  not a curve-fitting operation. Closed contours retain at least three distinct
+  anchors and the closed MOVE seam cannot yet be deleted.
+- All these commands record one bounded path snapshot per logical edit;
+  Undo and Redo swap the exact previous path including node metadata and
+  stroke width. No document or raster asset is copied. Selection remains
+  transient. Paths have at most 128 commands.
+- **ARDPG14** is written only if at least one persistent non-corner node
+  exists; previous ARDPG11/12/13 files load with Corner defaults and corner-only
+  documents retain their prior versions. Extended path-command text uses
+  optional `S` or `Y` after an endpoint; e.g.
+  `stroke M 1000 1000 C 2000 3000 4000 4000 5000 5000 Y C 6000 6000 8000 8000 9000 9000`.
+  PDF and SVG retain actual cubic geometry; ARP retains editor-specific
+  constraints. Older binaries cannot read ARDPG14.
+- `test_nodes.c` checks split geometry, constraints, multi-anchor moves,
+  closure, rejection, history and ARP/SVG/PDF. `test_node_ui.c` executes
+  actual Node palette events in the syscall mock; the optional Tvision PTY
+  test exercises terminal controls.

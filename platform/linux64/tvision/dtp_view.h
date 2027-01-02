@@ -15,18 +15,46 @@ class DtpView : public TView {
         }
     }
     uint32_t nodeObject=0;
+    ArNodeSelection nodeSelection{};
     Frame *nodeFrame(){Frame *f=ar_dtp_selected(&doc);if(f&&f->kind==F_PATH)return f;return nullptr;}
-    void nodeCycle(){
-        Frame *f=nodeFrame();if(!f){nodeChosen=false;return;}
-        if(nodeObject!=f->id){nodeObject=f->id;nodeChosen=false;}
+    void nodeReset(){nodeChosen=false;nodeSelection=ArNodeSelection{};}
+    void nodeSync(){
+        Frame *f=nodeFrame();if(!f||nodeObject!=f->id){nodeReset();nodeObject=f?f->id:0;}
+    }
+    void nodeSelect(Frame *f,ArPathHandle h){
+        nodeReset();handle=h;nodeChosen=true;
+        if(!h.role){handle.segment=ar_path_anchor(&f->path,h.segment);ar_path_node_toggle(&f->path,&nodeSelection,handle.segment);}
+    }
+    void nodeCycle(bool keep=false){
+        nodeSync();Frame *f=nodeFrame();if(!f)return;
         size_t total=f->path.count*3,start=nodeChosen?handle.segment*3+handle.role+1:0;
-        for(size_t i=0;i<total;i++){size_t k=(start+i)%total;ArPathHandle n{k/3,static_cast<unsigned>(k%3)};uint16_t a,b;if(ar_path_handle(&f->path,n,&a,&b)){handle=n;nodeChosen=true;break;}}
+        for(size_t i=0;i<total;i++){size_t k=(start+i)%total;ArPathHandle n{k/3,static_cast<unsigned>(k%3)};uint16_t a,b;
+            if((n.role||ar_path_anchor(&f->path,n.segment)==n.segment)&&ar_path_handle(&f->path,n,&a,&b)){if(keep){handle=n;nodeChosen=true;}else nodeSelect(f,n);break;}}
     }
     void nodeNudge(int dx,int dy){
-        Frame *f=nodeFrame();if(!f)return;if(!nodeChosen||nodeObject!=f->id)nodeCycle();
-        uint16_t a,b;if(!nodeChosen||!ar_path_handle(&f->path,handle,&a,&b))return;
+        nodeSync();Frame *f=nodeFrame();if(!f)return;if(!nodeChosen&&!ar_path_node_count(&nodeSelection))nodeCycle();
         auto clamp=[](int v){return static_cast<unsigned>(std::max(0,std::min(static_cast<int>(AR_PATH_SCALE),v)));};
-        if(ar_dtp_node(&doc,handle,clamp(a+dx),clamp(b+dy)))status="Node updated | Ctrl-Z Undo";
+        uint16_t a,b;bool ok=false;
+        if(!handle.role&&ar_path_node_count(&nodeSelection))ok=change_path_nodes(&doc.doc,&doc.history,f->id,&nodeSelection,dx,dy);
+        else if(nodeChosen&&ar_path_handle(&f->path,handle,&a,&b))ok=ar_dtp_node(&doc,handle,clamp(a+dx),clamp(b+dy));
+        if(ok){doc.dirty=1;status="Node updated | Ctrl-Z Undo";}else status="Node movement rejected";
+    }
+    void nodeAll(bool all){
+        nodeSync();nodeReset();Frame *f=nodeFrame();if(!all||!f)return;
+        for(size_t i=0;i<f->path.count;i++)if(ar_path_anchor(&f->path,i)==i){nodeSelection.chosen[i]=1;if(!nodeChosen){handle={i,0};nodeChosen=true;}}
+    }
+    void nodeEdit(int op){
+        nodeSync();Frame *f=nodeFrame();if(!f){status="Select an editable path first";return;}
+        if(op==5||op==6){nodeAll(op==5);return;}
+        if(op<=2){
+            if(change_path_node_kind(&doc.doc,&doc.history,f->id,&nodeSelection,static_cast<ArNodeKind>(op))){doc.dirty=1;status=op==0?"Corner nodes":op==1?"Smooth nodes":"Symmetric nodes";}
+            else status="Node mode rejected | choose anchors with two spans inside frame";return;
+        }
+        if(ar_path_node_count(&nodeSelection)!=1){status="Select exactly one anchor for Split/Delete";return;}
+        size_t i=0,next=SIZE_MAX;while(!nodeSelection.chosen[i])i++;
+        if(change_path_topology(&doc.doc,&doc.history,f->id,i,op==3,&next)){
+            doc.dirty=1;nodeReset();if(next!=SIZE_MAX)nodeSelect(f,ArPathHandle{next,0});status=op==3?"Segment split | one Undo":"Node deleted | one Undo";
+        }else status="Node edit rejected | minimum contour, endpoint, seam or path limit";
     }
 
     ArDtpSelection &arrangement;
@@ -151,9 +179,12 @@ public:
         drawView();
     }
     void toggleGuides(){guides=!guides;drawView();}
+    bool nodesActive()const{return nodeMode;}
+    void resetNodeSelection(){nodeReset();}
+    void nodeCommand(int op){if(!nodeMode){nodeMode=true;arranging=false;arrangement.count=0;ar_ws_show(&workspace,AR_WS_RIGHT);nodeReset();nodeCycle();}nodeEdit(op);drawView();}
     void toggleNodes(){
-        nodeMode=!nodeMode;nodeChosen=false;arranging=false;arrangement.count=0;
-        if(nodeMode){nodeCycle();status="Node Tool | Tab cycles, arrows nudge, Esc exits";}else status="Object palette";drawView();
+        nodeMode=!nodeMode;nodeReset();arranging=false;arrangement.count=0;
+        if(nodeMode){ar_ws_show(&workspace,AR_WS_RIGHT);nodeCycle();status="Node Tool | Tab cycles, arrows nudge, Esc exits";}else status="Object palette";drawView();
     }
     void toggleArrange(){
         nodeMode=nodeChosen=false;arranging=!arranging;syncArrange();
@@ -163,7 +194,7 @@ public:
     }
     void draw() override{
         hideCursor();if(size.x<28||size.y<10){line(0,"Enlarge terminal",bar);return;}
-        geometry();syncArrange();auto all=items();auto objects=objectRows();
+        geometry();syncArrange();if(nodeMode)nodeSync();auto all=items();auto objects=objectRows();
         line(0,std::string(doc.doc.mode==AR_MODE_VECTOR?"Arderius Office | Vector Drawing | ":"Arderius Office | DTP | ")+(doc.path[0]?safe(doc.path):"Untitled")+(doc.dirty?" *":""),bar);
         line(1,(doc.doc.mode==AR_MODE_VECTOR?std::string("Artboard"):"Page "+std::to_string(doc.dtp_page+1)+"/"+std::to_string(doc.doc.page_count))+" | "+std::string(page_paper_name(doc.doc.layout.paper))+(doc.doc.layout.dtp_portrait?" P":" L")+" | F8 Paper"+(doc.doc.mode==AR_MODE_VECTOR?" | Layout: add shapes | File: SVG":" | F4 Story"),bar);
         size_t first=0;int rows=std::max(1,arrangeActive()?size.y-12:canvas.h-1);
@@ -203,18 +234,28 @@ public:
                 if(snapFeedback.axes&AR_SNAP_X)b.moveChar(gx,'|',selection,1);
             }
             if(nodeMode&&y>=canvas.y&&y<canvas.y+canvas.h){Frame *f=nodeFrame();if(f){
-                for(unsigned role=0;role<3;role++)for(size_t i=0;i<f->path.count;i++){uint16_t a,z;ArPathHandle h{i,role};if(!ar_path_handle(&f->path,h,&a,&z))continue;
+                for(unsigned role=0;role<3;role++)for(size_t i=0;i<f->path.count;i++){uint16_t a,z;ArPathHandle h{i,role};if((!role&&ar_path_anchor(&f->path,i)!=i)||!ar_path_handle(&f->path,h,&a,&z))continue;
                     ArPathPoint p=ar_path_point(f->transform,a,z);
                     int x=canvas.x+static_cast<int>(p.x*canvas.w/page_canvas_width(&doc.doc)),r=canvas.y+static_cast<int>(p.y*canvas.h/page_canvas_height(&doc.doc));
                     if(r!=y||x<canvas.x||x>=canvas.x+canvas.w)continue;
                     bool current=nodeChosen&&nodeObject==f->id&&handle.segment==i&&handle.role==role;
-                    b.moveChar(x,current?'@':role?'+':'o',current?selection:paper,1);
+                    bool marked=!role&&nodeSelection.chosen[i];b.moveChar(x,current?'@':marked?'*':role?'+':f->path.items[i].node==AR_NODE_SYMMETRIC?'Y':f->path.items[i].node==AR_NODE_SMOOTH?'s':'o',(current||marked)?selection:paper,1);
                 }
             }}
             if(sidebar){
                 int x=size.x-sidebar;size_t idx=first+static_cast<size_t>(std::max(0,y-3));
-                if(y==2){std::string h=arrangement.scope?"Inside group #"+std::to_string(arrangement.scope):arrangeActive()?(doc.doc.group_count?"Arrange / Groups":"Arrange / select objects"):"Objects / back to front";b.moveStr(x,tv(h),bar,sidebar);}
-                else if(arrangeActive()&&y>=size.y-9){
+                if(y==2){std::string h=nodeMode?"Node Tool":arrangement.scope?"Inside group #"+std::to_string(arrangement.scope):arrangeActive()?(doc.doc.group_count?"Arrange / Groups":"Arrange / select objects"):"Objects / back to front";b.moveStr(x,tv(h),bar,sidebar);}
+                else if(nodeMode){
+                    std::string a;
+                    if(y==3)a="Selected: "+std::to_string(ar_path_node_count(&nodeSelection));
+                    else if(y==4)a="Tab / Shift-Tab / Space";
+                    else if(y==5)a="A All | N Clear";
+                    else if(y==6)a="C Corner  S Smooth";
+                    else if(y==7)a="Y Symmetric";
+                    else if(y==8)a="I Split | Del Delete";
+                    else if(y==9)a="Arrows move | Esc exits";
+                    b.moveStr(x,tv(a),bar,sidebar);
+                }else if(arrangeActive()&&y>=size.y-9){
                     std::string a=y==size.y-9?std::string("M Snap ")+(snapping?"ON ":"OFF")+" | B Union":y==size.y-8?"I Intersect D Sub X XOR":y==size.y-7?"Selected: "+std::to_string(arrangement.count):y==size.y-6?"1 Left 2 H-Ctr 3 Right":y==size.y-5?"4 Top 5 V-Ctr 6 Bottom":y==size.y-4?"7 Dist-X 8 Dist-Y 9 Snap":"A All N None S Similar G/U";
                     b.moveStr(x,tv(a),bar,sidebar);
                 }else if(idx<objects.size()){
@@ -233,7 +274,18 @@ public:
             geometry();TPoint p=makeLocal(e.mouse.where);
             if(p.x>=canvas.x&&p.x<canvas.x+canvas.w&&p.y>=canvas.y&&p.y<canvas.y+canvas.h){
                 uint32_t hit=page_object_hit(&doc.doc,doc.dtp_page,arrangement.scope,(p.x-canvas.x)*page_canvas_width(&doc.doc)/canvas.w,(p.y-canvas.y)*page_canvas_height(&doc.doc)/canvas.h);
-                if(nodeMode){if(hit&&ar_dtp_select(&doc,hit)){nodeChosen=false;nodeCycle();}drawView();clearEvent(e);return;}
+                if(nodeMode){
+                    nodeSync();Frame *f=nodeFrame();bool picked=false;
+                    if(f)for(unsigned role=0;role<3&&!picked;role++)for(size_t i=0;i<f->path.count;i++){
+                        uint16_t a,b;ArPathHandle h{i,role};if((!role&&ar_path_anchor(&f->path,i)!=i)||!ar_path_handle(&f->path,h,&a,&b))continue;
+                        ArPathPoint point=ar_path_point(f->transform,a,b);
+                        if(canvas.x+static_cast<int>(point.x*canvas.w/page_canvas_width(&doc.doc))!=p.x||canvas.y+static_cast<int>(point.y*canvas.h/page_canvas_height(&doc.doc))!=p.y)continue;
+                        if(!role&&(e.mouse.controlKeyState&kbShift)){ar_path_node_toggle(&f->path,&nodeSelection,i);handle=h;nodeChosen=true;}else nodeSelect(f,h);
+                        picked=true;break;
+                    }
+                    if(!picked&&hit&&ar_dtp_select(&doc,hit)){nodeReset();nodeCycle();}
+                    drawView();clearEvent(e);return;
+                }
                 if(e.mouse.controlKeyState&kbAltShift){uint32_t id=page_object_hit_cycle(&doc.doc,doc.dtp_page,arrangement.scope,(p.x-canvas.x)*page_canvas_width(&doc.doc)/canvas.w,(p.y-canvas.y)*page_canvas_height(&doc.doc)/canvas.h,doc.dtp_selected);ar_dtp_select(&doc,id);arrangement.count=0;if(id)toggleCandidate(id);drawView();clearEvent(e);return;}
                 if(hit&&(e.mouse.controlKeyState&kbCtrlShift)&&page_group(&doc.doc,hit)){ar_dtp_select(&doc,hit);enterGroup(false);drawView();clearEvent(e);return;}
                 if(!hit){int dx=(p.x-canvas.x)*page_canvas_width(&doc.doc)/canvas.w,dy=(p.y-canvas.y)*page_canvas_height(&doc.doc)/canvas.h;int ex=dx,ey=dy;bool add=!!(e.mouse.controlKeyState&kbShift);
@@ -270,6 +322,12 @@ public:
                     ar_dtp_transform(&doc,final);
                 }
             }else if(sidebar&&p.x>=size.x-sidebar&&p.y>=3){
+                if(nodeMode){
+                    int x=p.x-(size.x-sidebar);
+                    if(p.y==5)nodeEdit(x<8?5:6);else if(p.y==6)nodeEdit(x<10?0:1);
+                    else if(p.y==7)nodeEdit(2);else if(p.y==8)nodeEdit(x<9?3:4);
+                    drawView();clearEvent(e);return;
+                }
                 if(arrangeActive()&&p.y>=size.y-9){
                     int x=p.x-(size.x-sidebar);
                     if(p.y==size.y-9){if(x<13)toggleSnap();else booleanCommand(AR_BOOL_UNION);}
@@ -286,11 +344,20 @@ public:
         geometry();
         if(nodeMode){
             switch(e.keyDown.keyCode){
-            case kbEsc:nodeMode=nodeChosen=false;status="Object palette";break;
-            case kbTab:nodeCycle();break;
+            case kbEsc:nodeMode=false;nodeReset();status="Object palette";break;
+            case kbTab:nodeCycle();break;case kbShiftTab:nodeCycle(true);break;
+            case kbDel:case kbBack:nodeEdit(4);break;
+            case kbIns:nodeEdit(3);break;
             case kbLeft:nodeNudge(-100,0);break;case kbRight:nodeNudge(100,0);break;
             case kbUp:nodeNudge(0,-100);break;case kbDown:nodeNudge(0,100);break;
-            default:TView::handleEvent(e);return;
+            default:
+                if(e.keyDown.textLength==1&&!(e.keyDown.controlKeyState&(kbCtrlShift|kbAltShift))){
+                    char c=e.keyDown.text[0];Frame *f=nodeFrame();
+                    if(c==' '&&f&&nodeChosen&&!handle.role)ar_path_node_toggle(&f->path,&nodeSelection,handle.segment);
+                    else if(c=='c'||c=='C')nodeEdit(0);else if(c=='s'||c=='S')nodeEdit(1);else if(c=='y'||c=='Y')nodeEdit(2);
+                    else if(c=='i'||c=='I')nodeEdit(3);else if(c=='a'||c=='A')nodeEdit(5);else if(c=='n'||c=='N')nodeEdit(6);
+                    else {TView::handleEvent(e);return;}
+                }else {TView::handleEvent(e);return;}break;
             }drawView();clearEvent(e);return;
         }
         if(arrangeActive()){

@@ -94,9 +94,10 @@ static int path_tool,pen_drag,node_drag,node_chosen;
 static ArPen pen;
 static ArPenNode pen_pending;
 static ArPathHandle node_handle;
+static ArNodeSelection node_selection;
 static uint16_t node_x,node_y,node_origin_x,node_origin_y;
 static int node_screen_x,node_screen_y;
-static void path_ui_reset(void){path_tool=pen_drag=node_drag=node_chosen=0;pen.count=0;}
+static void path_ui_reset(void){path_tool=pen_drag=node_drag=node_chosen=0;node_selection=(ArNodeSelection){0};pen.count=0;}
 static unsigned long ui_pos,ui_event;static int mouse_was_left;
 static void ui_initialize(void);
 static void ui_overlay(void);
@@ -312,7 +313,7 @@ static void action(int a){
  if(dirty){pending=a;menu.open=menu.hover=-1;message("Unsaved changes. Save, discard or cancel.");return;}
  execute_action(a);
 }
-static int history_action(int redo){int ok=redo?ar_history_redo(&history,&model):ar_history_undo(&history,&model);if(ok){if(ar_graphics_mode(model.mode))ar_dtp_selection_prune(&model,&arrange_selection);if(ar_graphics_mode(model.mode)&&(!page_frame_editable(&model,page_find(&model,selected))||(selected&&page_object_in_scope(&model,selected,arrange_selection.scope)!=selected)))selected=table_focus=inline_edit=link_from=0;dirty=1;message(redo?"Redo complete.":"Undo complete.");}else message(redo?"Nothing to redo.":"Nothing to undo (structural changes reset history).");return ok;}
+static int history_action(int redo){int ok=redo?ar_history_redo(&history,&model):ar_history_undo(&history,&model);if(ok){node_drag=node_chosen=0;node_selection=(ArNodeSelection){0};if(ar_graphics_mode(model.mode))ar_dtp_selection_prune(&model,&arrange_selection);if(ar_graphics_mode(model.mode)&&(!page_frame_editable(&model,page_find(&model,selected))||(selected&&page_object_in_scope(&model,selected,arrange_selection.scope)!=selected)))selected=table_focus=inline_edit=link_from=0;dirty=1;message(redo?"Redo complete.":"Undo complete.");}else message(redo?"Nothing to redo.":"Nothing to undo (structural changes reset history).");return ok;}
 static void key(unsigned long k){if(k&255)return;unsigned ch=(k>>8)&255,scan=(k>>16)&255,mods=(unsigned)_ksys1(66,3);int ctrl=!!(mods&12),shift=!!(mods&3);
  if(scan==1){editing=sheet_multi=0;pending=0;message("Cancelled.");return;}if(pending)pending=0;
  if(editing){if(scan==28||ch==13||scan==15){if(commit()){sheet_multi=0;move(scan==15?(shift?-1:1):0,scan==15?0:1);}}else if(scan==14||ch==8){if(length)input[--length]=0;}else if(ch>=32&&ch<=126&&!ctrl){if(reserve(length+2)){input[length++]=(char)ch;input[length]=0;}else message("Not enough memory.");}return;}

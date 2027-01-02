@@ -41,17 +41,30 @@ int change_path(PageDoc *d,ArHistory *h,uint32_t id,const ArPath *path){
  if(!ar_history_record(h,(ArChange){c,path_delta_apply,path_delta_free,bytes})){path_delta_free(c);return 0;}
  return path_delta_apply(d,c,1);
 }
-/* Single node/handle edits store coordinates, not the whole path. */
-typedef struct {uint32_t id;ArPathHandle handle;uint16_t bx,by,ax,ay;} NodeDelta;
-static int node_delta_apply(void *ctx,void *v,int forward){
- PageDoc *d=ctx;NodeDelta *c=v;Frame *f=page_find(d,c->id);
- return page_frame_editable(d,f)&&f->kind==F_PATH&&ar_path_move_handle(&f->path,c->handle,forward?c->ax:c->bx,forward?c->ay:c->by);
-}
+/* Multi-coordinate node operations use the bounded path swap, preserving
+ * the precise pre-edit tangents and constraints across undo/redo. */
 int change_path_handle(PageDoc *d,ArHistory *h,uint32_t id,ArPathHandle ref,unsigned x,unsigned y){
- Frame *f=page_find(d,id);uint16_t a,b;
- if(!h||!page_frame_editable(d,f)||f->kind!=F_PATH||!ar_path_valid(&f->path)||x>AR_PATH_SCALE||y>AR_PATH_SCALE||!ar_path_handle(&f->path,ref,&a,&b))return 0;
- if(a==x&&b==y)return 1;NodeDelta *c=malloc(sizeof *c);if(!c)return 0;*c=(NodeDelta){id,ref,a,b,x,y};
- if(!ar_history_record(h,(ArChange){c,node_delta_apply,free,sizeof *c})){free(c);return 0;}return node_delta_apply(d,c,1);
+ Frame *f=page_find(d,id);if(!h||!page_frame_editable(d,f)||f->kind!=F_PATH||!ar_path_valid(&f->path))return 0;
+ ArPathSegment copy[AR_PATH_MAX];ArPath p=f->path;memcpy(copy,p.items,p.count*sizeof *copy);p.items=copy;
+ return ar_path_move_handle(&p,ref,x,y)&&change_path(d,h,id,&p);
+}
+int change_path_nodes(PageDoc *d,ArHistory *h,uint32_t id,const ArNodeSelection *s,int dx,int dy){
+ Frame *f=page_find(d,id);if(!h||!page_frame_editable(d,f)||f->kind!=F_PATH||!ar_path_valid(&f->path))return 0;
+ ArPathSegment copy[AR_PATH_MAX];ArPath p=f->path;memcpy(copy,p.items,p.count*sizeof *copy);p.items=copy;
+ return ar_path_move_nodes(&p,s,dx,dy)&&change_path(d,h,id,&p);
+}
+int change_path_node_kind(PageDoc *d,ArHistory *h,uint32_t id,const ArNodeSelection *s,ArNodeKind kind){
+ Frame *f=page_find(d,id);if(!h||!page_frame_editable(d,f)||f->kind!=F_PATH||!ar_path_valid(&f->path)||!ar_path_node_count(s))return 0;
+ ArPathSegment copy[AR_PATH_MAX];ArPath p=f->path;memcpy(copy,p.items,p.count*sizeof *copy);p.items=copy;
+ for(size_t i=0;i<AR_PATH_MAX;i++)if(s->chosen[i]&&!ar_path_set_node_kind(&p,i,kind))return 0;
+ return change_path(d,h,id,&p);
+}
+int change_path_topology(PageDoc *d,ArHistory *h,uint32_t id,size_t anchor,int split,size_t *next){
+ Frame *f=page_find(d,id);if(!h||!page_frame_editable(d,f)||f->kind!=F_PATH||!next)return 0;
+ ArPath p={0};size_t n=0;
+ int ok=split?ar_path_split_after(&f->path,anchor,&p,&n):ar_path_delete_node(&f->path,anchor,&p);
+ if(ok)ok=change_path(d,h,id,&p);
+ if(ok)*next=split?n:SIZE_MAX;ar_path_free(&p);return ok;
 }
 typedef struct {uint32_t id;unsigned before,after;} WidthDelta;
 static int width_delta_apply(void *ctx,void *v,int forward){
